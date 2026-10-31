@@ -320,6 +320,12 @@
   checks `back` against, so `List.view`/`view_range`, `Memory.view` and
   `List.add_view` never read past the elements (`Memory.free` zeroes the
   count); `get_unsafe_slice`/`unsafe_slice` are the explicit way out.
+  `String.bytes()`/`scalars()` are the same over a string
+  (`string_views.lilac`: `StringByteView`, `StringScalarView`, a `ref
+  String` and byte offsets, checked against the string's count on every
+  access); the scalar view decodes with the checked `Unicode.decode`
+  and panics on a broken scalar, since an edit can move boundaries
+  under it.
   `Standard.Collections.List` (`tests/standard/src/Collections/list`) shifts with
   `move_to` and copies in with `copy_to`. A `List` copies (its
   `@on_copy` copies the elements into memory from the same allocator,

@@ -362,6 +362,16 @@ Constructors are static functions (`b: Unique[T].new(value)`). Hooks:
 
 ### 3.3 `Standard.Text`
 
+> **Today:** `String` (`lib/Standard/string.lilac`) gives out views,
+> never its bytes: `text.bytes()` is a `StringByteView` and
+> `text.scalars()` a `StringScalarView` (`string_views.lilac`), scoped
+> structures (`docs/views-plan.md`) that read through the string on
+> every step and panic once it no longer reaches them. Both walk from
+> either end (`next`/`next_back`, `first`/`last`) and count
+> (`get_count`; O(n) for scalars); a byte view also has `get(i)`,
+> `view(range)`, `==` and `unsafe_slice()`. The table below is the
+> target design.
+
 | Type | Purpose | Key methods |
 |---|---|---|
 | `String` | owned UTF-8 (`{ Size: @bit_native; Buffer: ref @bit8 }`) | `len`, `byte_len`, `is_empty`, `byte_at(i)`, `at(i) Char`, `slice(lo, hi) String`, `clone`, `concat(other)`, `push_byte`, `push_char`, `push_str`, `clear`, `truncate`, `find(needle) Option[@bit_native]`, `rfind`, `contains`, `starts_with`, `ends_with`, `split(delim) List[String]`, `lines`, `trim`/`trim_start`/`trim_end`, `to_lower`/`to_upper`, `replace`, `repeat(n)`, `compare(other) Ordering`, `equals(other) @bit8`, `hash() @bit64`, `to_int`/`to_float`, `bytes() Iterator[@bit8]`, `chars() Iterator[Char]` |

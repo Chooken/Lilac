@@ -1,0 +1,13 @@
+// expect-error: E080
+// A view of a local string cannot be returned: the string drops first.
+
+using Standard
+
+leak: function () view: StringByteView {
+    text: String = String.new("hello")
+    view = text.bytes()
+}
+
+main: function () nothing {
+    view: StringByteView = leak()
+}

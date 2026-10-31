@@ -1,0 +1,18 @@
+// build-arg: --stack-traces=off
+// expect-exit: 101
+// expect-stderr: panic: The string changed while a view read it: the view reaches byte 5 but only 2 are left.
+// expect-stderr:   at Standard.StringScalarView.bytes (Standard/string_views.lilac:159:17)
+// expect-stderr:   (stack trace disabled; build with --stack-traces=on)
+// A string view checks its range against the string on each step, so one
+// over a string that was replaced by a shorter one panics instead of
+// reading past its bytes.
+
+using Standard
+
+main: function () nothing {
+    text: String = String.new("hello")
+    view: StringScalarView = text.scalars()
+    text = String.new("hi")
+    if view.next_back() -> _scalar: Scalar {
+    }
+}

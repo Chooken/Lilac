@@ -486,21 +486,31 @@ Each edit is `check`, then one `memmove`.
 ### Views (`string_views.lilac`)
 
 ```lilac
-StringBytes: structure { private { string: ref String, front: Int, back: Int } }
-StringScalars: same shape
+StringByteView: scoped structure { private { string: ref String, front: Int, back: Int } }
+StringScalarView: same shape
 ```
 
-- `next(self) Uint8 else nothing`: if `front == back`, fail. If `back >
-  string.count()`, panic "the string changed while a view walked it".
+Both are scoped structures (`docs/views-plan.md`): they live in locals,
+parameters and outs only, and `E080` refuses one that outlives its string.
+`StringByteView` and `StringScalarView` are built (views plan phase 4,
+2026-10-31); the `StringIndex` methods (`index_after`, `index_before`,
+`get(StringIndex)`) come with this step's indices.
+
+- `next(self) Byte else nothing`: if `front == back`, fail. If `back >
+  string.get_count()`, panic "The string changed while a view read it".
   Otherwise read the byte at `front` and move it on.
 - `next_back`: the same from `back`.
-- `StringScalars.next`: `decode_valid` at `front`, then move `front` on by
-  the length. `next_back`: step `back` back over at most 3 bytes in
-  `80..BF`, then `decode_valid` there.
+- `StringScalarView.next`: the checked `decode` at `front`, then move
+  `front` on by the length; a decode error panics (an edit moved the
+  scalars), so a view never reads a broken one. `next_back`: step `back`
+  back over at most 3 bytes in `80..BF`, decode there, and panic unless
+  the scalar ends at `back`.
 - `get_count` on a view: bytes is `back - front`; for scalars, count
   the bytes that are not `80..BF`.
-- `StringBytes.get(i: Int) Uint8`: checked, O(1). `as_byte_buffer()`:
-  valid until the next edit (trap 6).
+- `StringByteView.get(i: Int) Byte`: checked, O(1). Byte views compare
+  with `==` (byte equality). There is no `as_byte_buffer()`: the view
+  itself is what beginners pass, and `unsafe_slice()` is the raw run for
+  experts, checked once and dangling after the next edit (trap 6).
 
 In this step `String.get_count()` is the scalar count, documented as
 temporary.
@@ -650,11 +660,11 @@ The previous boundary from `p`: step back one scalar at a time until
 `is_boundary`. A long run of flags makes the RI count quadratic in the run
 length; if a benchmark shows it, cache the count during the walk.
 
-### `Character` and `StringCharacters`
+### `Character` and `StringCharacterView`
 
 - `Character: structure { private { text: String } }`. The bytes of one
   grapheme, almost always inline.
-- `StringCharacters.next`:
+- `StringCharacterView.next`:
 
   ```text
   start = front
@@ -916,7 +926,7 @@ Search under normalization:
 
 ### Phase 7: UTF-16, C, parsing
 
-- `StringUtf16.next`: decode a scalar. If it is above U+FFFF, return the
+- `StringUtf16View.next`: decode a scalar. If it is above U+FFFF, return the
   high surrogate `D800 + ((v - 10000) >> 10)` and hold the low one,
   `DC00 + ((v - 10000) & 3FF)`, for the next call.
 - `from_utf16(UnsafeSlice[Uint16])`:

@@ -1,6 +1,6 @@
 # Views Plan
 
-> Status: phases 1-3 implemented, 2026-10-31; phase 4 proposed.
+> Status: phases 1-4 implemented, 2026-10-31.
 >
 > Goal: a beginner never holds a `ref` without writing `ref`. Today
 > `Slice[T]` and the planned string views hold one inside them, so
@@ -168,6 +168,36 @@ names (`StringByteView`, `StringScalarView`, `StringCharacterView`,
 `StringUtf16View`), each a scoped structure over `ref String`, already
 checked per access. `as_byte_buffer` returns a `MemoryView[Byte]`-like
 scoped view rather than a bare `@byte_buffer`.
+
+Decisions (implemented):
+
+- `lib/Standard/string_views.lilac` has `StringByteView` and
+  `StringScalarView`; `String.bytes()` and `String.scalars()` make them.
+  `StringCharacterView` waits for the string plan's grapheme step and
+  `StringUtf16View` for its UTF-16 step; the `StringIndex` methods
+  (`index_after`, `index_before`, `get(StringIndex)`) for its index step.
+- Each holds `ref String`, `front` and `back` (byte offsets) and reads
+  the string's bytes through it on every access (a private `bytes`),
+  panicking "The string changed while a view read it: …" when the string
+  no longer reaches `back`. Like `MemoryView` they have `get_count`,
+  `is_empty`, `next`, `next_back`, `first` and `last` (`value else
+  nothing`) and an `@format`.
+- `StringScalarView` decodes with the checked `Unicode.decode`, never
+  `decode_valid`: an edit can move scalar boundaries under a view, so a
+  decode error (or a last scalar that does not end at `back`) panics
+  instead of reading a broken one. Its `get_count` is O(n), the bytes
+  that are not continuation bytes; `byte_view()` is its bytes.
+- `StringByteView` adds `get(Int) Byte` (O(1)), `view(range)`, `==` (byte
+  equality: `a.bytes() == b.bytes()`) and `unsafe_slice()` in place of
+  `as_byte_buffer`: the view is what beginners hold, the raw run is
+  spelled.
+- Byte parameters (`String.from_bytes`, `add_bytes`, `Writer.write_bytes`,
+  `Reader.read`) keep `UnsafeSlice[Byte]`: literals and arrays reach them
+  today and neither has a view. They move to a view together with an
+  array view (Later).
+- Tests: `tests/standard/src/Strings/views`,
+  `tests/run/string_view_shrunk_panics` and
+  `FAILS_string_view_returns_local` (`E080`).
 
 ## Later
 

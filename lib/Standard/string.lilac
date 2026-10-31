@@ -64,6 +64,13 @@ String: structure {
 
     get_count: function (self) Int => self.byte_slice().get_count()
 
+    /// A view of the string's UTF-8 bytes, checked on every access.
+    bytes: function (self) StringByteView => StringByteView.of(self)
+
+    /// A view of the string's scalars (code points), checked on every
+    /// step.
+    scalars: function (self) StringScalarView => StringScalarView.of(self)
+
     hash: function (self) @bit64 => Hash.Wyhash.hash(0x0, self.byte_slice())
 
     is_inlined: function (self) Bool => match self.layout {

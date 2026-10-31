@@ -18,7 +18,7 @@
 >     if greeting.starts_with("Zo") { … }
 >     print_line(greeting.uppercased())    // ZOË 🙂!
 >
->     characters: StringCharacters = greeting.characters()
+>     characters: StringCharacterView = greeting.characters()
 >     loop if characters.next() -> c: Character {
 >         if c.is_letter() { print_line($"{c}") }
 >     }
@@ -154,7 +154,7 @@ already is. The machinery lives in `Standard.Unicode`.
 | `Character` | `character.lilac` | One extended grapheme cluster. Privately a `String`, so almost every character is inline; 👨‍👩‍👧‍👦 is 25 bytes and goes to the heap. |
 | `Scalar` | `scalar.lilac` | A Unicode scalar value (a code point that is not a surrogate). Wraps `@bit32`. `'é'` converts to it through a `=>` `@conversion`, so a bad constant is caught at compile time (`E060`). |
 | `StringIndex`, `StringRange` | `string_index.lilac` | A typed byte offset, and a half-open pair of them. |
-| `StringBytes`, `StringScalars`, `StringCharacters`, `StringUtf16` | `string_views.lilac` | Views: a `ref String` plus a front and a back position. They have `next`, `next_back`, `get_count`, `is_empty`, `first`, `last`, `index_after`, `index_before` and `get(StringIndex)`. `StringBytes` also has `get(Int) Uint8`, which is O(1), and `as_byte_buffer()`. |
+| `StringByteView`, `StringScalarView`, `StringCharacterView`, `StringUtf16View` | `string_views.lilac` | Views: scoped structures (`docs/views-plan.md`) over a `ref String`, with a front and a back position, checked against the string on every access. They have `next`, `next_back`, `get_count`, `is_empty`, `first`, `last`, `index_after`, `index_before` and `get(StringIndex)`. `StringByteView` also has `get(Int) Byte`, which is O(1), `==` and `unsafe_slice()`. |
 | `Utf8Error`, `Utf16Error` | `Unicode/errors.lilac` | Offset plus kind (`Truncated`, `Overlong`, `Surrogate`, `TooLarge`, `UnexpectedContinuation`). |
 | `GeneralCategory` | `Unicode/properties.lilac` | The 30 categories, as an `either`. |
 
@@ -219,7 +219,7 @@ lines() List[String]                     // \n, \r\n and the Unicode newlines
 words() List[String]                     // split on whitespace, empty pieces dropped
 
 // Views and positions [2, 3, 7]
-bytes() StringBytes / scalars() StringScalars / characters() StringCharacters / utf16() StringUtf16
+bytes() StringByteView / scalars() StringScalarView / characters() StringCharacterView / utf16() StringUtf16View
 start_index() StringIndex / end_index() StringIndex
 index_after(index: StringIndex) StringIndex     // by character; views step by their unit
 index_before(index: StringIndex) StringIndex
@@ -303,7 +303,7 @@ namespace. Panics and their messages go in `tests/run/string_*`.
 - **No stored flags.** There is no spare byte in the layout. The ASCII
   and NFC fast paths scan instead (a word-at-a-time ASCII check, the NFC
   quick check), which is the same order as the work they guard.
-- Add `StringIndex`, `StringRange`, `StringBytes` and `StringScalars`
+- Add `StringIndex`, `StringRange`, `StringByteView` and `StringScalarView`
   (forward and backward). Add `insert`, `remove`, `replace_range`,
   `slice`, `clear` and `reserve` on indices.
 - `get_count` is temporarily the code-point count, and is documented
@@ -335,7 +335,7 @@ namespace. Panics and their messages go in `tests/run/string_*`.
   backward with lookback for regional-indicator pairs, emoji ZWJ
   sequences (GB11) and Indic conjuncts (GB9c). Its fast path: two ASCII
   bytes other than `\r` always break.
-- Add `Character` and `StringCharacters`.
+- Add `Character` and `StringCharacterView`.
   - `get_count` becomes characters.
   - Add `first`, `last`, `character_at`, `prefix`, `suffix`,
     `remove_first`/`_last`, `dropping_*`, `reverse`/`reversed`, and
@@ -402,7 +402,7 @@ namespace. Panics and their messages go in `tests/run/string_*`.
 
 ### Phase 7: UTF-16, C and the outside world
 
-- Add `StringUtf16` and `from_utf16`/`_lossy`.
+- Add `StringUtf16View` and `from_utf16`/`_lossy`.
 - Add C interop: `to_c_string` and `from_c_string` over `CString`.
 - `Standard.Os.Windows` wide-string helpers take and give `String`s.
 - Io plan: `read_line`, `read_file` and `read_all_text` validate, and
