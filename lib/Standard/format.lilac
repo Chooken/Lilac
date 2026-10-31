@@ -12,7 +12,7 @@
 Format: alias @format_args(Formatter)
 
 /// What a `Formatter` hands its bytes to: `sink(target, bytes)`.
-FormatSink: alias function (target: ref unknown, bytes: Slice[Byte]) nothing
+FormatSink: alias function (target: ref unknown, bytes: UnsafeSlice[Byte]) nothing
 
 /// Where formatted text goes: every byte is handed to `sink(target, bytes)`.
 Formatter: structure {
@@ -24,7 +24,7 @@ Formatter: structure {
     /// A formatter that hands every byte to `sink(target, bytes)`.
     over[T]: function (
         target: ref T, 
-        sink: ref function (target: ref T, bytes: Slice[Byte]) nothing
+        sink: ref function (target: ref T, bytes: UnsafeSlice[Byte]) nothing
     ) 
         out: Formatter 
     {
@@ -178,7 +178,7 @@ private {
 
     /// A sink that counts the code points it is given into the
     /// `@bit_native` at `target`: every byte but a UTF-8 continuation byte.
-    count_characters: function (count: ref @bit_native, bytes: Slice[Byte]) nothing {
+    count_characters: function (count: ref @bit_native, bytes: UnsafeSlice[Byte]) nothing {
 
         index: Int = 0
 

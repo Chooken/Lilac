@@ -275,7 +275,7 @@ consumer meet in it:
 |---|---|
 | `Formatter` | Where formatted text goes: a structure holding a `target: ref unknown` and a `sink: FormatSink`. `Formatter.over(target, sink)` makes one; `write(text: Format)` writes a format (an f-string, a literal or one formattable value), `write_bytes(bytes)` raw bytes. |
 | `Format` | `alias @format_args(Formatter)`: the type of an f-string written into a `Formatter`. |
-| `FormatSink` | `alias function (target: ref unknown, bytes: Slice[Byte]) nothing`: what a consumer hands a `Formatter`. |
+| `FormatSink` | `alias function (target: ref unknown, bytes: UnsafeSlice[Byte]) nothing`: what a consumer hands a `Formatter`. |
 | `Hex`, `Binary` | A number's bits in base 16 (lowercase) or 2, no prefix, at the type's width: `{n.hex()}`, `{n.binary()}`. |
 | `Fixed`, `Scientific` | A float formatted with `precision` digits after the decimal point (ties rounded to even), fixed-point or scientific: `{x.fixed(3)}`, `{x.scientific(4)}`. |
 | `Padded` | `pad_left(ref f, width)`, `pad_right` and `pad_center` (an odd space goes after) pad a `Format` with spaces to `width` code points; a counting `Formatter` measures it first. |
@@ -324,7 +324,7 @@ formatter `Padded` uses. N types and M consumers need N hooks and M sinks.
 > `create[T](value) ref T` (allocate, then `@write` the value in),
 > `destroy[T](ref T)` (`@drop`, then free) and `free[T](ref T)` (free a
 > slot whose value was moved out with `@read`). Arrays of `T` are
-> `Slice[T]`s: `allocate[T](count)` (zeroed), `reallocate[T](memory,
+> `UnsafeSlice[T]`s: `allocate[T](count)` (zeroed), `reallocate[T](memory,
 > new_count)` and `deallocate[T](memory)` take the whole slice, never a
 > count beside an address. `Box[T]` (in `Standard`)
 > is the owned heap box: `new(value)` (`new_using(value, allocator)` for
@@ -336,7 +336,7 @@ formatter `Padded` uses. N types and M consumers need N hooks and M sinks.
 
 | Type | Purpose | Key methods |
 |---|---|---|
-| `Allocator` | structural convention (§2) | `alloc(size, align)`, `free(ptr, size, align)`, `realloc(ptr, old, new, align)`, `alloc_type[T]() Unique[T]`, `alloc_slice[T](count) Slice[T]` |
+| `Allocator` | structural convention (§2) | `alloc(size, align)`, `free(ptr, size, align)`, `realloc(ptr, old, new, align)`, `alloc_type[T]() Unique[T]`, `alloc_slice[T](count) UnsafeSlice[T]` |
 | `SystemAllocator` | malloc/free-backed; **the process default** | implements `Allocator`; `global() ref Allocator` |
 | `Arena` | bump/region allocator; bulk free via `reset` | `new(backing)`, `alloc`, `reset`, `reset_retain`, `used`, `capacity` |
 | `Pool[T]` | fixed-size structure freelist (nice-to-have) | `alloc`, `free`, `reserve` |
@@ -399,10 +399,17 @@ Char) to: String`, and `@format(ref T, ref String)` for the types it formats.
 > a future reference-counted `Arc`). `Box[T]` stays move-only: it is
 > the wrapper for a single owner. A `ref T` a call returns is
 > assignable, so `list.get(i) = v` and `list.get(i) += 1` write in
-> place. In `Standard` itself, `Slice[T]` is an
-> unowned view (`new(ptr, count)`, `get`, `slice(range)`, `base`,
+> place. `list.view()` (and `view_range(range)`, `Memory.view()`) is a
+> `MemoryView[T]`, the safe way to pass a run of elements on: a scoped
+> structure (`docs/views-plan.md`) that reads through the container on
+> every access, so it sees a list's memory move as it grows and panics
+> once the list shrinks below it; `next`/`next_back` walk it
+> (`loop if view.next() -> x { … }`), and `List.add_view` copies one in,
+> even of the same list. `UnsafeSlice[T]` is the expert's unowned run,
+> checked never again (`new(ptr, count)`, `get`, `slice(range)`, `base`,
 > `copy_to`, which copies through `@on_copy`, and `move_to`, which moves
-> bytes and may overlap), and `Range` is a half-open `Int` range
+> bytes and may overlap; `list.get_unsafe_slice()`,
+> `view.unsafe_slice()`), and `Range` is a half-open `Int` range
 > (`of(from, to)`, either order). The inventory below is the target
 > design.
 
@@ -410,7 +417,7 @@ Char) to: String`, and `@format(ref T, ref String)` for the types it formats.
 
 | Type | Purpose | Key methods |
 |---|---|---|
-| `List[T]` | dynamic array (Vec-like) | `new`, `with_capacity(n)`, `push`, `pop() Option[T]`, `insert(i, v)`, `remove(i) T`, `at(i) ref T`, `set(i, v)`, `get(i) Option[ref T]`, `len`, `capacity`, `reserve`, `clear`, `truncate`, `reverse`, `extend(other)`, `contains(v)`, `index_of(v) Option[@bit_native]`, `first`/`last`, `iter`, `slice(lo, hi) Slice[T]`, `sort`, `sort_by(cmp)` |
+| `List[T]` | dynamic array (Vec-like) | `new`, `with_capacity(n)`, `push`, `pop() Option[T]`, `insert(i, v)`, `remove(i) T`, `at(i) ref T`, `set(i, v)`, `get(i) Option[ref T]`, `len`, `capacity`, `reserve`, `clear`, `truncate`, `reverse`, `extend(other)`, `contains(v)`, `index_of(v) Option[@bit_native]`, `first`/`last`, `iter`, `slice(lo, hi) UnsafeSlice[T]`, `sort`, `sort_by(cmp)` |
 | `Array[T]` | fixed-capacity array | `new(capacity)`, `at`, `set`, `len`, `iter`, `slice` |
 | `Deque[T]` | double-ended queue (ring) | `push_front`, `push_back`, `pop_front() Option[T]`, `pop_back`, `at`, `len` |
 | `HashMap[K, V]` | open-addressing hash map (needs `Hashable[K]`) | `new`, `with_capacity`, `insert(k, v) Option[V]`, `get(k) Option[ref V]`, `get_mut`, `remove(k) Option[V]`, `contains_key`, `len`, `clear`, `iter() Iterator[(K, V)]`, `keys`, `values`, `entry(k)` |
@@ -419,7 +426,7 @@ Char) to: String`, and `@format(ref T, ref String)` for the types it formats.
 | `Queue[T]` | FIFO wrapper | `enqueue`, `dequeue`, `peek`, `len` |
 | `PriorityQueue[T]` | binary heap (needs `Comparable`) | `push`, `pop() Option[T]`, `peek`, `len` |
 | `Range[T]` | half-open interval | `new(start, end)`, `new_step`, `start`, `end`, `step`, `iter`, `contains` |
-| `Slice[T]` | borrowed view `{ ptr; len }` | `len`, `at`, `slice`, `iter`, `to_list` |
+| `UnsafeSlice[T]` | borrowed view `{ ptr; len }` | `len`, `at`, `slice`, `iter`, `to_list` |
 
 **Conventions (implemented by containers):** `Iterator`, `Sequence`,
 `Equatable` (elementwise `equals`), `Comparable` (lexicographic `compare`),
@@ -492,7 +499,7 @@ text shows the same in any code page.
 **Memory** (`memory.lilac`): `ByteListWriter.over(ref List[Byte])`
 appends raw bytes; `StringWriter.over(ref String)` appends text and
 keeps the string valid UTF-8 (a scalar split between writes is joined,
-bad bytes become U+FFFD); `ByteReader.over(Slice[Byte])` reads from bytes. Each points
+bad bytes become U+FFFD); `ByteReader.over(UnsafeSlice[Byte])` reads from bytes. Each points
 at what it was made over, so keep it in place while its handle is used.
 
 **Standard streams** (`standard.lilac`, `input.lilac`):

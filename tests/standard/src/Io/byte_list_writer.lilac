@@ -4,8 +4,8 @@ using Standard.Io
 using Standard.Collections
 
 // Whether `list` holds exactly `expected`.
-holds: function (list: ref List[Byte], expected: Slice[Byte]) Bool =>
-    Standard.Memory.equal_bytes(list.get_slice(), expected)
+holds: function (list: ref List[Byte], expected: UnsafeSlice[Byte]) Bool =>
+    Standard.Memory.equal_bytes(list.get_unsafe_slice(), expected)
 
 test "ByteListWriter appends raw bytes" {
     list: List[Byte] = List[Byte].new()
@@ -66,8 +66,8 @@ test "ByteListWriter grows the list across many writes" {
         }
         index += 1
     }
-    expect(list.get_slice().get_count() == 1000 as Int)
-    expect(list.get_slice().get(999) == 0x78 as Byte)
+    expect(list.get_unsafe_slice().get_count() == 1000 as Int)
+    expect(list.get_unsafe_slice().get(999) == 0x78 as Byte)
 }
 
 test "ByteListWriter flushes without changing the list" {

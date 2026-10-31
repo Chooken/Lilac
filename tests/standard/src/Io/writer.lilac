@@ -8,11 +8,11 @@ Trickle: structure {
     calls: Int
     bytes: @array(Byte, 64)
 
-    written: function (self) Slice[Byte] => Slice[Byte].new(@array_at(ref self.bytes, 0x0), self.used)
-    whole: function (self) Slice[Byte] => Slice[Byte].new(@array_at(ref self.bytes, 0x0), @array_len(self.bytes))
+    written: function (self) UnsafeSlice[Byte] => UnsafeSlice[Byte].new(@array_at(ref self.bytes, 0x0), self.used)
+    whole: function (self) UnsafeSlice[Byte] => UnsafeSlice[Byte].new(@array_at(ref self.bytes, 0x0), @array_len(self.bytes))
 }
 
-trickle_write: function (trickle: ref Trickle, bytes: Slice[Byte]) result: Result[Int, Error] {
+trickle_write: function (trickle: ref Trickle, bytes: UnsafeSlice[Byte]) result: Result[Int, Error] {
     trickle.calls += 1
     bytes.slice(Range.of(0, 1)).copy_to(trickle.whole(), trickle.used)
     trickle.used += 1
@@ -33,7 +33,7 @@ Stuck: structure {
     calls: Int
 }
 
-stuck_write: function (stuck: ref Stuck, bytes: Slice[Byte]) result: Result[Int, Error] {
+stuck_write: function (stuck: ref Stuck, bytes: UnsafeSlice[Byte]) result: Result[Int, Error] {
     stuck.calls += 1
     result = .Ok(0)
 }
@@ -48,7 +48,7 @@ stuck_table: WriterTable[Stuck] = WriterTable {
 }
 
 // The error writing `bytes` fails with; fails if it succeeds.
-failure_of: function (writer: Writer, bytes: Slice[Byte]) error: Error else nothing {
+failure_of: function (writer: Writer, bytes: UnsafeSlice[Byte]) error: Error else nothing {
     writer.write_bytes(bytes) else -> write_error: Error {
         error = write_error
         return

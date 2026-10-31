@@ -310,10 +310,16 @@
   program-long general allocator; `get_default_allocator` panics while
   it is unset. `Box` keeps the `Allocator` it came from. The typed
   array functions (`allocate[T]`, `reallocate[T]`, `deallocate[T]`, on
-  the handle and each allocator) work in `Slice[T]`s (`slice.lilac`: an
-  address and a count, owning nothing). `Slice.copy_to` copies element
+  the handle and each allocator) work in `UnsafeSlice[T]`s (`unsafe_slice.lilac`: an
+  address and a count, owning nothing). `UnsafeSlice.copy_to` copies element
   by element with `@write` from a `ref T`, so `@on_copy` runs;
   `move_to` is a `@memmove` that leaves the source slots empty.
+  `MemoryView[T]` (`Memory/memory_view.lilac`, `docs/views-plan.md`) is
+  the safe run: a scoped structure holding `ref Memory[T]` and a `ref`
+  to the live count (a list's, or the memory's own), which every access
+  checks `back` against, so `List.view`/`view_range`, `Memory.view` and
+  `List.add_view` never read past the elements (`Memory.free` zeroes the
+  count); `get_unsafe_slice`/`unsafe_slice` are the explicit way out.
   `Standard.Collections.List` (`tests/standard/src/Collections/list`) shifts with
   `move_to` and copies in with `copy_to`. A `List` copies (its
   `@on_copy` copies the elements into memory from the same allocator,
@@ -1424,7 +1430,7 @@ bug fix that changes generated code.
   template also fails where no arguments could make it pass (same code and
   primary span, `Checker::template_errors`; `Pending::varies`, narrower
   than `dependent`: `Checker::could_vary` says a mismatch or conversion
-  between types that can never become one, `Memory[T]` and `Slice[T]`,
+  between types that can never become one, `Memory[T]` and `UnsafeSlice[T]`,
   does not vary) is the body's own error, not its arguments': it is reported as the template words it (`T`, not
   `@bit8`), once for all instances, and only the rest fold into `E042`
   (`tests/run/FAILS_generic_body_own_error.lilac`). `E051` keeps its

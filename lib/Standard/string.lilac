@@ -21,7 +21,7 @@ String: structure {
         result.add(format)
     }
 
-    from_bytes: function (bytes: Slice[Byte]) result: String else error: Unicode.Utf8Error {
+    from_bytes: function (bytes: UnsafeSlice[Byte]) result: String else error: Unicode.Utf8Error {
 
         result = String {
             layout = .Inline(StringInline.new())
@@ -33,7 +33,7 @@ String: structure {
         }
     }
 
-    from_bytes_lossy: function (bytes: Slice[Byte]) result: String {
+    from_bytes_lossy: function (bytes: UnsafeSlice[Byte]) result: String {
 
         result = String {
             layout = .Inline(StringInline.new())
@@ -48,13 +48,13 @@ String: structure {
         self.repair_from(start)
     }
 
-    add_bytes_lossy: function (self, bytes: Slice[Byte]) nothing {
+    add_bytes_lossy: function (self, bytes: UnsafeSlice[Byte]) nothing {
         start: Int = self.get_count()
         self.append_raw(bytes)
         self.repair_from(start)
     }
 
-    add_bytes: function (self, bytes: Slice[Byte]) nothing else error: Unicode.Utf8Error {
+    add_bytes: function (self, bytes: UnsafeSlice[Byte]) nothing else error: Unicode.Utf8Error {
         Unicode.validate(bytes) else -> validate_error: Unicode.Utf8Error {
             error = validate_error
             fail
@@ -93,7 +93,7 @@ String: structure {
 
             .Heap -> buffer: ref StringHeap {
 
-                slice: Slice[Uint8] = buffer.list.get_slice()
+                slice: UnsafeSlice[Uint8] = buffer.list.get_unsafe_slice()
 
                 format.write_bytes(@byte_buffer_from(
                     (slice.base()) as ref unknown as ref @bit8,
@@ -105,7 +105,7 @@ String: structure {
 
     private {
 
-        byte_slice: function (self) slice: Slice[Byte] {
+        byte_slice: function (self) slice: UnsafeSlice[Byte] {
             match self.layout {
 
                 .Inline -> inline: ref StringInline {
@@ -118,7 +118,7 @@ String: structure {
             }
         }
 
-        append_raw: function (self, bytes: Slice[Byte]) nothing {
+        append_raw: function (self, bytes: UnsafeSlice[Byte]) nothing {
             match self.layout {
                 .Inline -> inline: ref StringInline { 
                     inline.add(bytes) else -> buffer: StringHeap {
@@ -138,8 +138,8 @@ String: structure {
         /// valid already: they end on a whole scalar, so no sequence
         /// crosses `start` and checking from it is enough.
         repair_from: function (self, start: Int) nothing {
-            bytes: Slice[Byte] = self.byte_slice()
-            rest: Slice[Byte] = bytes.slice(Range.of(start, bytes.get_count()))
+            bytes: UnsafeSlice[Byte] = self.byte_slice()
+            rest: UnsafeSlice[Byte] = bytes.slice(Range.of(start, bytes.get_count()))
 
             // The common case: valid, nothing to do.
             Unicode.validate(rest) else -> error: Unicode.Utf8Error {
@@ -152,7 +152,7 @@ String: structure {
         /// sequence, with only valid bytes before it) to the end, each bad
         /// sequence becoming U+FFFD.
         replace_bad_from: function (self, first_bad: Int) nothing {
-            bytes: Slice[Byte] = self.byte_slice()
+            bytes: UnsafeSlice[Byte] = self.byte_slice()
 
             // Copy the rest out, since it is rewritten into this string's
             // own storage. This path only runs on bad input, so the
@@ -161,7 +161,7 @@ String: structure {
             tail.add_slice(bytes.slice(Range.of(first_bad, bytes.get_count())))
             self.truncate(first_bad)
 
-            rest: Slice[Byte] = tail.get_slice()
+            rest: UnsafeSlice[Byte] = tail.get_unsafe_slice()
             at: Int = 0
             // Where the valid bytes not yet appended start.
             run: Int = 0
@@ -225,7 +225,7 @@ StringInline: structure {
         }
     }
 
-    add: function (self, text: Slice[Byte]) nothing else buffer: StringHeap {
+    add: function (self, text: UnsafeSlice[Byte]) nothing else buffer: StringHeap {
 
         count: Int = text.get_count()
 
@@ -238,7 +238,7 @@ StringInline: structure {
             fail
         }
 
-        buffer_slice: Slice[Uint8].new(
+        buffer_slice: UnsafeSlice[Uint8].new(
             (ref self.buffer) as ref unknown as ref Uint8,
             @array_len(self.buffer)
         )
@@ -247,7 +247,7 @@ StringInline: structure {
         self.count += count.to_uint8_wrapping()
     }
 
-    get_slice: function (self) Slice[Byte] => Slice[Byte].new(
+    get_slice: function (self) UnsafeSlice[Byte] => UnsafeSlice[Byte].new(
         ref self.buffer as ref unknown as ref Byte,
         self.count
     )
@@ -269,9 +269,9 @@ StringHeap: structure {
         }
     }
 
-    add: function (self, text: Slice[Byte]) nothing {
+    add: function (self, text: UnsafeSlice[Byte]) nothing {
         self.list.add_slice(text)
     }
 
-    get_slice: function (self) Slice[Byte] => self.list.get_slice()
+    get_slice: function (self) UnsafeSlice[Byte] => self.list.get_unsafe_slice()
 }

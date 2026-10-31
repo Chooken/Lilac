@@ -1,0 +1,16 @@
+// expect-error: E080
+// A view of a local list cannot be returned: the list drops first.
+
+using Standard
+using Standard.Memory
+using Standard.Collections
+
+leak: function () view: MemoryView[Int] {
+    list: List[Int] = List[Int].new()
+    list.add(1)
+    view = list.view()
+}
+
+main: function () nothing {
+    view: MemoryView[Int] = leak()
+}

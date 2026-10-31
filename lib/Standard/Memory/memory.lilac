@@ -32,11 +32,17 @@ Memory[T]: structure {
 
     get_count: function (self) Int => self.count
 
-    get_slice: function (self) Slice[T] => Slice[T].new(self.ptr.data, self.count)
+    get_slice: function (self) UnsafeSlice[T] => UnsafeSlice[T].new(self.ptr.data, self.count)
 
     get_allocator: function (self) Heap.Allocator => self.ptr.allocator
 
-    slice: function (self, range: Range) Slice[T] => self.get_slice().slice(range)
+    slice: function (self, range: Range) UnsafeSlice[T] => self.get_slice().slice(range)
+
+    /// A checked view of every element; it follows the memory when it
+    /// resizes, and panics on an access past its new count.
+    view: function (self) view: MemoryView[T] {
+        view = MemoryView[T].counted(self, ref self.count, Range.of(0, self.count))
+    }
 
     /// Makes room for exactly `new_size` elements; the elements may move.
     resize: function (self, new_size: Int) nothing {
@@ -65,6 +71,9 @@ Memory[T]: structure {
             block_size(self.count), 
             block_alignment()
         )
+
+        // A view over freed memory then panics instead of reading it.
+        self.count = 0
     }
 
     private {

@@ -1,0 +1,154 @@
+/// A view of a run of a `Memory[T]`'s elements, such as a list's: it owns
+/// nothing and reads through the memory on every access, so it sees the
+/// memory move when its container grows. Each access also checks the run
+/// against the container's current count and panics when it no longer
+/// fits, so a view never reads past what its container holds.
+///
+/// A view is scoped: it lives in locals and parameters, never outlives
+/// what it views, and walks its elements with
+/// `loop if view.next() -> x { … }`.
+MemoryView[T]: scoped structure {
+
+    private {
+        memory: ref Memory[T]
+        count: ref Int
+        front: Int
+        back: Int
+
+        /// Panics unless the run still fits in the container.
+        check: function (self) nothing {
+            live: Int = self.count
+            if self.back > live or self.back > self.memory.get_count() {
+                @panic($"The memory changed while a view read it: the view reaches {self.back} but only {live} elements are left.")
+            }
+        }
+    }
+
+    /// The view of the elements `range` covers in `memory`, whose first
+    /// `count` elements are live (a list's count, or the memory's own).
+    /// Panics unless the range lies inside them.
+    counted: function (memory: ref Memory[T], count: ref Int, range: Range) view: MemoryView[T] {
+
+        live: Int = count
+
+        if range.min() < 0 or range.max() > live or range.max() > memory.get_count() {
+            @panic($"Tried to view {range} when only {live} elements are live.")
+        }
+
+        view = MemoryView[T] {
+            memory = memory
+            count = count
+            front = range.min()
+            back = range.max()
+        }
+    }
+
+    /// How many elements the view has left.
+    get_count: function (self) Int => self.back - self.front
+
+    /// Whether the view has no elements left.
+    is_empty: function (self) Bool => self.front >= self.back
+
+    /// Element `index` of the view, in place; panics unless
+    /// `0 <= index < count`.
+    get: function (self, index: Int) value: ref T {
+
+        if index < 0 or index >= self.get_count() {
+            @panic($"Tried to get index {index} when the view only has {self.get_count()}.")
+        }
+
+        self.check()
+        value = self.memory.get(self.front + index)
+    }
+
+    /// The view of this view's elements `range` covers; panics unless it
+    /// lies inside this one.
+    view: function (self, range: Range) view: MemoryView[T] {
+
+        if range.min() < 0 or range.max() > self.get_count() {
+            @panic($"Tried to view {range} when the view only has {self.get_count()}.")
+        }
+
+        view = MemoryView[T] {
+            memory = self.memory
+            count = self.count
+            front = self.front + range.min()
+            back = self.front + range.max()
+        }
+    }
+
+    /// A copy of the first element, which the view then leaves behind;
+    /// fails when the view is empty.
+    next: function (self) value: T else nothing {
+
+        if self.front >= self.back {
+            fail
+        }
+
+        self.check()
+        value = self.memory.get(self.front)
+        self.front += 1
+    }
+
+    /// A copy of the last element, which the view then leaves behind;
+    /// fails when the view is empty.
+    next_back: function (self) value: T else nothing {
+
+        if self.front >= self.back {
+            fail
+        }
+
+        self.check()
+        self.back -= 1
+        value = self.memory.get(self.back)
+    }
+
+    /// A copy of the first element; fails when the view is empty.
+    first: function (self) value: T else nothing {
+
+        if self.front >= self.back {
+            fail
+        }
+
+        self.check()
+        value = self.memory.get(self.front)
+    }
+
+    /// A copy of the last element; fails when the view is empty.
+    last: function (self) value: T else nothing {
+
+        if self.front >= self.back {
+            fail
+        }
+
+        self.check()
+        value = self.memory.get(self.back - 1)
+    }
+
+    /// The raw run the view covers, for code that needs an address and a
+    /// count. It is checked now and never again: it dangles once the
+    /// container grows, shrinks or frees its memory.
+    unsafe_slice: function (self) slice: UnsafeSlice[T] {
+        self.check()
+        slice = self.memory.slice(Range.of(self.front, self.back))
+    }
+
+    @format: function (self, out: ref Formatter) nothing {
+        out.write_bytes("[")
+
+        index: Int = 0
+
+        loop if index < self.get_count() {
+
+            if index != 0 as Int {
+                out.write_bytes(", ")
+            }
+
+            out.write($"{self.get(index)}")
+
+            index += 1
+        }
+
+        out.write_bytes("]")
+    }
+}

@@ -276,7 +276,7 @@ sequence can never straddle `start`, and checking from `start` is enough.
 | `add(text: Format)` | `start = count`; write the format through a private formatter whose sink is `append_raw`; then `repair_from(start)`. Repairing once at the end means a hook that writes `é` one byte at a time is still valid. |
 | `add_bytes(bytes) nothing else error: Utf8Error` | `validate`, then `append_raw`. Nothing is appended on failure. |
 | `add_bytes_lossy(bytes)` | `start = count`; `append_raw`; `repair_from(start)`. |
-| `from_bytes(Slice[Uint8]) String else error: Utf8Error`, `from_bytes_lossy` | A new string through the two above. |
+| `from_bytes(UnsafeSlice[Uint8]) String else error: Utf8Error`, `from_bytes_lossy` | A new string through the two above. |
 
 `formatter()` becomes private, because a public formatter could append
 without the repair. I/O's string writer uses `add_bytes_lossy` instead
@@ -919,7 +919,7 @@ Search under normalization:
 - `StringUtf16.next`: decode a scalar. If it is above U+FFFF, return the
   high surrogate `D800 + ((v - 10000) >> 10)` and hold the low one,
   `DC00 + ((v - 10000) & 3FF)`, for the next call.
-- `from_utf16(Slice[Uint16])`:
+- `from_utf16(UnsafeSlice[Uint16])`:
   - a high surrogate followed by a low one makes one scalar;
   - a lone surrogate is a `Utf16Error` (its offset in units), or U+FFFD in
     the lossy form.

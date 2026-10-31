@@ -29,14 +29,14 @@ SharedMemory[T]: structure {
             strong_references = Sync.AtomicInt.new(1)
             weak_references = Sync.AtomicInt.new(1)
             allocator = allocator
-            data = Slice[T].new(
+            data = UnsafeSlice[T].new(
                 @ptr_add(result.ptr as ref unknown, header_size) as ref T, 
                 count
             )
         } as ref SharedHeader[T]
     }
 
-    slice: function (self) slice: Slice[T] {
+    slice: function (self) slice: UnsafeSlice[T] {
         slice = self.ptr.data
     }
 
@@ -118,7 +118,7 @@ private {
         strong_references: Sync.AtomicInt
         weak_references: Sync.AtomicInt
         allocator: Heap.Allocator
-        data: Slice[T]
+        data: UnsafeSlice[T]
     }
 
     release[T]: function (shared_data: ref SharedHeader[T]) nothing {

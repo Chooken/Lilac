@@ -1,6 +1,6 @@
 # Views Plan
 
-> Status: phases 1 and 2 implemented, 2026-10-31; phases 3-4 proposed.
+> Status: phases 1-3 implemented, 2026-10-31; phase 4 proposed.
 >
 > Goal: a beginner never holds a `ref` without writing `ref`. Today
 > `Slice[T]` and the planned string views hold one inside them, so
@@ -140,6 +140,26 @@ may hold.
   or an `@byte_buffer`, decided per call site.
 - Tests in `tests/standard/src/Memory` (a view over a list that grows, one
   that shrinks and panics, `next`/`next_back` meeting in the middle).
+- Implemented 2026-10-31, with these decisions:
+  - The view also holds `count: ref Int`, the live count (a list's, or
+    the memory's own for `Memory.view()`), and checks `back` against it
+    and the memory's count, so `MemoryView.counted(memory, count, range)`
+    is safe to make public. `Memory.free` sets its count to 0, so a view
+    of freed memory panics.
+  - `List` has `view()`, `view_range(range)` (one name per method: no
+    overloads by argument count), `add_view(view)`, which reserves first
+    and is safe on a view of the same list, and `get_unsafe_slice()`.
+    `add_slice` stays for the internals.
+  - No conversion from `MemoryView` to `UnsafeSlice`: it would make
+    `list.add_slice(list.view())` read memory the growth freed. The step
+    is spelled: `view.unsafe_slice()`.
+  - Readers, writers, `String.from_bytes` and `Unicode` keep their
+    `UnsafeSlice[Byte]` parameters for now: a literal reaches them by
+    `@byte_buffer`'s conversion, and arrays (`read_all`'s chunk) have no
+    `Memory` to view. Which of them take a view is decided with the
+    string views (phase 4) and an array view (Later).
+  - `tests/run/memory_view_shrunk_panics` (the panic) and
+    `FAILS_memory_view_returns_local` (`E080`).
 
 ## Phase 4: string views
 

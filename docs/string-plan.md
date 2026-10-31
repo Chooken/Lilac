@@ -172,9 +172,9 @@ Signatures are Lilac. The phase that adds each group is in brackets.
 s: String = "text"                       // also $"…": @conversion from Format, repairing
 String.new(text: Format) String
 String.with_capacity(bytes: Int) String
-String.from_bytes(bytes: Slice[Uint8]) String else error: Utf8Error
-String.from_bytes_lossy(bytes: Slice[Uint8]) String
-String.from_utf16(units: Slice[Uint16]) String else error: Utf16Error
+String.from_bytes(bytes: UnsafeSlice[Uint8]) String else error: Utf8Error
+String.from_bytes_lossy(bytes: UnsafeSlice[Uint8]) String
+String.from_utf16(units: UnsafeSlice[Uint16]) String else error: Utf16Error
 String.repeating(text: Format, count: Int) String
 String.join(parts: ref List[String], separator: Format) String
 

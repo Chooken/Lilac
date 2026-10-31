@@ -946,7 +946,7 @@ impl Checker<'_> {
     /// about `involved` types pass. A mismatch passes only when the two
     /// types can become one, and a conversion also when either is a bare
     /// parameter (any type, any `@conversion`) or a registered
-    /// `@conversion` could fit both. `Memory[T]` is never `Slice[T]`,
+    /// `@conversion` could fit both. `Memory[T]` is never `UnsafeSlice[T]`,
     /// whatever `T` is. Any other requirement may.
     fn could_vary(&self, requirement: &Requirement, involved: &[TypeId]) -> bool {
         let [a, b] = involved else {

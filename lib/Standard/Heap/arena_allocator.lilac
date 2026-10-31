@@ -87,8 +87,8 @@ ArenaAllocator: structure {
 
     /// Room for `count` zeroed `T`s, as a slice of them; it stays used
     /// until `reset`.
-    allocate[T]: function (self, count: Int) allocation: Slice[T] {
-        allocation = Slice[T].new(
+    allocate[T]: function (self, count: Int) allocation: UnsafeSlice[T] {
+        allocation = UnsafeSlice[T].new(
             self.allocate_raw(
                 array_size(@size_of(T), count), 
                 @align_of(T)
@@ -101,8 +101,8 @@ ArenaAllocator: structure {
     /// `new_count` elements, keeping the first of them; new elements are
     /// zeroed. The elements may move: use the returned slice, never
     /// `memory` again.
-    reallocate[T]: function (self, memory: Slice[T], new_count: Int) allocation: Slice[T] {
-        allocation = Slice[T].new(
+    reallocate[T]: function (self, memory: UnsafeSlice[T], new_count: Int) allocation: UnsafeSlice[T] {
+        allocation = UnsafeSlice[T].new(
             self.reallocate_raw(
                 memory.base() as ref unknown, 
                 array_size(@size_of(T), memory.get_count()), 
@@ -114,7 +114,7 @@ ArenaAllocator: structure {
     }
 
     /// Does nothing: an arena gives memory back only at `reset`.
-    deallocate[T]: function (self, memory: Slice[T]) nothing {}
+    deallocate[T]: function (self, memory: UnsafeSlice[T]) nothing {}
 
     /// `size` zeroed bytes aligned to `alignment` (a power of two); a
     /// zero size takes no memory, giving an aligned address. Panics when

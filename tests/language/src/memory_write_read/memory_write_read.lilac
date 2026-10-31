@@ -22,7 +22,7 @@ Leaf: structure {
 }
 
 program: function () nothing {
-    slots: Slice[Leaf] = get_default_allocator().allocate[Leaf](2)
+    slots: UnsafeSlice[Leaf] = get_default_allocator().allocate[Leaf](2)
     first: ref Leaf = slots.get(0)
     second: ref Leaf = slots.get(1)
     {

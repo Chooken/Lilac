@@ -91,7 +91,7 @@ glue already calls it.
 
 - `Collections/List.lilac`: an `@on_copy` that allocates `count`
   slots from the same allocator, copies the elements with
-  `Slice.copy_to` (each through `T`'s `@on_copy`), and keeps `.None`
+  `UnsafeSlice.copy_to` (each through `T`'s `@on_copy`), and keeps `.None`
   for an empty list. The doc comment says the list copies its
   elements, that `T` must copy, and to wrap a move-only value in an
   `Arc`.
@@ -123,7 +123,7 @@ exactly `count` slots and `copy_to`s the elements (capacity is the
 count). The only move-only element in the tests was `Leaf` in
 `assign_through_call.lilac`, which gained an `@on_copy`. The `E042` run
 test is `FAILS_list_of_move_only.lilac`; its trace runs from
-`Slice.copy_to[Handle]` through `List.@on_copy[Handle]` to `main`.
+`UnsafeSlice.copy_to[Handle]` through `List.@on_copy[Handle]` to `main`.
 `list.lilac` had no `@move` to drop.
 
 ## Later, if needed: copy hooks for some arguments

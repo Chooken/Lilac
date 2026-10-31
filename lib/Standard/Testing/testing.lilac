@@ -72,12 +72,12 @@ expect_text: function (actual: Format, expected: @byte_buffer) nothing {
 private {
     /// Compares written text with `expected`, from `at` on.
     TextMatcher: structure {
-        expected: Slice[Byte]
+        expected: UnsafeSlice[Byte]
         at: Int
         same: Bool
 
         /// The sink: matches `bytes` against the next part of `expected`.
-        compare: function (self, bytes: Slice[Byte]) nothing {
+        compare: function (self, bytes: UnsafeSlice[Byte]) nothing {
             count: Int = bytes.get_count()
             if not self.same {
                 return

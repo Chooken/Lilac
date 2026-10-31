@@ -54,12 +54,12 @@ private {
         bytes: @array(Byte, 0x10000)
 
         /// The bytes kept so far.
-        written: function (self) Slice[Byte] => Slice[Byte].new(@array_at(ref self.bytes, 0x0), self.used)
+        written: function (self) UnsafeSlice[Byte] => UnsafeSlice[Byte].new(@array_at(ref self.bytes, 0x0), self.used)
 
         /// The whole buffer, used or not.
-        whole: function (self) Slice[Byte] => Slice[Byte].new(@array_at(ref self.bytes, 0x0), @array_len(self.bytes))
+        whole: function (self) UnsafeSlice[Byte] => UnsafeSlice[Byte].new(@array_at(ref self.bytes, 0x0), @array_len(self.bytes))
 
-        push: function (self, text: Slice[Byte]) nothing {
+        push: function (self, text: UnsafeSlice[Byte]) nothing {
             if text.get_count() > self.whole().get_count() - self.used {
                 self.full = true
                 return

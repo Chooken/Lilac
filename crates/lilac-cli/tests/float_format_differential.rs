@@ -51,7 +51,7 @@ Text: structure {
     used: @bit_native
     bytes: @array(@bit8, 0x1000)
 
-    push: function (self, bytes: Slice[Byte]) nothing {
+    push: function (self, bytes: UnsafeSlice[Byte]) nothing {
         index: Int = 0
         loop {
             if index == bytes.get_count() or self.used == @array_len(self.bytes) { break }

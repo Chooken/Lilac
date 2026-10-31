@@ -52,9 +52,9 @@ BufferedWriter: structure {
     /// line mode everything through the last newline is written out now.
     /// On an error the buffer is dropped, so a closed pipe fails once, not
     /// on every later write.
-    write: function (self, bytes: Slice[Byte]) result: Result[Int, Error] {
+    write: function (self, bytes: UnsafeSlice[Byte]) result: Result[Int, Error] {
 
-        rest: Slice[Byte] = bytes
+        rest: UnsafeSlice[Byte] = bytes
 
         // Line mode: the lines go out now, the unfinished line waits.
         if self.line {
@@ -108,7 +108,7 @@ BufferedWriter: structure {
     private {
 
         /// The whole buffer, used or not.
-        buffer_view: function (self) Slice[Byte] => Slice[Byte].new(@array_at(ref self.buffer, 0x0), @array_len(self.buffer))
+        buffer_view: function (self) UnsafeSlice[Byte] => UnsafeSlice[Byte].new(@array_at(ref self.buffer, 0x0), @array_len(self.buffer))
 
         /// Writes out what is buffered and empties the buffer, also when
         /// the write fails.
@@ -129,7 +129,7 @@ BufferedWriter: structure {
 
         /// Writes out the buffer and then `text`, which ends a line: in
         /// one write when `text` fits after what is buffered.
-        write_through: function (self, text: Slice[Byte]) nothing else error: Error {
+        write_through: function (self, text: UnsafeSlice[Byte]) nothing else error: Error {
 
             if self.used + text.get_count() <= BUFFER_COUNT {
                 text.copy_to(self.buffer_view(), self.used)
@@ -156,7 +156,7 @@ BufferedWriter: structure {
 private {
 
     /// Where the last newline in `bytes` is; fails when there is none.
-    last_newline: function (bytes: Slice[Byte]) at: Int else nothing {
+    last_newline: function (bytes: UnsafeSlice[Byte]) at: Int else nothing {
 
         index: Int = bytes.get_count()
 

@@ -3,7 +3,7 @@ using Standard.Testing
 using Standard.Io
 
 // Writes `bytes`, failing the test on an error.
-put: function (writer: Writer, bytes: Slice[Byte]) nothing {
+put: function (writer: Writer, bytes: UnsafeSlice[Byte]) nothing {
     writer.write_bytes(bytes) else -> error: Error {
         expect_with(false, $"write failed: {error}")
         return

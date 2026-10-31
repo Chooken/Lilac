@@ -2,7 +2,7 @@
 /// `Heap.Allocator.allocate[T]`. It owns nothing: copying one copies the
 /// view, and dropping one drops neither the elements nor the memory.
 /// Every index is checked, and one out of range panics.
-Slice[T]: structure {
+UnsafeSlice[T]: structure {
 
     private {
         ptr: ref T
@@ -10,7 +10,7 @@ Slice[T]: structure {
 
         /// Panics unless this view's elements fit in `slice` from
         /// element `offset` on.
-        check_fits: function (self, slice: Slice[T], offset: Int) nothing {
+        check_fits: function (self, slice: UnsafeSlice[T], offset: Int) nothing {
 
             if offset < 0 {
                 @panic($"Tried to offset slice by {offset}. You can't have a negative offset.")
@@ -23,8 +23,8 @@ Slice[T]: structure {
     }
 
     /// The view of the `count` `T`s from `ptr`.
-    new: function (ptr: ref T, count: Int) slice: Slice[T] {
-        slice = Slice[T] {
+    new: function (ptr: ref T, count: Int) slice: UnsafeSlice[T] {
+        slice = UnsafeSlice[T] {
             ptr = ptr
             count = count
         }
@@ -53,7 +53,7 @@ Slice[T]: structure {
 
     /// The view of the elements `range` covers; panics unless it lies
     /// inside this one.
-    slice: function (self, range: Range) slice: Slice[T] {
+    slice: function (self, range: Range) slice: UnsafeSlice[T] {
 
         if range.max() > self.count {
             @panic($"Tried to get range {range} when the slice only has {self.count}.")
@@ -63,7 +63,7 @@ Slice[T]: structure {
             @panic($"Tried to get range {range} must be non negative.")
         }
 
-        slice = Slice[T] {
+        slice = UnsafeSlice[T] {
             ptr = @ptr_add(self.ptr as ref unknown, (@size_of(T) * range.min()) as @bit_native) as ref T
             count = range.length()
         }
@@ -74,7 +74,7 @@ Slice[T]: structure {
     /// keeps its own. The target slots must be empty, since they are
     /// written without dropping what was there, and the two views must
     /// not overlap. Panics unless the elements fit.
-    copy_to: function (self, slice: Slice[T], offset: Int) nothing {
+    copy_to: function (self, slice: UnsafeSlice[T], offset: Int) nothing {
 
         self.check_fits(slice, offset)
 
@@ -94,7 +94,7 @@ Slice[T]: structure {
     /// cover is empty: write a value into it or zero it, never read or
     /// drop it. The target slots must be empty. Panics unless the
     /// elements fit.
-    move_to: function (self, slice: Slice[T], offset: Int) nothing {
+    move_to: function (self, slice: UnsafeSlice[T], offset: Int) nothing {
 
         self.check_fits(slice, offset)
 
@@ -125,5 +125,5 @@ Slice[T]: structure {
     }
 }
 
-@conversion: function (from: @byte_buffer) Slice[Byte] => Memory.byte_buffer_to_slice(from)
-@conversion: function (from: Slice[Byte]) @byte_buffer => Memory.slice_to_byte_buffer(from)
+@conversion: function (from: @byte_buffer) UnsafeSlice[Byte] => Memory.byte_buffer_to_slice(from)
+@conversion: function (from: UnsafeSlice[Byte]) @byte_buffer => Memory.slice_to_byte_buffer(from)

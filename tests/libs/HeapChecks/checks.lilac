@@ -27,25 +27,25 @@ address: function (memory: ref unknown) Int => @ptr_to_address(memory)
 
 /// Every check on one allocator; `base` numbers its failures.
 exercise: function (allocator: Allocator, base: @bit32) nothing {
-    words: Slice[@bit64] = allocator.allocate[@bit64](4)
+    words: UnsafeSlice[@bit64] = allocator.allocate[@bit64](4)
     check(address(words.base() as ref unknown) % 8 == 0 as Int, base)
     allocator.deallocate[@bit64](words)
 
-    bytes: Slice[@bit8] = allocator.allocate[@bit8](32)
+    bytes: UnsafeSlice[@bit8] = allocator.allocate[@bit8](32)
     check(@load_u8(bytes.base(), 0x1F) == 0x0, @i_add_32(base, 0x1))
     @store_u8(bytes.base(), 0x0, 0x2A)
     @store_u8(bytes.base(), 0x1F, 0x2B)
 
     // Growing keeps the bytes and zeroes the rest.
-    grown: Slice[@bit8] = allocator.reallocate[@bit8](bytes, 0x10000)
+    grown: UnsafeSlice[@bit8] = allocator.reallocate[@bit8](bytes, 0x10000)
     check(@load_u8(grown.base(), 0x0) == 0x2A, @i_add_32(base, 0x2))
     check(@load_u8(grown.base(), 0x1F) == 0x2B, @i_add_32(base, 0x3))
     check(@load_u8(grown.base(), 0xFFFF) == 0x0, @i_add_32(base, 0x4))
     @store_u8(grown.base(), 0x20, 0x2C)
 
     // A shrink then a growth: what came back is zero again.
-    shrunk: Slice[@bit8] = allocator.reallocate[@bit8](grown, 1)
-    regrown: Slice[@bit8] = allocator.reallocate[@bit8](shrunk, 0x40)
+    shrunk: UnsafeSlice[@bit8] = allocator.reallocate[@bit8](grown, 1)
+    regrown: UnsafeSlice[@bit8] = allocator.reallocate[@bit8](shrunk, 0x40)
     check(@load_u8(regrown.base(), 0x0) == 0x2A, @i_add_32(base, 0x5))
     check(@load_u8(regrown.base(), 0x1F) == 0x0 and @load_u8(regrown.base(), 0x20) == 0x0, @i_add_32(base, 0x6))
     allocator.deallocate[@bit8](regrown)
@@ -54,7 +54,7 @@ exercise: function (allocator: Allocator, base: @bit32) nothing {
     empty: ref Empty = allocator.create[Empty](Empty {})
     check(address(empty as ref unknown) != 0 as Int, @i_add_32(base, 0x7))
     allocator.destroy[Empty](empty)
-    none: Slice[@bit64] = allocator.allocate[@bit64](0)
+    none: UnsafeSlice[@bit64] = allocator.allocate[@bit64](0)
     check(address(none.base() as ref unknown) % 8 == 0 as Int, @i_add_32(base, 0x8))
     allocator.deallocate[@bit64](none)
 

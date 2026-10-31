@@ -25,13 +25,13 @@ lines: function (reader: Reader) text: String {
 }
 
 // The lines of `bytes`, as `lines` shows them.
-lines_of: function (bytes: Slice[Byte]) text: String {
+lines_of: function (bytes: UnsafeSlice[Byte]) text: String {
     input: ByteReader = ByteReader.over(bytes)
     text = lines(input.reader())
 }
 
 // The byte count of each line `bytes` holds, each followed by `|`.
-line_counts: function (bytes: Slice[Byte]) text: String {
+line_counts: function (bytes: UnsafeSlice[Byte]) text: String {
     text = $""
     input: ByteReader = ByteReader.over(bytes)
     buffered: BufferedReader = BufferedReader.over(input.reader())
@@ -61,7 +61,7 @@ Dribble: structure {
     input: ByteReader
 }
 
-dribble_read: function (dribble: ref Dribble, into: Slice[Byte]) result: Result[Int, Error] {
+dribble_read: function (dribble: ref Dribble, into: UnsafeSlice[Byte]) result: Result[Int, Error] {
     result = dribble.input.read(into.slice(Range.of(0, Int.min(1, into.get_count()))))
 }
 
@@ -75,7 +75,7 @@ Interrupted: structure {
     interrupted: Bool
 }
 
-interrupted_read: function (source: ref Interrupted, into: Slice[Byte]) result: Result[Int, Error] {
+interrupted_read: function (source: ref Interrupted, into: UnsafeSlice[Byte]) result: Result[Int, Error] {
     if not source.interrupted {
         source.interrupted = true
         result = .Error(.Interrupted)
@@ -118,7 +118,7 @@ test "read_line reads a line that spans refills" {
     add_repeated(ref bytes, 0x78, 20000)
     bytes.add(0x0A)
     bytes.add(0x79)
-    expect_text($"{line_counts(bytes.get_slice())}", "20000|1|")
+    expect_text($"{line_counts(bytes.get_unsafe_slice())}", "20000|1|")
 }
 
 test "read_line reads a line exactly as long as the buffer" {
@@ -127,7 +127,7 @@ test "read_line reads a line exactly as long as the buffer" {
     bytes.add(0x0A)
     bytes.add(0x7A)
     bytes.add(0x0A)
-    expect_text($"{line_counts(bytes.get_slice())}", "8192|1|")
+    expect_text($"{line_counts(bytes.get_unsafe_slice())}", "8192|1|")
 }
 
 test "read_line drops a carriage return split from its newline by a refill" {
@@ -136,7 +136,7 @@ test "read_line drops a carriage return split from its newline by a refill" {
     bytes.add(0x0D)
     bytes.add(0x0A)
     bytes.add(0x7A)
-    expect_text($"{line_counts(bytes.get_slice())}", "8191|1|")
+    expect_text($"{line_counts(bytes.get_unsafe_slice())}", "8191|1|")
 }
 
 test "read_line keeps a scalar split by a refill whole" {
@@ -146,7 +146,7 @@ test "read_line keeps a scalar split by a refill whole" {
     bytes.add(0xA9)
     bytes.add(0x0A)
     // 8,191 bytes, the two of `é` and the `|`: not `!|`.
-    text: String = lines_of(bytes.get_slice())
+    text: String = lines_of(bytes.get_unsafe_slice())
     expect(text.get_count() == 8194 as Int)
 }
 
@@ -215,11 +215,11 @@ test "a BufferedReader's reader hands out what read_line left buffered" {
 test "a BufferedReader reads a large request straight through" {
     bytes: List[Byte] = List[Byte].new()
     add_repeated(ref bytes, 0x61, 10000)
-    input: ByteReader = ByteReader.over(bytes.get_slice())
+    input: ByteReader = ByteReader.over(bytes.get_unsafe_slice())
     buffered: BufferedReader = BufferedReader.over(input.reader())
     into: List[Byte] = List[Byte].new()
     add_repeated(ref into, 0x0, 9000)
-    count: Int = buffered.reader().read(into.get_slice()) else -> error: Error {
+    count: Int = buffered.reader().read(into.get_unsafe_slice()) else -> error: Error {
         expect_with(false, $"read failed: {error}")
         return
     }
@@ -244,7 +244,7 @@ test "read_all appends every byte" {
         expect_with(false, $"read failed: {error}")
         return
     }
-    expect(Standard.Memory.equal_bytes(bytes.get_slice(), "za\x00\xFFb"))
+    expect(Standard.Memory.equal_bytes(bytes.get_unsafe_slice(), "za\x00\xFFb"))
 }
 
 test "read_all_text fails on bytes that are not UTF-8 and leaves the string unchanged" {

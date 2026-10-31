@@ -213,7 +213,7 @@ Map[K, V]: structure {
 
         wrap_index: function (index: Int, capacity: Int) Int => @bit_and_native(index as @bit_native, (capacity - 1) as @bit_native)
 
-        insert_into: function (key: K, value: V, slice: Slice[MapBucket[K, V]]) inserted_new: Bool {
+        insert_into: function (key: K, value: V, slice: UnsafeSlice[MapBucket[K, V]]) inserted_new: Bool {
 
             capacity: Int = slice.get_count()
 
@@ -252,7 +252,7 @@ Map[K, V]: structure {
             @write(bucket, @move(new_bucket))
         }
 
-        get_index_of: function (key: K, slice: Slice[MapBucket[K,V]]) index: Int else nothing {
+        get_index_of: function (key: K, slice: UnsafeSlice[MapBucket[K,V]]) index: Int else nothing {
 
             capacity: Int = slice.get_count()
             index = get_ideal_index(ref key, capacity)

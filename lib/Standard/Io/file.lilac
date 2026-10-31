@@ -84,7 +84,7 @@ File: structure {
 
     /// Reads up to `into`'s count of bytes into it: how many, 0 at the end
     /// of the file. A read a signal cut short (`.Interrupted`) is retried.
-    read: function (self, into: Slice[Byte]) count: Int else error: Error {
+    read: function (self, into: UnsafeSlice[Byte]) count: Int else error: Error {
 
         loop {
 
@@ -106,7 +106,7 @@ File: structure {
     }
 
     /// Writes all of `bytes`, as they are.
-    write_bytes: function (self, bytes: Slice[Byte]) nothing else error: Error {
+    write_bytes: function (self, bytes: UnsafeSlice[Byte]) nothing else error: Error {
         self.writer().write_bytes(bytes) else -> write_error: Error {
             error = write_error
             fail
@@ -191,7 +191,7 @@ File: structure {
 
         /// The table's `write`: all of `bytes` to a console, as many as the
         /// system takes to anything else.
-        write_raw: function (self, bytes: Slice[Byte]) result: Result[Int, Error] {
+        write_raw: function (self, bytes: UnsafeSlice[Byte]) result: Result[Int, Error] {
 
             if @builtin.Target.os == .Windows {
                 if Os.is_terminal(self.handle) {
@@ -213,7 +213,7 @@ File: structure {
         }
 
         /// The reader table's `read`: one system call.
-        read_raw: function (self, into: Slice[Byte]) result: Result[Int, Error] {
+        read_raw: function (self, into: UnsafeSlice[Byte]) result: Result[Int, Error] {
             got: @bit_native = Os.read(self.handle, into.base() as ref unknown, into.get_count() as @bit_native).get() else -> error: Error {
                 result = .Error(error)
                 return
@@ -256,7 +256,7 @@ private {
                 fail
             }
 
-            text: Slice[Byte] = self.text()
+            text: UnsafeSlice[Byte] = self.text()
             index: Int = 0
 
             loop if index < text.get_count() {
@@ -269,10 +269,10 @@ private {
         }
 
         /// The path formatted so far.
-        text: function (self) Slice[Byte] => Slice[Byte].new(@array_at(ref self.bytes, 0x0), self.used)
+        text: function (self) UnsafeSlice[Byte] => UnsafeSlice[Byte].new(@array_at(ref self.bytes, 0x0), self.used)
 
         /// The formatter's sink: appends `bytes`, unless they do not fit.
-        push: function (self, bytes: Slice[Byte]) nothing {
+        push: function (self, bytes: UnsafeSlice[Byte]) nothing {
 
             if self.overflowed {
                 return
@@ -283,7 +283,7 @@ private {
                 return
             }
 
-            whole: Slice[Byte] = Slice[Byte].new(@array_at(ref self.bytes, 0x0), @array_len(self.bytes))
+            whole: UnsafeSlice[Byte] = UnsafeSlice[Byte].new(@array_at(ref self.bytes, 0x0), @array_len(self.bytes))
             bytes.copy_to(whole, self.used)
             self.used += bytes.get_count()
         }
@@ -303,7 +303,7 @@ private {
     /// Writes `bytes` to a console as UTF-16. A bad sequence shows as
     /// U+FFFD, and so does one the bytes end inside: behind a
     /// `BufferedWriter` a write is whole pieces of text, so that is rare.
-    write_to_console: function (handle: Os.Handle, bytes: Slice[Byte]) nothing else error: Error {
+    write_to_console: function (handle: Os.Handle, bytes: UnsafeSlice[Byte]) nothing else error: Error {
 
         units: ConsoleUnits = ConsoleUnits.over(handle)
 
@@ -336,11 +336,11 @@ private {
         }
 
         /// All the units, used or not.
-        whole: function (self) Slice[@bit16] => Slice[@bit16].new(@array_at(ref self.units, 0x0), @array_len(self.units))
+        whole: function (self) UnsafeSlice[@bit16] => UnsafeSlice[@bit16].new(@array_at(ref self.units, 0x0), @array_len(self.units))
 
         /// Adds the scalars of `bytes`; each bad sequence is one U+FFFD,
         /// as `String.add_bytes_lossy` repairs it.
-        add_utf8: function (self, bytes: Slice[Byte]) nothing else error: Error {
+        add_utf8: function (self, bytes: UnsafeSlice[Byte]) nothing else error: Error {
 
             at: Int = 0
 
@@ -401,7 +401,7 @@ private {
 
             loop if done < used {
 
-                rest: Slice[@bit16] = self.whole().slice(Range.of(done, used))
+                rest: UnsafeSlice[@bit16] = self.whole().slice(Range.of(done, used))
 
                 written: @bit_native = Os.write_console(self.handle, rest.base(), rest.get_count() as @bit_native).get() else -> write_error: Error {
                     error = write_error

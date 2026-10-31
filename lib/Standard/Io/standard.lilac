@@ -91,7 +91,7 @@ private {
     }
 
     /// `standard_output()`'s `write`: into the buffer, under the lock.
-    output_write: function (state: ref Sync.ReentrantMutex[Optional[StandardOutput]], bytes: Slice[Byte]) result: Result[Int, Error] {
+    output_write: function (state: ref Sync.ReentrantMutex[Optional[StandardOutput]], bytes: UnsafeSlice[Byte]) result: Result[Int, Error] {
         guard: Sync.ReentrantMutexGuard[Optional[StandardOutput]] = state.lock()
         result = set_up(guard.value()).buffer.write(bytes)
     }
@@ -116,7 +116,7 @@ private {
 
     /// `standard_error()`'s `write`: all of `bytes`, to a `File` over the
     /// stream, looked up each time (it is not constant on Windows).
-    error_write: function (_target: ref StandardError, bytes: Slice[Byte]) result: Result[Int, Error] {
+    error_write: function (_target: ref StandardError, bytes: UnsafeSlice[Byte]) result: Result[Int, Error] {
         file: File = File.standard_error()
         file.writer().write_bytes(bytes) else -> error: Error {
             result = .Error(error)

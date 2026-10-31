@@ -1,0 +1,96 @@
+// A `MemoryView` reads through its container on every access: one over a
+// list sees the elements move when the list grows, walks them with
+// `next`/`next_back`, and formats.
+
+using Standard
+using Standard.Testing
+using Standard.Memory
+using Standard.Collections
+
+numbers: function (count: Int) list: List[Int] {
+    list = List[Int].new()
+    index: Int = 0
+    loop if index < count {
+        list.add(index)
+        index += 1
+    }
+}
+
+/// Fails the test: a view had no element where one was expected, or one
+/// where none was.
+missing: function () nothing {
+    expect_with(false, "a view's element count was wrong")
+}
+
+test "a view walks a list front to back" {
+    list: List[Int] = numbers(4)
+    view: MemoryView[Int] = list.view()
+    total: Int = 0
+    seen: Int = 0
+    loop if view.next() -> value: Int {
+        total += value
+        seen += 1
+    }
+    expect_equal[Int](total, 6)
+    expect_equal[Int](seen, 4)
+    expect(view.is_empty())
+}
+
+test "next and next_back meet in the middle" {
+    list: List[Int] = numbers(5)
+    view: MemoryView[Int] = list.view()
+    first: Int = view.next() else { missing() return }
+    last: Int = view.next_back() else { missing() return }
+    expect_equal[Int](first, 0)
+    expect_equal[Int](last, 4)
+    expect_equal[Int](view.get_count(), 3)
+    expect_text(view, "[1, 2, 3]")
+    middle: Int = view.next() else { missing() return }
+    expect_equal[Int](middle, 1)
+    back: Int = view.next_back() else { missing() return }
+    front: Int = view.next() else { missing() return }
+    expect_equal[Int](back, 3)
+    expect_equal[Int](front, 2)
+    expect(view.is_empty())
+    if view.next() -> _value: Int {
+        missing()
+    }
+}
+
+test "a view sees the list's memory move as it grows" {
+    list: List[Int] = numbers(4)
+    view: MemoryView[Int] = list.view()
+    capacity: Int = list.get_capacity()
+    loop if list.get_capacity() == capacity {
+        list.add(99)
+    }
+    list.get(2) = 7
+    expect_equal[Int](view.get(2), 7)
+    expect_equal[Int](view.get_count(), 4)
+}
+
+test "a range of a view" {
+    list: List[Int] = numbers(6)
+    part: MemoryView[Int] = list.view_range(Range.of(1, 5))
+    expect_text(part, "[1, 2, 3, 4]")
+    inner: MemoryView[Int] = part.view(Range.of(1, 3))
+    expect_text(inner, "[2, 3]")
+    first: Int = inner.first() else { missing() return }
+    last: Int = inner.last() else { missing() return }
+    expect_equal[Int](first, 2)
+    expect_equal[Int](last, 3)
+}
+
+test "add_view copies a list onto itself" {
+    list: List[Int] = numbers(3)
+    list.add_view(list.view())
+    expect_text(list.view(), "[0, 1, 2, 0, 1, 2]")
+}
+
+test "a view of a memory" {
+    memory: Memory[Int] = Memory[Int].new(3)
+    memory.get(0) = 5
+    memory.get(2) = 9
+    expect_text(memory.view(), "[5, 0, 9]")
+    memory.free()
+}

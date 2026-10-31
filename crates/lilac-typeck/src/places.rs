@@ -1231,14 +1231,17 @@ impl Pass<'_, '_> {
             if let Some((source, at)) = first_source(&found) {
                 let name = self.source_name(source);
                 self.report(
-                    Diagnostic::error(
-                        codes::E080,
-                        format!(
-                            "a value that borrows `{name}` cannot be stored through a reference"
+                    borrow_labels(
+                        Diagnostic::error(
+                            codes::E080,
+                            format!(
+                                "a value that borrows `{name}` cannot be stored through a reference"
+                            ),
                         ),
+                        value.span,
+                        at,
+                        &name,
                     )
-                    .label(value.span, true, format!("borrows `{name}`"))
-                    .label(at, false, format!("`{name}` is borrowed here"))
                     .label(place.span, false, "stored through a `ref` here")
                     .note(format!(
                         "what the `ref` points at may outlive `{name}`, which drops when its scope ends"
@@ -1252,14 +1255,17 @@ impl Pass<'_, '_> {
                 let name = self.source_name(source);
                 let out = self.out_name(path.local);
                 self.report(
-                    Diagnostic::error(
-                        codes::E080,
-                        format!(
-                            "{out} cannot borrow `{name}`, which drops when the function returns"
+                    borrow_labels(
+                        Diagnostic::error(
+                            codes::E080,
+                            format!(
+                                "{out} cannot borrow `{name}`, which drops when the function returns"
+                            ),
                         ),
+                        value.span,
+                        at,
+                        &name,
                     )
-                    .label(value.span, true, format!("borrows `{name}`"))
-                    .label(at, false, format!("`{name}` is borrowed here"))
                     .help(
                         "borrow from a `ref` parameter instead: what it points at outlives the call",
                     ),
@@ -1288,12 +1294,15 @@ impl Pass<'_, '_> {
             let shown = self.source_name(holder);
             let declared = self.locals[holder.0 as usize].span;
             self.report(
-                Diagnostic::error(
-                    codes::E080,
-                    format!("`{shown}` would outlive `{name}`, which it borrows"),
+                borrow_labels(
+                    Diagnostic::error(
+                        codes::E080,
+                        format!("`{shown}` would outlive `{name}`, which it borrows"),
+                    ),
+                    span,
+                    at,
+                    &name,
                 )
-                .label(span, true, format!("borrows `{name}`"))
-                .label(at, false, format!("`{name}` is borrowed here"))
                 .label(declared, false, format!("`{shown}` is declared here"))
                 .note(format!("`{name}` drops before `{shown}`"))
                 .help(format!(
@@ -2124,6 +2133,16 @@ fn origin(place: &HirExpr) -> Origin {
         HirExprKind::Field { base, .. } if !base.ty.is_ref => Origin::Temporary,
         _ => Origin::Ref,
     }
+}
+
+/// An `E080`'s labels: the value at `span` borrows `name`, borrowed at
+/// `at`, shown apart only when that is not the value itself.
+fn borrow_labels(diagnostic: Diagnostic, span: Span, at: Span, name: &str) -> Diagnostic {
+    let diagnostic = diagnostic.label(span, true, format!("borrows `{name}`"));
+    if at == span {
+        return diagnostic;
+    }
+    diagnostic.label(at, false, format!("`{name}` is borrowed here"))
 }
 
 /// The source borrowed first (by where), so a report names the same one

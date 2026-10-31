@@ -84,7 +84,7 @@ read_file: function (path: Format) text: String else error: Error {
     }
 
     // Validated once, whole, so no scalar is split between two reads.
-    valid: String = String.from_bytes(bytes.get_slice()) else {
+    valid: String = String.from_bytes(bytes.get_unsafe_slice()) else {
         error = .InvalidData
         fail
     }

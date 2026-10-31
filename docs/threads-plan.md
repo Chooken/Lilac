@@ -258,7 +258,7 @@ rule is the same: `Mutex<T>: Sync` when `T: Send`.
     any thread. `ArenaAllocator` is not, so it gets a Debug owner-thread
     check (phase 5) rather than a compile-time one, since the handle
     erases the allocator's type;
-  - `Slice`, `Format`/`Formatter` stay structurally unsendable (they
+  - `UnsafeSlice`, `Format`/`Formatter` stay structurally unsendable (they
     borrow), which is right.
 - **What it does not cover**: casts through `ref unknown` (the
   deliberate escape hatch; library code that casts must check itself),

@@ -322,7 +322,7 @@ File: structure {
     writer: function (self) Writer => Writer.from[File](self)
     @on_drop: function (self) nothing   // Os.close when owned, the error dropped
     private {
-        write_raw: function (self, bytes: Slice[Byte]) Result[Int, Error]   // the table's write
+        write_raw: function (self, bytes: UnsafeSlice[Byte]) Result[Int, Error]   // the table's write
         flush_raw: function (self) Result[Empty, Error] => .Ok(Empty {})     // a file holds nothing back
     }
 }
@@ -494,8 +494,8 @@ private {
         /// `.InvalidInput` when too long, or holding a zero byte
         /// (C would end the path there).
         format: function (self, path: Format) nothing else error: Error
-        text: function (self) Slice[Byte]
-        push: function (self, bytes: Slice[Byte]) nothing   // the sink: past the end sets `overflowed`
+        text: function (self) UnsafeSlice[Byte]
+        push: function (self, bytes: UnsafeSlice[Byte]) nothing   // the sink: past the end sets `overflowed`
     }
 }
 ```
@@ -512,7 +512,7 @@ thread's default stack is large enough.
 | `open(path)` | `open_with(path, .Read)` |
 | `create(path)` | `.Write` (create + truncate, as `Os.open` defines it) |
 | `open_with(path, mode)` | `PathBuffer.format`, then `Os.open` → `File { handle, owned = true }` |
-| `read(self, into: Slice[Byte]) count: Int else error` | `Os.read` into `into`; retries `.Interrupted` |
+| `read(self, into: UnsafeSlice[Byte]) count: Int else error` | `Os.read` into `into`; retries `.Interrupted` |
 | `write_bytes`, `write`, `write_line` | through `self.writer()`, so a console gets the console path |
 | `seek(self, offset: Int64, from) position: Uint64`, `size(self) size: Uint64` | forward to `Os` |
 | `writer(self) Writer` | phase 2's, unbuffered, with the console path |
@@ -537,7 +537,7 @@ bytes: List[Byte] = List.new()
 file.size() -> size: bytes.reserve(size)      // a hint: the file can change size
 chunk: @array(Byte, 0x2000) {}
 loop:
-    n = file.read(chunk as a Slice) else fail
+    n = file.read(chunk as an UnsafeSlice) else fail
     if n == 0: break
     bytes.add_slice(chunk[..n])
 text = String.from_bytes(bytes) else fail .InvalidData   // validated once, whole
@@ -545,7 +545,7 @@ text = String.from_bytes(bytes) else fail .InvalidData   // validated once, whol
 
 - Reading through an 8 KiB chunk costs one extra copy. `List` has no
   "spare capacity" API to read straight into. If profiling asks, add
-  `List.reserve_slice(n) Slice[T]` plus `List.commit(n)`. That is a
+  `List.reserve_slice(n) UnsafeSlice[T]` plus `List.commit(n)`. That is a
   `Collections` change, so give it its own small review.
 - `from_bytes` copies again into the `String`. Once string phase 2 lands,
   a private `String.adopt(List[Uint8])` could take the block, but a
@@ -594,12 +594,12 @@ console's UTF-16), `File` is a reader too (`File.reader()`,
 ```lilac
 ReaderTable[T]: structure {
     /// Reads up to `into`'s count: how many bytes, 0 at the end.
-    read: ref function (target: ref T, into: Slice[Uint8]) Result[Int, Error]
+    read: ref function (target: ref T, into: UnsafeSlice[Uint8]) Result[Int, Error]
 }
 Reader: structure {
     private { target: ref unknown, functions: ref ReaderFunctions }
     from[T], over[T]                                    // as Writer
-    read: function (self, into: Slice[Uint8]) count: Int else error: Error   // retries .Interrupted
+    read: function (self, into: UnsafeSlice[Uint8]) count: Int else error: Error   // retries .Interrupted
     read_all: function (self, into: ref List[Uint8]) nothing else error: Error   // the read_file loop
     read_all_text: function (self, into: ref String) nothing else error: Error  // read_all into a List, then add_bytes; .InvalidData on failure, `into` unchanged
 }

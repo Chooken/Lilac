@@ -10,13 +10,13 @@ Buffer: structure {
     bytes: @array(Byte, 128)
 
     /// The bytes written so far.
-    written: function (self) Slice[Byte] => Slice[Byte].new(@array_at(ref self.bytes, 0x0), self.used)
+    written: function (self) UnsafeSlice[Byte] => UnsafeSlice[Byte].new(@array_at(ref self.bytes, 0x0), self.used)
 
     /// The whole buffer, used or not.
-    whole: function (self) Slice[Byte] => Slice[Byte].new(@array_at(ref self.bytes, 0x0), @array_len(self.bytes))
+    whole: function (self) UnsafeSlice[Byte] => UnsafeSlice[Byte].new(@array_at(ref self.bytes, 0x0), @array_len(self.bytes))
 }
 
-push_bytes: function (buf: ref Buffer, chunk: Slice[Byte]) nothing {
+push_bytes: function (buf: ref Buffer, chunk: UnsafeSlice[Byte]) nothing {
     chunk.copy_to(buf.whole(), buf.used)
     buf.used += chunk.get_count()
 }

@@ -53,9 +53,22 @@ List[T]: structure {
         value = self.data.get(index)
     }
 
-    /// A view of the elements, `count` of them. It lasts until the list
-    /// next grows, shrinks or shifts its elements.
-    get_slice: function (self) Slice[T] => self.data.slice(Range.of(0, self.count))
+    /// A checked view of the elements. It reads through the list, so it
+    /// sees the elements move when the list grows, and an access past the
+    /// list's count (after it shrinks) panics.
+    view: function (self) view: MemoryView[T] {
+        view = MemoryView[T].counted(ref self.data, ref self.count, Range.of(0, self.count))
+    }
+
+    /// A checked view of the elements `range` covers; panics unless it
+    /// lies inside `0..count`.
+    view_range: function (self, range: Range) view: MemoryView[T] {
+        view = MemoryView[T].counted(ref self.data, ref self.count, range)
+    }
+
+    /// The raw run of the elements, `count` of them, unchecked: it dangles
+    /// once the list next grows, shrinks or shifts its elements.
+    get_unsafe_slice: function (self) UnsafeSlice[T] => self.data.slice(Range.of(0, self.count))
 
     /// Adds `value` (moved in) at the end, growing the list when it is
     /// full.
@@ -73,7 +86,7 @@ List[T]: structure {
     /// Adds a copy of each of `slice`'s elements at the end (through `T`'s
     /// `@on_copy`), growing the list when they do not fit. `slice` must
     /// not view this list's own elements, whose memory growing may move.
-    add_slice: function (self, slice: Slice[T]) nothing {
+    add_slice: function (self, slice: UnsafeSlice[T]) nothing {
 
         if self.get_capacity() - self.count < slice.get_count() {
             self.reserve(self.count + slice.get_count() + 8)
@@ -86,6 +99,20 @@ List[T]: structure {
         slice.copy_to(self.data.get_slice(), self.count)
 
         self.count += slice.get_count()
+    }
+
+    /// Adds a copy of each of `view`'s elements at the end (through
+    /// `T`'s `@on_copy`), growing the list as they go. `view` may view
+    /// this list: it reads through it, so growing moves nothing it holds.
+    add_view: function (self, view: MemoryView[T]) nothing {
+
+        if self.get_capacity() - self.count < view.get_count() {
+            self.reserve(self.count + view.get_count())
+        }
+
+        loop if view.next() -> value: T {
+            self.add(value)
+        }
     }
 
     /// Puts `value` (moved in) at `index`, shifting the elements from
@@ -106,7 +133,7 @@ List[T]: structure {
         }
 
         if index != self.count {
-            move_slice: Slice[T] = self.data.slice(Range.of(index, self.count))
+            move_slice: UnsafeSlice[T] = self.data.slice(Range.of(index, self.count))
             move_slice.move_to(self.data.get_slice(), index + 1)
         }
 
@@ -149,7 +176,7 @@ List[T]: structure {
         @drop(value)
 
         if index != self.count - 1 {
-            move_slice: Slice[T] = self.data.slice(Range.of(index + 1, self.count))
+            move_slice: UnsafeSlice[T] = self.data.slice(Range.of(index + 1, self.count))
             move_slice.move_to(self.data.get_slice(), index)
         }
 
@@ -185,7 +212,7 @@ List[T]: structure {
         }
 
         if range.max() != self.count {
-            move_slice: Slice[T] = self.data.slice(Range.of(range.max(), self.count))
+            move_slice: UnsafeSlice[T] = self.data.slice(Range.of(range.max(), self.count))
             move_slice.move_to(self.data.get_slice(), range.min())
         }
 

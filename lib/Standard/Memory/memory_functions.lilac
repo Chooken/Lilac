@@ -7,17 +7,17 @@ swap[T]: function (a: ref T, b: ref T) nothing {
     @write(b, @move(c))
 }
 
-byte_buffer_to_slice: function (byte_buffer: @byte_buffer) Slice[Byte] => Slice[Byte].new(
+byte_buffer_to_slice: function (byte_buffer: @byte_buffer) UnsafeSlice[Byte] => UnsafeSlice[Byte].new(
     @byte_buffer_ptr(byte_buffer) as ref unknown as ref Byte,
     @byte_buffer_len(byte_buffer)
 )
 
-slice_to_byte_buffer: function (slice: Slice[Byte]) @byte_buffer => @byte_buffer_from(
+slice_to_byte_buffer: function (slice: UnsafeSlice[Byte]) @byte_buffer => @byte_buffer_from(
     slice.base() as ref unknown as ref @bit8,
     slice.get_count(),
 )
 
-equal_bytes: function (a: Slice[Byte], b: Slice[Byte]) result: Bool {
+equal_bytes: function (a: UnsafeSlice[Byte], b: UnsafeSlice[Byte]) result: Bool {
     
     if a.get_count() != b.get_count() {
         result = false
@@ -47,7 +47,7 @@ equal_bytes: function (a: Slice[Byte], b: Slice[Byte]) result: Bool {
     result = true
 }
 
-compare_bytes: function (a: Slice[Byte], b: Slice[Byte]) ordering: Ordering {
+compare_bytes: function (a: UnsafeSlice[Byte], b: UnsafeSlice[Byte]) ordering: Ordering {
     
     min_length: Int = Int.min(a.get_count(), b.get_count())
 
@@ -87,7 +87,7 @@ compare_bytes: function (a: Slice[Byte], b: Slice[Byte]) ordering: Ordering {
     }
 }
 
-find_byte: function (bytes: Slice[Byte], byte: Byte, from: Int) at: Int else nothing {
+find_byte: function (bytes: UnsafeSlice[Byte], byte: Byte, from: Int) at: Int else nothing {
 
     index: Int = from
     // We know a and b are the same length so we only test one.

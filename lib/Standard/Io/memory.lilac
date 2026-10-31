@@ -33,7 +33,7 @@ ByteListWriter: structure {
 
     /// Appends all of `bytes`; the list grows as it needs to, so it never
     /// fails.
-    write: function (self, bytes: Slice[Byte]) result: Result[Int, Error] {
+    write: function (self, bytes: UnsafeSlice[Byte]) result: Result[Int, Error] {
         self.list.add_slice(bytes)
         result = .Ok(bytes.get_count())
     }
@@ -98,12 +98,12 @@ StringWriter: structure {
 
     private {
         /// The pending bytes held so far.
-        held_bytes: function (self) Slice[Byte] => Slice[Byte].new(@array_at(ref self.pending, 0x0), self.held)
+        held_bytes: function (self) UnsafeSlice[Byte] => UnsafeSlice[Byte].new(@array_at(ref self.pending, 0x0), self.held)
 
         /// The sink: appends `bytes`, holding back a sequence they end
         /// inside. Takes all of them.
-        write_raw: function (self, bytes: Slice[Byte]) result: Result[Int, Error] {
-            rest: Slice[Byte] = bytes
+        write_raw: function (self, bytes: UnsafeSlice[Byte]) result: Result[Int, Error] {
+            rest: UnsafeSlice[Byte] = bytes
 
             // 1. Finish the held sequence with the continuation bytes it
             // still needs; a byte that is not one ends it early.
@@ -143,7 +143,7 @@ StringWriter: structure {
         }
 
         /// All four pending slots.
-        whole_pending: function (self) Slice[Byte] => Slice[Byte].new(@array_at(ref self.pending, 0x0), 4)
+        whole_pending: function (self) UnsafeSlice[Byte] => UnsafeSlice[Byte].new(@array_at(ref self.pending, 0x0), 4)
     }
 }
 
@@ -158,7 +158,7 @@ private {
     /// Where a sequence `bytes` end inside starts: its lead is one of the
     /// last three bytes and needs more bytes than follow it. The count when
     /// there is none.
-    incomplete_tail: function (bytes: Slice[Byte]) at: Int {
+    incomplete_tail: function (bytes: UnsafeSlice[Byte]) at: Int {
         count: Int = bytes.get_count()
         at = count
         index: Int = count
@@ -196,7 +196,7 @@ ByteReader: structure {
 
     private {
         /// The bytes read from; borrowed, never owned.
-        bytes: Slice[Byte]
+        bytes: UnsafeSlice[Byte]
         /// The first byte not yet read.
         at: Int
     }
@@ -205,7 +205,7 @@ ByteReader: structure {
     READER_TABLE: ref ReaderTable[ByteReader] => ref byte_reader_table
 
     /// A reader over `bytes`, at the first.
-    over: function (bytes: Slice[Byte]) ByteReader => ByteReader {
+    over: function (bytes: UnsafeSlice[Byte]) ByteReader => ByteReader {
         bytes = bytes
         at = 0
     }
@@ -214,7 +214,7 @@ ByteReader: structure {
     reader: function (self) Reader => Reader.over[ByteReader](self, ref byte_reader_table)
 
     /// Copies as many of the unread bytes as fit into `into`; never fails.
-    read: function (self, into: Slice[Byte]) result: Result[Int, Error] {
+    read: function (self, into: UnsafeSlice[Byte]) result: Result[Int, Error] {
         count: Int = Int.min(into.get_count(), self.bytes.get_count() - self.at)
         self.bytes.slice(Range.of(self.at, self.at + count)).copy_to(into, 0)
         self.at += count

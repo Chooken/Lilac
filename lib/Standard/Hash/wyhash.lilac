@@ -32,10 +32,10 @@ Wyhash: structure {
         @array_at(ref hasher.state, 2) = @array_at(ref hasher.state, 0)
     }
 
-    update: function (self, input: Slice[Byte]) nothing {
+    update: function (self, input: UnsafeSlice[Byte]) nothing {
         self.total_length += input.count
 
-        buffer_slice: Slice[Byte].new((ref self.buffer) as ref unknown as ref Byte, @array_len(self.buffer))
+        buffer_slice: UnsafeSlice[Byte].new((ref self.buffer) as ref unknown as ref Byte, @array_len(self.buffer))
 
         if input.get_count() <= 48 - self.buffer_length {
             input.move_to(buffer_slice.slice(Range.of(self.buffer_length, self.buffer_length + input.get_count())), 0)
@@ -58,7 +58,7 @@ Wyhash: structure {
 
         }
 
-        remaining_slice: Slice[Byte] = input.slice(Range.of(index, input.get_count()))
+        remaining_slice: UnsafeSlice[Byte] = input.slice(Range.of(index, input.get_count()))
 
         if remaining_slice.get_count() < 16 and index >= 48 {
             rem: Int = 16 - remaining_slice.get_count()
@@ -71,7 +71,7 @@ Wyhash: structure {
 
     final: function (self) result: @bit64 {
 
-        input: Slice[Byte].new((ref self.buffer) as ref unknown as ref Byte, self.buffer_length)
+        input: UnsafeSlice[Byte].new((ref self.buffer) as ref unknown as ref Byte, self.buffer_length)
 
         new_hasher: Wyhash {
             a = self.a
@@ -87,9 +87,9 @@ Wyhash: structure {
         } else {
             offset: Int = 0
             scratch: @array(Byte, 16) {}
-            scratch_slice: Slice[Byte].new((ref self.buffer) as ref unknown as ref Byte, @array_len(scratch))
+            scratch_slice: UnsafeSlice[Byte].new((ref self.buffer) as ref unknown as ref Byte, @array_len(scratch))
 
-            buffer_slice: Slice[Byte].new((ref self.buffer) as ref unknown as ref Byte, @array_len(self.buffer))
+            buffer_slice: UnsafeSlice[Byte].new((ref self.buffer) as ref unknown as ref Byte, @array_len(self.buffer))
 
             if self.buffer_length < 16 {
                 rem: Int = 16 - self.buffer_length
@@ -108,7 +108,7 @@ Wyhash: structure {
         result = new_hasher.final2()
     }
 
-    hash: function (seed: @bit64, input: Slice[Byte]) result: @bit64 {
+    hash: function (seed: @bit64, input: UnsafeSlice[Byte]) result: @bit64 {
 
         hasher: Wyhash.new(seed)
 
@@ -138,7 +138,7 @@ Wyhash: structure {
             result = @extend_zero(bits)
         }
 
-        small_key: function (self, input: Slice[Byte]) nothing {
+        small_key: function (self, input: UnsafeSlice[Byte]) nothing {
 
             if input.get_count() >= 4 {
 
@@ -181,7 +181,7 @@ Wyhash: structure {
             }
         }
 
-        round: function (self, slice: Slice[Byte]) nothing {
+        round: function (self, slice: UnsafeSlice[Byte]) nothing {
 
             // I manually unwrapped the loop to get rid of array. as lilac can't do const arrays from my knowledge.
             
@@ -230,9 +230,9 @@ Wyhash: structure {
             )
         }
 
-        final1: function (self, input_lb: Slice[Byte], start_position: Int) nothing {
+        final1: function (self, input_lb: UnsafeSlice[Byte], start_position: Int) nothing {
 
-            input: Slice[Byte] = input_lb.slice(Range.of(start_position, input_lb.count))
+            input: UnsafeSlice[Byte] = input_lb.slice(Range.of(start_position, input_lb.count))
 
             index: Int = 0
 

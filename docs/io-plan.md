@@ -112,12 +112,12 @@ nothing once an error is recorded.
 ```lilac
 ReaderTable[T]: structure {
     /// Reads up to the slice's length into it: how many bytes, 0 at the end.
-    read: ref function (target: ref T, into: Slice[Uint8]) count: Int else error: Error
+    read: ref function (target: ref T, into: UnsafeSlice[Uint8]) count: Int else error: Error
 }
 
 Reader: structure {
     from[T], over[T]
-    read: function (self, into: Slice[Uint8]) count: Int else error: Error
+    read: function (self, into: UnsafeSlice[Uint8]) count: Int else error: Error
     /// Reads until the end, appending to `into`.
     read_all: function (self, into: ref List[Uint8]) nothing else error: Error
     read_all_text: function (self, into: ref String) nothing else error: Error
@@ -169,8 +169,8 @@ File: structure {
     /// Opens with an explicit mode (`.Read`, `.Write`, `.Append`, `.ReadWrite`).
     open_with: function (path: Format, mode: OpenMode) file: File else error: Error
 
-    read: function (self, into: Slice[Byte]) count: Int else error: Error
-    write_bytes: function (self, bytes: Slice[Byte]) nothing else error: Error
+    read: function (self, into: UnsafeSlice[Byte]) count: Int else error: Error
+    write_bytes: function (self, bytes: UnsafeSlice[Byte]) nothing else error: Error
     write: function (self, text: Format) nothing else error: Error
     write_line: function (self, text: Format) nothing else error: Error
     seek: function (self, offset: Int64, from: SeekFrom) position: Uint64 else error: Error
