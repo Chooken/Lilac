@@ -279,3 +279,123 @@ StringScalarView: scoped structure {
         out.write_bytes(self.bytes().slice(Range.of(self.front, self.back)))
     }
 }
+
+/// A view of a string's characters (`Character`, its grapheme clusters):
+/// `text.characters()`. It owns nothing and reads through the string on
+/// every step, panicking once an edit leaves it outside the text or
+/// inside a scalar. Walk it with `loop if view.next() -> c { … }`.
+StringCharacterView: scoped structure {
+
+    private {
+        string: ref String
+        /// Byte offsets, each at the start of a character or the end.
+        front: Int
+        back: Int
+
+        /// The string's bytes up to the view's back; panics when the
+        /// string no longer reaches it or its ends fall inside a scalar.
+        bytes: function (self) slice: UnsafeSlice[Byte] {
+            whole: UnsafeSlice[Byte] = self.string.byte_slice()
+            if self.back > whole.get_count() {
+                @panic($"The string changed while a view read it: the view reaches byte {self.back} but only {whole.get_count()} are left.")
+            }
+            if self.front < self.back and is_continuation(whole.get(self.front)) {
+                @panic($"The string changed while a view read it: byte {self.front} no longer starts a scalar.")
+            }
+            if self.back < whole.get_count() and is_continuation(whole.get(self.back)) {
+                @panic($"The string changed while a view read it: byte {self.back} no longer ends a scalar.")
+            }
+            slice = whole.slice(Range.of(0, self.back))
+        }
+
+        /// Whether `byte` continues a scalar (`10xxxxxx`).
+        is_continuation: function (byte: Byte) Bool => byte >= 0x80 and byte < 0xC0
+
+        /// Where the last character starts, never before `front`.
+        start_before: function (self, bytes: UnsafeSlice[Byte]) start: Int {
+            start = Unicode.previous_grapheme_boundary(bytes, self.back).max(self.front)
+        }
+
+        /// The character of `bytes` from `from` to `to`.
+        character: function (bytes: UnsafeSlice[Byte], from: Int, to: Int) Character =>
+            Character { text = String.of_valid(bytes.slice(Range.of(from, to))) }
+    }
+
+    /// The view of every character of `string`.
+    of: function (string: ref String) view: StringCharacterView {
+        view = StringCharacterView {
+            string = string
+            front = 0
+            back = string.byte_slice().get_count()
+        }
+    }
+
+    /// How many characters the view has left; O(n) in its bytes.
+    get_count: function (self) count: Int {
+        bytes: UnsafeSlice[Byte] = self.bytes()
+        count = Unicode.count_graphemes(bytes.slice(Range.of(self.front, self.back)))
+    }
+
+    /// Whether the view has no characters left.
+    is_empty: function (self) Bool => self.front >= self.back
+
+    /// The first character, which the view then leaves behind; fails when
+    /// the view is empty.
+    next: function (self) value: Character else nothing {
+
+        if self.front >= self.back {
+            fail
+        }
+
+        bytes: UnsafeSlice[Byte] = self.bytes()
+        end: Int = Unicode.next_grapheme_boundary(bytes, self.front)
+        value = character(bytes, self.front, end)
+        self.front = end
+    }
+
+    /// The last character, which the view then leaves behind; fails when
+    /// the view is empty.
+    next_back: function (self) value: Character else nothing {
+
+        if self.front >= self.back {
+            fail
+        }
+
+        bytes: UnsafeSlice[Byte] = self.bytes()
+        start: Int = self.start_before(bytes)
+        value = character(bytes, start, self.back)
+        self.back = start
+    }
+
+    /// The first character; fails when the view is empty.
+    first: function (self) value: Character else nothing {
+
+        if self.front >= self.back {
+            fail
+        }
+
+        bytes: UnsafeSlice[Byte] = self.bytes()
+        value = character(bytes, self.front, Unicode.next_grapheme_boundary(bytes, self.front))
+    }
+
+    /// The last character; fails when the view is empty.
+    last: function (self) value: Character else nothing {
+
+        if self.front >= self.back {
+            fail
+        }
+
+        bytes: UnsafeSlice[Byte] = self.bytes()
+        value = character(bytes, self.start_before(bytes), self.back)
+    }
+
+    /// The bytes the view has left, as a byte view.
+    byte_view: function (self) view: StringByteView {
+        view = StringByteView.of(self.string).view(Range.of(self.front, self.back))
+    }
+
+    /// The text the view has left.
+    @format: function (self, out: ref Formatter) nothing {
+        out.write_bytes(self.bytes().slice(Range.of(self.front, self.back)))
+    }
+}

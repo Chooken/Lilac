@@ -100,8 +100,11 @@ Binary: structure {
     }
 }
 
-/// A format padded with spaces to at least `width` characters (code
-/// points), from `pad_left`, `pad_right` or `pad_center`.
+/// A format padded with spaces to at least `width` characters
+/// (`Character`s: grapheme clusters), from `pad_left`, `pad_right` or
+/// `pad_center`. A broken UTF-8 sequence counts as one U+FFFD.
+/// The count is the text's characters, not its width on a terminal: a
+/// wide character (an emoji, a CJK ideograph) counts as one.
 Padded: structure {
     text: ref Format
     width: @bit_native
@@ -110,9 +113,16 @@ Padded: structure {
     side: @bit8
 
     @format: function (self, out: ref Formatter) nothing {
-        length: @bit_native = 0x0
-        counter: Formatter = Formatter.over[@bit_native](ref length, ref count_characters)
+        characters: CharacterCounter = CharacterCounter {
+            count = 0x0
+            state = Unicode.GraphemeState.START
+            held = @array(Byte, 0x4) {}
+            held_count = 0
+        }
+        counter: Formatter = Formatter.over[CharacterCounter](ref characters, ref count_characters)
         counter.write(self.text)
+        characters.finish()
+        length: @bit_native = characters.count
         padding: @bit_native = 0x0
         if @i_greater_than_u_native(self.width, length) {
             padding = @i_sub_native(self.width, length)
@@ -176,23 +186,77 @@ private {
         }
     }
 
-    /// A sink that counts the code points it is given into the
-    /// `@bit_native` at `target`: every byte but a UTF-8 continuation byte.
-    count_characters: function (count: ref @bit_native, bytes: UnsafeSlice[Byte]) nothing {
+    /// What `Padded` counts with: the characters so far, the grapheme
+    /// state, and the start of a scalar the last chunk ended inside.
+    CharacterCounter: structure {
+        count: @bit_native
+        state: Unicode.GraphemeState
+        held: @array(Byte, 0x4)
+        held_count: Int
+
+        /// Steps over one scalar, counting a character it starts.
+        step: function (self, scalar: Scalar) nothing {
+            if self.state.step(scalar) {
+                self.count = @i_add_native(self.count, 0x1)
+            }
+        }
+
+        /// The held bytes: room for one scalar.
+        held_bytes: function (self) UnsafeSlice[Byte] => UnsafeSlice[Byte].new(@array_at(ref self.held, 0x0), 4)
+
+        /// Counts a scalar still held at the end as one U+FFFD.
+        finish: function (self) nothing {
+            if self.held_count > 0 {
+                self.held_count = 0
+                self.step(Scalar.REPLACEMENT)
+            }
+        }
+    }
+
+    /// A sink that counts the characters it is given into the
+    /// `CharacterCounter` at `counter`. A scalar split between two chunks
+    /// is held until its end comes; a broken sequence counts as U+FFFD.
+    count_characters: function (counter: ref CharacterCounter, bytes: UnsafeSlice[Byte]) nothing {
 
         index: Int = 0
 
-        loop {
-
-            if index == bytes.get_count() { break }
-
-            byte: Byte = bytes.get(index)
-
-            if @bit_and_8(byte as @bit8, 0xC0) != 0x80 {
-                count = @i_add_native(count, 0x1)
+        // Finish the scalar the last chunk ended inside, a byte at a time.
+        if counter.held_count > 0 {
+            held: UnsafeSlice[Byte] = counter.held_bytes()
+            loop if counter.held_count < 4 and index < bytes.get_count() {
+                held.get(counter.held_count) = bytes.get(index)
+                counter.held_count += 1
+                index += 1
+                scalar: Uint32, _length: Int = Unicode.decode(held.slice(Range.of(0, counter.held_count)), 0) else -> length: Int, kind: Unicode.Utf8ErrorKind {
+                    if kind == .Truncated and length == counter.held_count {
+                        continue
+                    }
+                    // The bytes after the broken sequence came from this
+                    // chunk: read them again.
+                    index -= counter.held_count - length
+                    counter.held_count = 0
+                    counter.step(Scalar.REPLACEMENT)
+                    break
+                }
+                counter.held_count = 0
+                counter.step(Scalar { bits = scalar })
+                break
             }
+        }
 
-            index += 1
+        loop if index < bytes.get_count() {
+            scalar: Uint32, length: Int = Unicode.decode(bytes, index) else -> bad: Int, kind: Unicode.Utf8ErrorKind {
+                if kind == .Truncated and index + bad == bytes.get_count() {
+                    bytes.slice(Range.of(index, index + bad)).copy_to(counter.held_bytes(), 0)
+                    counter.held_count = bad
+                    return
+                }
+                counter.step(Scalar.REPLACEMENT)
+                index += bad
+                continue
+            }
+            counter.step(Scalar { bits = scalar })
+            index += length
         }
     }
 }

@@ -1,0 +1,345 @@
+// Grapheme clusters, the user-perceived characters of UAX #29 (Unicode
+// 18, the extended rules GB1 to GB999): where one ends and the next
+// starts. Forward it is a small state machine, so it also runs over
+// streamed text; backward it decides one boundary by looking back.
+//
+// The rules read each scalar's property byte (`grapheme_property`,
+// `tables.lilac`): its break class, Extended_Pictographic and
+// Indic_Conjunct_Break.
+
+/// Where the grapheme rules stand partway through text: what the scalars
+/// so far say about whether the next one starts a character. Start from
+/// `START` and give it every scalar in order (`step`); it works a chunk
+/// at a time, so it counts characters of text it never holds whole.
+GraphemeState: structure {
+
+    private {
+        /// The previous scalar's property byte; `NONE` before the first.
+        previous: @bit8
+        /// 0x1 when the previous scalar is a regional indicator that
+        /// starts a pair (GB12, GB13).
+        regional: @bit8
+        /// 0x1 after Extended_Pictographic Extend*, 0x2 after that and a
+        /// ZWJ (GB11), else 0x0.
+        emoji: @bit8
+        /// 0x1 after an InCB Linker and any InCB Extends (GB9c).
+        conjunct: @bit8
+
+        /// `step` for a scalar whose property byte is `property`.
+        step_property: function (self, property: @bit8) starts: @bit8 {
+            starts = 0x1
+            if self.previous != NONE {
+                decision: @bit8 = pairwise(self.previous, property)
+                if decision == UNDECIDED {
+                    decision = BREAK
+                    if self.conjunct == 0x1 and conjunct_of(property) == CONSONANT {
+                        // GB9c: Linker Extend* × Consonant.
+                        decision = JOIN
+                    } else if self.emoji == 0x2 and is_pictographic(property) {
+                        // GB11: ExtPict Extend* ZWJ × ExtPict.
+                        decision = JOIN
+                    } else if self.regional == 0x1 and class_of(property) == REGIONAL {
+                        // GB12, GB13: the second of a pair.
+                        decision = JOIN
+                    }
+                }
+                starts = decision == BREAK
+            }
+            self.advance(property)
+        }
+
+        /// Moves past a scalar whose property byte is `property`.
+        advance: function (self, property: @bit8) nothing {
+            kind: @bit8 = class_of(property)
+            if is_pictographic(property) {
+                self.emoji = 0x1
+            } else if self.emoji == 0x1 and kind == EXTEND {
+                self.emoji = 0x1
+            } else if self.emoji == 0x1 and kind == ZWJ {
+                self.emoji = 0x2
+            } else {
+                self.emoji = 0x0
+            }
+            conjunct: @bit8 = conjunct_of(property)
+            if conjunct == LINKER or (self.conjunct == 0x1 and conjunct == CONJUNCT_EXTEND) {
+                self.conjunct = 0x1
+            } else {
+                self.conjunct = 0x0
+            }
+            if kind == REGIONAL and not (class_of(self.previous) == REGIONAL and self.regional == 0x1) {
+                self.regional = 0x1
+            } else {
+                self.regional = 0x0
+            }
+            self.previous = property
+        }
+
+        /// Moves past the ASCII byte `byte`, which resets every rule's
+        /// context: what `advance` does for it, without a lookup.
+        advance_ascii: function (self, byte: Byte) nothing {
+            self.previous = grapheme_property(byte as Uint32)
+            self.regional = 0x0
+            self.emoji = 0x0
+            self.conjunct = 0x0
+        }
+    }
+
+    /// The state at the start of text.
+    START: GraphemeState => GraphemeState {
+        previous = NONE
+        regional = 0x0
+        emoji = 0x0
+        conjunct = 0x0
+    }
+
+    /// Whether `scalar`, the next scalar of the text, starts a character
+    /// (the first one always does); then moves past it.
+    step: function (self, scalar: Scalar) Bool => self.step_property(grapheme_property(scalar.value()))
+}
+
+/// Whether a character boundary falls at byte `at` of `bytes`, which must
+/// be valid UTF-8 with `at` on a scalar boundary. The start and the end
+/// are boundaries. It looks back as far as the rules need: a run of
+/// regional indicators, an emoji sequence or an Indic conjunct.
+is_grapheme_boundary: function (bytes: UnsafeSlice[Byte], at: Int) boundary: Bool {
+
+    boundary = true
+
+    if at == 0 as Int or at == bytes.get_count() {
+        return
+    }
+
+    start: Int = scalar_start(bytes, at)
+    before: @bit8 = property_at(bytes, start)
+    after: @bit8 = property_at(bytes, at)
+    decision: @bit8 = pairwise(before, after)
+
+    if decision != UNDECIDED {
+        boundary = decision == BREAK
+        return
+    }
+
+    if conjunct_of(after) == CONSONANT and ends_linker(bytes, start) {
+        // GB9c.
+        boundary = false
+    } else if is_pictographic(after) and class_of(before) == ZWJ and ends_pictographic(bytes, start) {
+        // GB11.
+        boundary = false
+    } else if class_of(before) == REGIONAL and class_of(after) == REGIONAL {
+        // GB12, GB13: a break only after an even run of them.
+        boundary = regionals_ending(bytes, start) % 2 == 0 as Int
+    }
+}
+
+/// The end of the character starting at byte `at` of `bytes` (valid
+/// UTF-8, `at` a character boundary): the next boundary after it, or the
+/// count. At the count it is the count.
+next_grapheme_boundary: function (bytes: UnsafeSlice[Byte], at: Int) end: Int {
+    reached: Int, _skipped: Int = skip_graphemes(bytes, at, 1)
+    end = reached
+}
+
+/// The start of the character ending at byte `at` of `bytes` (valid
+/// UTF-8, `at` on a scalar boundary): the boundary before it, or 0. At 0
+/// it is 0.
+previous_grapheme_boundary: function (bytes: UnsafeSlice[Byte], at: Int) start: Int {
+    start = at
+    if start == 0 as Int {
+        return
+    }
+    start = scalar_start(bytes, start)
+    loop if not is_grapheme_boundary(bytes, start) {
+        start = scalar_start(bytes, start)
+    }
+}
+
+/// Walks up to `count` characters of `bytes` (valid UTF-8) from byte
+/// `from`, a character boundary: `at` is where it stopped, the start of
+/// the next character or the end, and `skipped` how many it walked,
+/// fewer than `count` only at the end. Text that is ASCII without a CR
+/// goes a word at a time, since each such byte is one character.
+skip_graphemes: function (bytes: UnsafeSlice[Byte], from: Int, count: Int) at: Int, skipped: Int {
+
+    state: GraphemeState = GraphemeState.START
+    total: Int = bytes.get_count()
+    at = from
+    skipped = 0
+    // Whether the previous scalar is ASCII other than a CR (or there is
+    // none): then nothing joins it to an ASCII byte after it.
+    simple: @bit8 = 0x1
+
+    loop if at < total {
+
+        if simple == 0x1 and count - skipped >= WORD and at + WORD <= total and word_aligned(bytes, at) and word_is_simple(bytes, at) {
+            skipped += WORD
+            at += WORD
+            state.advance_ascii(bytes.get(at - 1))
+            continue
+        }
+
+        scalar: Uint32, length: Int = decode_valid(bytes, at)
+
+        if state.step_property(grapheme_property(scalar)) == 0x1 {
+            if skipped == count {
+                return
+            }
+            skipped += 1
+        }
+
+        simple = scalar < 0x80 and scalar != 0x0D as Uint32
+        at += length
+    }
+}
+
+/// How many characters `bytes` (valid UTF-8) holds; O(n), a word at a
+/// time over ASCII.
+count_graphemes: function (bytes: UnsafeSlice[Byte]) count: Int {
+    _at: Int, skipped: Int = skip_graphemes(bytes, 0, Int.MAX)
+    count = skipped
+}
+
+private {
+    /// No scalar yet: no property byte has every low bit set.
+    NONE: @bit8 => 0xFF
+
+    // What `pairwise` decides.
+    BREAK: @bit8 => 0x0
+    JOIN: @bit8 => 0x1
+    UNDECIDED: @bit8 => 0x2
+
+    // The break classes, bits 0-3 of a property byte.
+    CR: @bit8 => 0x1
+    LF: @bit8 => 0x2
+    CONTROL: @bit8 => 0x3
+    EXTEND: @bit8 => 0x4
+    ZWJ: @bit8 => 0x5
+    REGIONAL: @bit8 => 0x6
+    PREPEND: @bit8 => 0x7
+    SPACING_MARK: @bit8 => 0x8
+    HANGUL_L: @bit8 => 0x9
+    HANGUL_V: @bit8 => 0xA
+    HANGUL_T: @bit8 => 0xB
+    HANGUL_LV: @bit8 => 0xC
+    HANGUL_LVT: @bit8 => 0xD
+
+    // The Indic_Conjunct_Break values, bits 5-6.
+    CONSONANT: @bit8 => 0x1
+    LINKER: @bit8 => 0x2
+    CONJUNCT_EXTEND: @bit8 => 0x3
+
+    /// Each byte of a word `0x01`.
+    LOW_BITS: @bit_native => @i_div_u_native(@bit_not_native(0x0), 0xFF)
+
+    class_of: function (property: @bit8) @bit8 => @bit_and_8(property, 0xF)
+
+    is_pictographic: function (property: @bit8) @bit8 => @bit_and_8(property, 0x10) != 0x0
+
+    conjunct_of: function (property: @bit8) @bit8 => @bit_and_8(@bit_shift_right_u_8(property, 0x5), 0x3)
+
+    is_control: function (kind: @bit8) @bit8 => kind == CR or kind == LF or kind == CONTROL
+
+    /// GB3 to GB9b, the rules that look only at the scalars on either
+    /// side, for property bytes `before` and `after`: `BREAK`, `JOIN`,
+    /// or `UNDECIDED` for the rules after them.
+    pairwise: function (before: @bit8, after: @bit8) decision: @bit8 {
+        a: @bit8 = class_of(before)
+        b: @bit8 = class_of(after)
+        decision = UNDECIDED
+        if a == CR and b == LF {
+            // GB3.
+            decision = JOIN
+        } else if is_control(a) or is_control(b) {
+            // GB4, GB5.
+            decision = BREAK
+        } else if a == HANGUL_L and (b == HANGUL_L or b == HANGUL_V or b == HANGUL_LV or b == HANGUL_LVT) {
+            // GB6.
+            decision = JOIN
+        } else if (a == HANGUL_LV or a == HANGUL_V) and (b == HANGUL_V or b == HANGUL_T) {
+            // GB7.
+            decision = JOIN
+        } else if (a == HANGUL_LVT or a == HANGUL_T) and b == HANGUL_T {
+            // GB8.
+            decision = JOIN
+        } else if b == EXTEND or b == ZWJ or b == SPACING_MARK or a == PREPEND {
+            // GB9, GB9a, GB9b.
+            decision = JOIN
+        }
+    }
+
+    /// The property byte of the scalar starting at byte `at`.
+    property_at: function (bytes: UnsafeSlice[Byte], at: Int) property: @bit8 {
+        scalar: Uint32, _length: Int = decode_valid(bytes, at)
+        property = grapheme_property(scalar)
+    }
+
+    /// Where the scalar ending at byte `at` (above 0) starts.
+    scalar_start: function (bytes: UnsafeSlice[Byte], at: Int) start: Int {
+        start = at - 1
+        loop if start > 0 and bytes.get(start) >= 0x80 and bytes.get(start) < 0xC0 {
+            start -= 1
+        }
+    }
+
+    /// Whether the scalars up to the one starting at `start` end in
+    /// Linker Extend* (InCB), GB9c's left side.
+    ends_linker: function (bytes: UnsafeSlice[Byte], start: Int) found: @bit8 {
+        at: Int = start
+        loop {
+            conjunct: @bit8 = conjunct_of(property_at(bytes, at))
+            if conjunct == LINKER {
+                found = 0x1
+                return
+            }
+            if conjunct != CONJUNCT_EXTEND or at == 0 as Int {
+                found = 0x0
+                return
+            }
+            at = scalar_start(bytes, at)
+        }
+    }
+
+    /// Whether the scalars before the ZWJ starting at `start` end in
+    /// ExtPict Extend*, GB11's left side.
+    ends_pictographic: function (bytes: UnsafeSlice[Byte], start: Int) found: @bit8 {
+        at: Int = start
+        loop {
+            if at == 0 as Int {
+                found = 0x0
+                return
+            }
+            at = scalar_start(bytes, at)
+            property: @bit8 = property_at(bytes, at)
+            if is_pictographic(property) {
+                found = 0x1
+                return
+            }
+            if class_of(property) != EXTEND {
+                found = 0x0
+                return
+            }
+        }
+    }
+
+    /// How many regional indicators come in a row up to the one
+    /// starting at `start`, it included.
+    regionals_ending: function (bytes: UnsafeSlice[Byte], start: Int) count: Int {
+        count = 0
+        at: Int = start
+        loop if class_of(property_at(bytes, at)) == REGIONAL {
+            count += 1
+            if at == 0 as Int {
+                return
+            }
+            at = scalar_start(bytes, at)
+        }
+    }
+
+    /// Whether the word at byte `at` (word-aligned, a whole word left) is
+    /// ASCII with no CR (0x0D): a zero byte of `word ^ CRs` is a CR.
+    word_is_simple: function (bytes: UnsafeSlice[Byte], at: Int) simple: @bit8 {
+        word: @bit_native = bytes.get(at) as ref unknown as ref @bit_native
+        crs: @bit_native = @bit_xor_native(word, @i_mul_native(LOW_BITS, 0xD))
+        zero: @bit_native = @bit_and_native(@bit_and_native(@i_sub_native(crs, LOW_BITS), @bit_not_native(crs)), HIGH_BITS)
+        simple = @bit_or_native(@bit_and_native(word, HIGH_BITS), zero) == 0x0
+    }
+}

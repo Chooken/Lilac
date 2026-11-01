@@ -278,7 +278,7 @@ consumer meet in it:
 | `FormatSink` | `alias function (target: ref unknown, bytes: UnsafeSlice[Byte]) nothing`: what a consumer hands a `Formatter`. |
 | `Hex`, `Binary` | A number's bits in base 16 (lowercase) or 2, no prefix, at the type's width: `{n.hex()}`, `{n.binary()}`. |
 | `Fixed`, `Scientific` | A float formatted with `precision` digits after the decimal point (ties rounded to even), fixed-point or scientific: `{x.fixed(3)}`, `{x.scientific(4)}`. |
-| `Padded` | `pad_left(ref f, width)`, `pad_right` and `pad_center` (an odd space goes after) pad a `Format` with spaces to `width` code points; a counting `Formatter` measures it first. |
+| `Padded` | `pad_left(ref f, width)`, `pad_right` and `pad_center` (an odd space goes after) pad a `Format` with spaces to `width` characters (grapheme clusters; a broken sequence is one U+FFFD); a counting `Formatter` measures it first. |
 
 A type is formattable when it has a `@format` hook for `Formatter`, found
 by exact signature (`SPEC.md` §8):
@@ -366,19 +366,26 @@ Constructors are static functions (`b: Unique[T].new(value)`). Hooks:
 > never its bytes: `text.bytes()` is a `StringByteView` and
 > `text.scalars()` a `StringScalarView` (`string_views.lilac`), scoped
 > structures (`docs/views-plan.md`) that read through the string on
-> every step and panic once it no longer reaches them. Both walk from
-> either end (`next`/`next_back`, `first`/`last`) and count
-> (`get_count`; O(n) for scalars); a byte view also has `get(i)`,
+> every step and panic once it no longer reaches them, and
+> `text.characters()` a `StringCharacterView` of `Character`s
+> (`character.lilac`: one extended grapheme cluster, UAX #29 for
+> Unicode 18, `Unicode/grapheme.lilac` over the generated
+> `Unicode/tables.lilac`). All walk from either end
+> (`next`/`next_back`, `first`/`last`) and count (`get_count`; O(n)
+> for scalars and characters); a byte view also has `get(i)`,
 > `view(range)`, `==` and `unsafe_slice()`. Positions are typed
 > (`string_index.lilac`): a `StringIndex` is a byte offset only a
 > string makes (`start_index`, `end_index`, `index_after`,
-> `index_before`, by scalar), checked again on every use (panicking
+> `index_before`, by character), checked again on every use (panicking
 > past the end or inside a scalar), and a `StringRange` is two of
 > them. The edits take them: `insert(at, text)`, `remove(range)`,
 > `replace_range(range, text)` (the text may be the string itself),
 > `slice(range) String`, plus `clear`, `reserve(bytes)` and
-> `is_empty`. `get_count` is the scalar count for now (characters
-> later). The table below is the target design.
+> `is_empty`. `get_count` counts characters, and the character
+> functions are `first`/`last` (failing when empty), `character_at(i)`,
+> `prefix`/`suffix`/`dropping_first`/`dropping_last` (clamping),
+> `remove_first`/`remove_last` (panicking past the end) and
+> `reverse`/`reversed`. The table below is the target design.
 
 | Type | Purpose | Key methods |
 |---|---|---|

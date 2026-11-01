@@ -4,7 +4,7 @@
 using Standard
 using Standard.Testing
 
-/// The position `count` scalars after the start of `text`.
+/// The position `count` characters after the start of `text`.
 at: function (text: ref String, count: Int) index: StringIndex {
     index = text.start_index()
     step: Int = 0
@@ -14,7 +14,7 @@ at: function (text: ref String, count: Int) index: StringIndex {
     }
 }
 
-/// The range from scalar `from` up to scalar `to` of `text`.
+/// The range from character `from` up to character `to` of `text`.
 span: function (text: ref String, from: Int, to: Int) StringRange =>
     StringRange.of(at(text, from), at(text, to))
 
@@ -92,7 +92,7 @@ test "replace_range grows and shrinks" {
 
 test "slice copies the text a range covers" {
     text: String = String.new("Zoë 👋🏽 hi")
-    part: String = text.slice(span(ref text, 2, 6))
+    part: String = text.slice(span(ref text, 2, 5))
     expect_text(part, "ë 👋🏽")
     expect(part.is_inlined())
     empty: String = text.slice(StringRange.of(text.end_index(), text.end_index()))
@@ -103,7 +103,7 @@ test "slice copies the text a range covers" {
     expect(not tail.is_inlined())
 }
 
-test "index_after and index_before step by scalar" {
+test "index_after and index_before step by character" {
     text: String = String.new("aé👋")
     second: StringIndex = text.index_after(text.start_index())
     third: StringIndex = text.index_after(second)
@@ -114,6 +114,19 @@ test "index_after and index_before step by scalar" {
     expect(text.index_before(third) == second)
     expect(second < third)
     expect_text(StringRange.of(third, second), "1..3")
+}
+
+test "index_after and index_before step over a whole character" {
+    // `e` and a combining acute, a waving hand with a skin tone, then `!`.
+    text: String = String.new("e\xCC\x81\xF0\x9F\x91\x8B\xF0\x9F\x8F\xBD!")
+    second: StringIndex = text.index_after(text.start_index())
+    third: StringIndex = text.index_after(second)
+    expect_equal[Int](second.get_offset(), 3)
+    expect_equal[Int](third.get_offset(), 11)
+    expect(text.index_after(third) == text.end_index())
+    expect(text.index_before(text.end_index()) == third)
+    expect(text.index_before(third) == second)
+    expect(text.index_before(second) == text.start_index())
 }
 
 test "clear keeps the memory and reserve makes room" {

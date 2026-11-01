@@ -322,6 +322,12 @@ namespace. Panics and their messages go in `tests/run/string_*`.
 
 ### Phase 3: Unicode data and characters
 
+> **Done (2026-11-01):** Unicode 18 (whose GB9c needs no consonant
+> before the linker), one two-stage table with no measurable check
+> cost, a word-at-a-time ASCII path in place of a stored flag, and the
+> conformance and property tests. `docs/string-implementation.md`,
+> step 8, has the details.
+
 - **Data and generator.**
   - Check in the UCD files needed, from the newest released version,
     under `tools/unicode/ucd/` with the Unicode license and a `VERSION`

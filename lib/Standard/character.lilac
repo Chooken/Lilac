@@ -1,0 +1,47 @@
+/// One user-perceived character: an extended grapheme cluster (UAX #29),
+/// the scalars a reader sees as one letter, digit, emoji or flag. `é`
+/// may be one scalar or `e` and a combining accent, and `👋🏽` is two;
+/// each is one `Character`. It owns its bytes, almost always inline.
+Character: structure {
+
+    private {
+        text: String
+    }
+
+    /// The text of the character, as a string.
+    to_string: function (self) String => self.text
+
+    /// A view of its UTF-8 bytes.
+    bytes: function (self) StringByteView => self.text.bytes()
+
+    /// A view of its scalars.
+    scalars: function (self) StringScalarView => self.text.scalars()
+
+    /// Whether it is one ASCII scalar (or `\r\n`, the one ASCII character
+    /// of two).
+    is_ascii: function (self) ascii: Bool {
+        bytes: UnsafeSlice[Byte] = self.text.byte_slice()
+        ascii = true
+        index: Int = 0
+        loop if index < bytes.get_count() {
+            if bytes.get(index) >= 0x80 {
+                ascii = false
+            }
+            index += 1
+        }
+    }
+
+    /// A hash of its bytes, for `Map` keys.
+    hash: function (self) @bit64 => self.text.hash()
+
+    @eql: function (lhs: Character, rhs: Character) Bool => lhs.text == rhs.text
+
+    @eql: function (lhs: Character, rhs: @byte_buffer) Bool => lhs.text == rhs
+
+    @eql: function (lhs: @byte_buffer, rhs: Character) Bool => lhs == rhs.text
+
+    /// Writes the character's text.
+    @format: function (self, out: ref Formatter) nothing {
+        out.write_bytes(self.text.byte_slice())
+    }
+}

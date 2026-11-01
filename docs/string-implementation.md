@@ -557,6 +557,41 @@ temporary.
 
 ## Step 8: String phase 3 (Unicode data and characters)
 
+> **Implemented (2026-11-01).** What was built differs from the sketch
+> below in these ways:
+>
+> - The data is Unicode 18.0.0, and only the files this phase reads are
+>   checked in (`GraphemeBreakProperty.txt`, `emoji-data.txt`,
+>   `DerivedCoreProperties.txt`, `PropList.txt`, `GraphemeBreakTest.txt`,
+>   the license and `VERSION`); later phases add theirs.
+> - Unicode 18's GB9c is `Linker InCB_Extend* × Consonant`: the
+>   consonant before the linker is no longer required, so the state's
+>   `conjunct` is one flag (after a Linker and any InCB Extends) and the
+>   backward rule scans back over InCB Extends for a Linker
+>   (`ends_linker`).
+> - `tables.lilac` is 121 KB of source (one two-stage table); checking a
+>   project that uses `Standard` showed no measurable slowdown, so no
+>   byte-embedding intrinsic.
+> - There is no `simple_ascii` flag: `skip_graphemes` (which `get_count`,
+>   `next_grapheme_boundary`, `character_at` and the `prefix` family use)
+>   takes a word of 8 bytes at once when it is ASCII with no CR and the
+>   scalar before it is ASCII and not CR, since only Prepend and CR join
+>   onto an ASCII scalar that follows.
+> - The public surface in `Unicode` is `GraphemeState` (`START`, `step`),
+>   `is_grapheme_boundary`, `next_`/`previous_grapheme_boundary`,
+>   `skip_graphemes` and `count_graphemes`, all over an
+>   `UnsafeSlice[Byte]` of valid UTF-8.
+> - `index_after`/`index_before` step by character; an index inside a
+>   character counts from its start. `first`/`last` fail on an empty
+>   string; `remove_last` panics like `remove_first`.
+> - `Padded` counts characters as planned (`CharacterCounter` in
+>   `format.lilac`); a broken sequence is one U+FFFD.
+> - Tests: `crates/lilac-cli/tests/unicode.rs` (every row, four ways:
+>   the view forward and backward, `index_after`/`index_before`, and
+>   `get_count`) and `tests/standard/src/Strings/characters.lilac`
+>   (the API, `Padded` with split writes, and the forward/backward
+>   property over 17 sample scalars).
+
 ### The data
 
 - `tools/unicode/ucd/` holds the Unicode Character Database (UCD) files,
