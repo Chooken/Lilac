@@ -1,0 +1,13 @@
+// build-arg: --stack-traces=off
+// expect-exit: 101
+// expect-stderr: panic: Index 0 is the start of the string: nothing comes before it.
+// expect-stderr:   at Standard.String.index_before (Standard/string.lilac:99:13)
+// expect-stderr:   (stack trace disabled; build with --stack-traces=on)
+// Stepping before the start panics.
+
+using Standard
+
+main: function () nothing {
+    text: String = String.new("hi")
+    _before: StringIndex = text.index_before(text.start_index())
+}

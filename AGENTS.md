@@ -325,7 +325,14 @@
   String` and byte offsets, checked against the string's count on every
   access); the scalar view decodes with the checked `Unicode.decode`
   and panics on a broken scalar, since an edit can move boundaries
-  under it.
+  under it. Positions are `StringIndex`/`StringRange`
+  (`string_index.lilac`: a private byte offset, checked by
+  `String.check` on every use); the edits (`insert`, `remove`,
+  `replace_range`, `slice`) all go through the private
+  `String.splice`, which moves the tail once (`StringInline.splice`
+  inline, `List.replace_range` on the heap). A string never goes back
+  inline by itself. `String.get_count` is the scalar count for now;
+  byte counts inside `Standard` are the private `count()`.
   `Standard.Collections.List` (`tests/standard/src/Collections/list`) shifts with
   `move_to` and copies in with `copy_to`. A `List` copies (its
   `@on_copy` copies the elements into memory from the same allocator,

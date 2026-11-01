@@ -369,8 +369,16 @@ Constructors are static functions (`b: Unique[T].new(value)`). Hooks:
 > every step and panic once it no longer reaches them. Both walk from
 > either end (`next`/`next_back`, `first`/`last`) and count
 > (`get_count`; O(n) for scalars); a byte view also has `get(i)`,
-> `view(range)`, `==` and `unsafe_slice()`. The table below is the
-> target design.
+> `view(range)`, `==` and `unsafe_slice()`. Positions are typed
+> (`string_index.lilac`): a `StringIndex` is a byte offset only a
+> string makes (`start_index`, `end_index`, `index_after`,
+> `index_before`, by scalar), checked again on every use (panicking
+> past the end or inside a scalar), and a `StringRange` is two of
+> them. The edits take them: `insert(at, text)`, `remove(range)`,
+> `replace_range(range, text)` (the text may be the string itself),
+> `slice(range) String`, plus `clear`, `reserve(bytes)` and
+> `is_empty`. `get_count` is the scalar count for now (characters
+> later). The table below is the target design.
 
 | Type | Purpose | Key methods |
 |---|---|---|

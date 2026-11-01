@@ -30,7 +30,7 @@ test "a byte view walks the bytes" {
 
 test "a scalar view walks multi-byte text both ways" {
     text: String = String.new("Zoë 👋🏽")
-    expect_equal[Int](text.get_count(), 13)
+    expect_equal[Int](text.bytes().get_count(), 13)
     view: StringScalarView = text.scalars()
     expect_equal[Int](view.get_count(), 6)
     first: Scalar = view.next() else { missing() return }

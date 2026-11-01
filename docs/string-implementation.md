@@ -350,6 +350,34 @@ Scalar: structure {
 
 ## Step 6: String phase 2 (storage, positions, views)
 
+> **Implemented (2026-11-01).** What was built differs from the sketch
+> below in these ways:
+>
+> - The private accessors are `count` (bytes), `capacity` and the
+>   existing `byte_slice` (an `UnsafeSlice[Byte]`, not a
+>   `@byte_buffer`); there is no `data` or `set_count` (`truncate`
+>   does that). The payload type kept its name, `StringHeap`.
+> - Edits go through one private `splice(range, piece)`. Inline, it
+>   moves the tail once inside the buffer (`StringInline.splice`); a
+>   result past 23 bytes builds the heap list whole (head, piece,
+>   tail). On the heap it is the new `List.replace_range(range,
+>   slice)`, which drops the replaced elements, moves the tail once
+>   and copies the slice in (growing to at least double). `insert`
+>   and `replace_range` gather the text into a temporary `String`
+>   first, so it may be `self`.
+> - `index_after`/`index_before` are on `String` and step by scalar
+>   (characters come in step 8); they panic at the end and the start.
+>   The views' `get(StringIndex)` is left for when a caller needs it.
+> - The index messages are "Index 5 is past the end of a 2-byte
+>   string." and "Index 1 is inside a scalar of `éa`."
+>   (`tests/run/string_index_*`).
+> - The ASCII scan is not built: `get_count` is the scalar count
+>   (temporary, documented), which needs none. It comes with the
+>   character count in step 8.
+> - The link check is `io_link.rs`'s program, which now edits a
+>   string, rather than a new `string_link.rs`.
+> - Tests: `tests/standard/src/Strings/edits.lilac`.
+
 ### The layout: keep today's `either`
 
 ```lilac

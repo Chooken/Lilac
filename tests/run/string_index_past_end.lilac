@@ -1,0 +1,14 @@
+// build-arg: --stack-traces=off
+// expect-exit: 101
+// expect-stderr: panic: Index 5 is past the end of a 2-byte string.
+// expect-stderr:   at Standard.String.check (Standard/string.lilac:233:17)
+// expect-stderr:   (stack trace disabled; build with --stack-traces=on)
+// A position from a longer string is past the end of a shorter one.
+
+using Standard
+
+main: function () nothing {
+    long: String = String.new("hello")
+    text: String = String.new("hi")
+    text.remove(StringRange.of(text.start_index(), long.end_index()))
+}

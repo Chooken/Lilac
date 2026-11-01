@@ -28,7 +28,7 @@ StringByteView: scoped structure {
         view = StringByteView {
             string = string
             front = 0
-            back = string.get_count()
+            back = string.byte_slice().get_count()
         }
     }
 
@@ -198,7 +198,7 @@ StringScalarView: scoped structure {
         view = StringScalarView {
             string = string
             front = 0
-            back = string.get_count()
+            back = string.byte_slice().get_count()
         }
     }
 

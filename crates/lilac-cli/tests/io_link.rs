@@ -6,8 +6,9 @@
 //! `lseek`, `statx`, `close`, `unlinkat` and `unlink`. A missing stub
 //! shows up as a failed link.
 //!
-//! The program uses every `File` function and file function once, and
-//! standard output, and is built for each native target at `debug` and
+//! The program uses every `File` function and file function once,
+//! standard output, and `String`'s edits (which move bytes with
+//! `@memmove` and grow on the heap), and is built for each native target at `debug` and
 //! `release`, cross-linked with the development sysroot's `lld`. The
 //! tests in `tests/standard/src/Io/files.lilac` run them on the host.
 
@@ -40,6 +41,11 @@ main: function () nothing {
     text: String = read_file(\"io-link.txt\") else {
         return
     }
+    text.insert(text.start_index(), \"0\\n\")
+    text.reserve(64)
+    head: String = text.slice(StringRange.of(text.start_index(), text.index_after(text.start_index())))
+    text.replace_range(StringRange.of(text.start_index(), text.index_after(text.start_index())), head)
+    text.remove(StringRange.of(text.index_before(text.end_index()), text.end_index()))
     file: File = File.open_with(\"io-link.txt\", .ReadWrite) else {
         return
     }

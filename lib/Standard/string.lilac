@@ -43,13 +43,13 @@ String: structure {
     }
 
     add: function (self, format: Format) nothing {
-        start: Int = self.get_count()
+        start: Int = self.count()
         self.formatter().write(format)
         self.repair_from(start)
     }
 
     add_bytes_lossy: function (self, bytes: UnsafeSlice[Byte]) nothing {
-        start: Int = self.get_count()
+        start: Int = self.count()
         self.append_raw(bytes)
         self.repair_from(start)
     }
@@ -62,7 +62,111 @@ String: structure {
         self.append_raw(bytes)
     }
 
-    get_count: function (self) Int => self.byte_slice().get_count()
+    /// How many scalars (code points) the string holds; O(n). For now:
+    /// this becomes the character count once characters land. The byte
+    /// count is `bytes().get_count()`.
+    get_count: function (self) Int => self.scalars().get_count()
+
+    /// Whether the string holds no text; O(1).
+    is_empty: function (self) Bool => self.count() == 0 as Int
+
+    /// The position before the first scalar.
+    start_index: function (self) StringIndex => StringIndex { offset = 0 }
+
+    /// The position after the last scalar.
+    end_index: function (self) StringIndex => StringIndex { offset = self.count() }
+
+    /// The position one scalar after `index`. Panics unless `index` is a
+    /// position in this string before its end.
+    index_after: function (self, index: StringIndex) after: StringIndex {
+        self.check(index)
+        bytes: UnsafeSlice[Byte] = self.byte_slice()
+        if index.offset == bytes.get_count() {
+            @panic($"Index {index.offset} is the end of the string: nothing comes after it.")
+        }
+        at: Int = index.offset + 1
+        loop if at < bytes.get_count() and is_continuation(bytes.get(at)) {
+            at += 1
+        }
+        after = StringIndex { offset = at }
+    }
+
+    /// The position one scalar before `index`. Panics unless `index` is a
+    /// position in this string after its start.
+    index_before: function (self, index: StringIndex) before: StringIndex {
+        self.check(index)
+        if index.offset == 0 as Int {
+            @panic("Index 0 is the start of the string: nothing comes before it.")
+        }
+        bytes: UnsafeSlice[Byte] = self.byte_slice()
+        at: Int = index.offset - 1
+        loop if at > 0 and is_continuation(bytes.get(at)) {
+            at -= 1
+        }
+        before = StringIndex { offset = at }
+    }
+
+    /// Puts `text` at `at`, moving what follows it along. `text` may be
+    /// this string. Panics unless `at` is a position in this string.
+    insert: function (self, at: StringIndex, text: Format) nothing {
+        self.check(at)
+        piece: String = String.new(text)
+        self.splice(Range.of(at.offset, at.offset), piece.byte_slice())
+    }
+
+    /// Removes the text `range` covers. Panics unless both its ends are
+    /// positions in this string.
+    remove: function (self, range: StringRange) nothing {
+        self.check_range(range)
+        self.splice(range.get_byte_range(), "")
+    }
+
+    /// Replaces the text `range` covers with `replacement`, which may be
+    /// this string. Panics unless both its ends are positions in this
+    /// string.
+    replace_range: function (self, range: StringRange, replacement: Format) nothing {
+        self.check_range(range)
+        piece: String = String.new(replacement)
+        self.splice(range.get_byte_range(), piece.byte_slice())
+    }
+
+    /// A new string of the text `range` covers. Panics unless both its
+    /// ends are positions in this string.
+    slice: function (self, range: StringRange) result: String {
+        self.check_range(range)
+        result = String {
+            layout = .Inline(StringInline.new())
+        }
+        result.append_raw(self.byte_slice().slice(range.get_byte_range()))
+    }
+
+    /// Removes all the text, keeping the memory for what is added next.
+    clear: function (self) nothing {
+        self.truncate(0)
+    }
+
+    /// Makes room for `bytes` bytes in all, so adding up to that many
+    /// allocates nothing more. A string past 23 bytes moves to the heap,
+    /// over the default allocator.
+    reserve: function (self, bytes: Int) nothing {
+
+        if bytes <= self.capacity() {
+            return
+        }
+
+        match self.layout {
+            .Inline -> inline: ref StringInline {
+                heap: StringHeap = StringHeap.new()
+                heap.list.reserve(bytes.max(32))
+                heap.list.add_slice(inline.get_slice())
+                self.layout = .Heap(heap)
+            }
+
+            .Heap -> heap: ref StringHeap {
+                heap.list.reserve(bytes)
+            }
+        }
+    }
 
     /// A view of the string's UTF-8 bytes, checked on every access.
     bytes: function (self) StringByteView => StringByteView.of(self)
@@ -111,6 +215,68 @@ String: structure {
     }
 
     private {
+
+        /// How many bytes the string holds.
+        count: function (self) Int => self.byte_slice().get_count()
+
+        /// How many bytes fit before the string next grows.
+        capacity: function (self) Int => match self.layout {
+            .Heap -> heap: ref StringHeap => heap.list.get_capacity()
+        } else StringInline.SIZE
+
+        /// Panics unless `index` is a position in this string: inside it
+        /// and not inside a scalar.
+        check: function (self, index: StringIndex) nothing {
+            bytes: UnsafeSlice[Byte] = self.byte_slice()
+            offset: Int = index.offset
+            if offset < 0 or offset > bytes.get_count() {
+                @panic($"Index {offset} is past the end of a {bytes.get_count()}-byte string.")
+            }
+            if offset < bytes.get_count() and is_continuation(bytes.get(offset)) {
+                @panic($"Index {offset} is inside a scalar of `{self}`.")
+            }
+        }
+
+        /// `check` on both ends of `range`.
+        check_range: function (self, range: StringRange) nothing {
+            self.check(range.start)
+            self.check(range.end)
+        }
+
+        /// Replaces the bytes `range` covers with `piece`, which must not
+        /// view this string, in place: what follows moves once.
+        splice: function (self, range: Range, piece: UnsafeSlice[Byte]) nothing {
+
+            count: Int = self.count()
+            total: Int = count - range.length() + piece.get_count()
+
+            match self.layout {
+
+                .Inline -> inline: ref StringInline {
+
+                    if total <= StringInline.SIZE {
+                        inline.splice(range, piece)
+                        return
+                    }
+
+                    // Too long to stay inline: build the heap list whole.
+                    old: UnsafeSlice[Byte] = inline.get_slice()
+                    heap: StringHeap = StringHeap.new()
+                    heap.list.reserve(total)
+                    heap.list.add_slice(old.slice(Range.of(0, range.min())))
+                    heap.list.add_slice(piece)
+                    heap.list.add_slice(old.slice(Range.of(range.max(), count)))
+                    self.layout = .Heap(heap)
+                }
+
+                .Heap -> heap: ref StringHeap {
+                    heap.list.replace_range(range, piece)
+                }
+            }
+        }
+
+        /// Whether `byte` continues a scalar (`10xxxxxx`).
+        is_continuation: function (byte: Byte) Bool => byte >= 0x80 and byte < 0xC0
 
         byte_slice: function (self) slice: UnsafeSlice[Byte] {
             match self.layout {
@@ -258,6 +424,20 @@ StringInline: structure {
         ref self.buffer as ref unknown as ref Byte,
         self.count
     )
+
+    /// Replaces the bytes `range` covers with `piece`, which must fit
+    /// and must not view this buffer: the tail moves once, then `piece`
+    /// is copied in.
+    splice: function (self, range: Range, piece: UnsafeSlice[Byte]) nothing {
+        whole: UnsafeSlice[Byte] = UnsafeSlice[Byte].new(
+            ref self.buffer as ref unknown as ref Byte,
+            @array_len(self.buffer)
+        )
+        count: Int = self.count as Int
+        whole.slice(Range.of(range.max(), count)).move_to(whole, range.min() + piece.get_count())
+        piece.move_to(whole, range.min())
+        self.count = (count - range.length() + piece.get_count()).to_uint8_wrapping()
+    }
 }
 
 StringHeap: structure {

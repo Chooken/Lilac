@@ -1,0 +1,141 @@
+// Edits at string positions: insert, remove, replace_range, slice, clear
+// and reserve, inline and on the heap and across the boundary both ways.
+
+using Standard
+using Standard.Testing
+
+/// The position `count` scalars after the start of `text`.
+at: function (text: ref String, count: Int) index: StringIndex {
+    index = text.start_index()
+    step: Int = 0
+    loop if step < count {
+        index = text.index_after(index)
+        step += 1
+    }
+}
+
+/// The range from scalar `from` up to scalar `to` of `text`.
+span: function (text: ref String, from: Int, to: Int) StringRange =>
+    StringRange.of(at(text, from), at(text, to))
+
+/// 24 bytes: one past the inline buffer.
+LONG: @byte_buffer => "abcdefghijklmnopqrstuvwx"
+
+test "a string is four words on a 64-bit target" {
+    if @builtin.Target.arch == .X86_64 or @builtin.Target.arch == .Aarch64 {
+        expect_equal[Int](@size_of(String), 32)
+    }
+}
+
+test "insert at the start, middle and end" {
+    text: String = String.new("ace")
+    text.insert(text.start_index(), "_")
+    expect_text(text, "_ace")
+    text.insert(at(ref text, 2), "b")
+    expect_text(text, "_abce")
+    text.insert(at(ref text, 4), "d")
+    expect_text(text, "_abcde")
+    text.insert(text.end_index(), "!")
+    expect_text(text, "_abcde!")
+    expect(text.is_inlined())
+}
+
+test "insert spills to the heap at every place" {
+    middle: String = String.new("Zoë 👋")
+    middle.insert(at(ref middle, 3), LONG)
+    expect_text(middle, "Zoëabcdefghijklmnopqrstuvwx 👋")
+    expect(not middle.is_inlined())
+    start: String = String.new("xyz")
+    start.insert(start.start_index(), LONG)
+    expect_text(start, "abcdefghijklmnopqrstuvwxxyz")
+    end: String = String.new("xyz")
+    end.insert(end.end_index(), LONG)
+    expect_text(end, "xyzabcdefghijklmnopqrstuvwx")
+}
+
+test "insert a string into itself" {
+    text: String = String.new("ab")
+    text.insert(at(ref text, 1), text)
+    expect_text(text, "aabb")
+    long: String = String.new(LONG)
+    long.insert(long.end_index(), long)
+    expect_text(long, "abcdefghijklmnopqrstuvwxabcdefghijklmnopqrstuvwx")
+}
+
+test "remove a range, inline and on the heap" {
+    text: String = String.new("naïve text")
+    text.remove(span(ref text, 2, 3))
+    expect_text(text, "nave text")
+    text.remove(span(ref text, 0, 1))
+    expect_text(text, "ave text")
+    text.remove(StringRange.of(text.end_index(), at(ref text, 3)))
+    expect_text(text, "ave")
+    heap: String = String.new($"{LONG}{LONG}")
+    heap.remove(span(ref heap, 4, 44))
+    expect_text(heap, "abcduvwx")
+    // A string never goes back inline by itself.
+    expect(not heap.is_inlined())
+}
+
+test "replace_range grows and shrinks" {
+    text: String = String.new("one two three")
+    text.replace_range(span(ref text, 4, 7), "2")
+    expect_text(text, "one 2 three")
+    text.replace_range(span(ref text, 0, 3), LONG)
+    expect_text(text, "abcdefghijklmnopqrstuvwx 2 three")
+    expect(not text.is_inlined())
+    text.replace_range(span(ref text, 0, 24), "1")
+    expect_text(text, "1 2 three")
+    text.replace_range(span(ref text, 2, 3), text)
+    expect_text(text, "1 1 2 three three")
+}
+
+test "slice copies the text a range covers" {
+    text: String = String.new("Zoë 👋🏽 hi")
+    part: String = text.slice(span(ref text, 2, 6))
+    expect_text(part, "ë 👋🏽")
+    expect(part.is_inlined())
+    empty: String = text.slice(StringRange.of(text.end_index(), text.end_index()))
+    expect(empty.is_empty())
+    long: String = String.new($"{LONG}{LONG}")
+    tail: String = long.slice(span(ref long, 20, 48))
+    expect_text(tail, "uvwxabcdefghijklmnopqrstuvwx")
+    expect(not tail.is_inlined())
+}
+
+test "index_after and index_before step by scalar" {
+    text: String = String.new("aé👋")
+    second: StringIndex = text.index_after(text.start_index())
+    third: StringIndex = text.index_after(second)
+    expect_equal[Int](second.get_offset(), 1)
+    expect_equal[Int](third.get_offset(), 3)
+    expect(text.index_after(third) == text.end_index())
+    expect(text.index_before(text.end_index()) == third)
+    expect(text.index_before(third) == second)
+    expect(second < third)
+    expect_text(StringRange.of(third, second), "1..3")
+}
+
+test "clear keeps the memory and reserve makes room" {
+    text: String = String.new("hi")
+    text.reserve(10)
+    expect(text.is_inlined())
+    text.reserve(100)
+    expect(not text.is_inlined())
+    expect_text(text, "hi")
+    text.add(LONG)
+    text.clear()
+    expect(text.is_empty())
+    expect(not text.is_inlined())
+    text.add("again")
+    expect_text(text, "again")
+}
+
+test "a copied heap string is equal and independent" {
+    text: String = String.new($"{LONG}!")
+    copy: String = text
+    expect_equal[String](copy, text)
+    copy.remove(span(ref copy, 0, 20))
+    expect_text(copy, "uvwx!")
+    expect_text(text, "abcdefghijklmnopqrstuvwx!")
+}

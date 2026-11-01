@@ -147,7 +147,7 @@ test "read_line keeps a scalar split by a refill whole" {
     bytes.add(0x0A)
     // 8,191 bytes, the two of `é` and the `|`: not `!|`.
     text: String = lines_of(bytes.get_unsafe_slice())
-    expect(text.get_count() == 8194 as Int)
+    expect(text.bytes().get_count() == 8194 as Int)
 }
 
 test "read_line fails on a line that is not UTF-8 and goes on with the next" {

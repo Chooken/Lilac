@@ -294,6 +294,11 @@ namespace. Panics and their messages go in `tests/run/string_*`.
 
 ### Phase 2: storage, positions, bytes and scalars
 
+> **Implemented (2026-11-01)**, with the views from the views plan's
+> phase 4. `index_after`/`index_before` live on `String` and step by
+> scalar until characters land; the views' `get(StringIndex)` is
+> deferred. `docs/string-implementation.md`, step 6, has the details.
+
 - **Storage stays the `either`** (`Inline`: 23 bytes and a count;
   `Heap`: a `List[Uint8]`), 32 bytes on 64-bit targets. It is simple,
   needs no hand-written hooks (the list copies and drops itself), and a

@@ -1,0 +1,16 @@
+// build-arg: --stack-traces=off
+// expect-exit: 101
+// expect-stderr: panic: Index 1 is inside a scalar of `éa`.
+// expect-stderr:   at Standard.String.check (Standard/string.lilac:236:17)
+// expect-stderr:   (stack trace disabled; build with --stack-traces=on)
+// A position from one string used on another is checked again: here it
+// lands inside `é`, so the insert panics instead of splitting it.
+
+using Standard
+
+main: function () nothing {
+    ascii: String = String.new("ab")
+    index: StringIndex = ascii.index_after(ascii.start_index())
+    text: String = String.new("éa")
+    text.insert(index, "x")
+}

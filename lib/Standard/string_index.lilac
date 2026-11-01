@@ -1,0 +1,77 @@
+// Typed positions in a `String`: a byte offset only `String` and its
+// views make, and a half-open pair of them. Each use checks the offset
+// again against the string it is used on.
+
+/// A position in a string: the byte offset of a scalar's start, or the
+/// end. Only a `String` or one of its views makes one (`start_index`,
+/// `end_index`, `index_after`, `index_before`), and every use checks it
+/// is still inside that string and on a scalar boundary, so it never
+/// splits one. It is a different type from a count, so the two cannot be
+/// mixed up.
+StringIndex: structure {
+
+    private {
+        offset: Int
+    }
+
+    /// The byte offset: how many bytes of the string come before it.
+    get_offset: function (self) Int => self.offset
+
+    /// How `self` orders against `other`, by offset.
+    compare: function (self: StringIndex, other: StringIndex) Ordering => self.offset.compare(other.offset)
+
+    @eql: function (lhs: StringIndex, rhs: StringIndex) Bool => lhs.offset == rhs.offset
+    @less_than: function (lhs: StringIndex, rhs: StringIndex) Bool => lhs.offset < rhs.offset
+    @greater_than: function (lhs: StringIndex, rhs: StringIndex) Bool => lhs.offset > rhs.offset
+    @less_than_or_equal: function (lhs: StringIndex, rhs: StringIndex) Bool => lhs.offset <= rhs.offset
+    @greater_than_or_equal: function (lhs: StringIndex, rhs: StringIndex) Bool => lhs.offset >= rhs.offset
+
+    /// Writes the byte offset.
+    @format: function (self, out: ref Formatter) nothing {
+        out.write($"{self.offset}")
+    }
+}
+
+/// The text between two positions of a string: from the smaller up to,
+/// not including, the larger, as `Range` is for integers.
+StringRange: structure {
+
+    private {
+        start: StringIndex
+        end: StringIndex
+    }
+
+    /// The range between `from` and `to`, in either order.
+    of: function (from: StringIndex, to: StringIndex) range: StringRange {
+        if to < from {
+            range = StringRange {
+                start = to
+                end = from
+            }
+            return
+        }
+        range = StringRange {
+            start = from
+            end = to
+        }
+    }
+
+    /// Where the range starts.
+    get_start: function (self) StringIndex => self.start
+
+    /// Where it ends: the first position after it.
+    get_end: function (self) StringIndex => self.end
+
+    /// Whether it covers nothing.
+    is_empty: function (self) Bool => self.start.offset == self.end.offset
+
+    /// The bytes it covers, as a `Range` of offsets.
+    get_byte_range: function (self) Range => Range.of(self.start.offset, self.end.offset)
+
+    @eql: function (lhs: StringRange, rhs: StringRange) Bool => lhs.start == rhs.start and lhs.end == rhs.end
+
+    /// Writes the byte offsets, `start..end`.
+    @format: function (self, out: ref Formatter) nothing {
+        out.write($"{self.start}..{self.end}")
+    }
+}
