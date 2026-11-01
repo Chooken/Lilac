@@ -39,6 +39,12 @@ Character: structure {
     /// U+0085, U+2028 or U+2029.
     is_newline: function (self) Bool => is_newline_scalar(self.first_scalar())
 
+    /// How many columns it takes in a terminal: 2 for a wide one (CJK,
+    /// Hangul, most emoji, flags), 0 for a lone combining mark, a
+    /// zero-width format character or a control, else 1
+    /// (`Unicode.character_width`).
+    width: function (self) Int => Unicode.character_width(self.text.byte_slice())
+
     /// A hash of its text up to canonical equivalence, for `Map` keys.
     hash: function (self) @bit64 => self.text.hash()
 

@@ -161,6 +161,7 @@ Binary: structure {
 /// `pad_center`. A broken UTF-8 sequence counts as one U+FFFD.
 /// The count is the text's characters, not its width on a terminal: a
 /// wide character (an emoji, a CJK ideograph) counts as one.
+/// `Terminal.pad` pads to a width in columns.
 Padded: structure {
     text: ref Format
     width: @bit_native

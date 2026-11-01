@@ -1,0 +1,51 @@
+// Display width: how many terminal columns text takes, after `wcwidth`
+// and Unicode's East Asian Width. A character takes the width of its
+// first scalar (`display_width`, `tables.lilac`), or 2 when a U+FE0F
+// asks for an emoji picture.
+
+/// The columns the scalar `value` takes in a terminal when it starts a
+/// character: 2 for an East Asian wide or fullwidth one (CJK, Hangul
+/// syllables, fullwidth forms) and for an emoji shown as a picture; 0
+/// for a combining mark, a zero-width format character (U+200B, U+200D)
+/// or a control; 1 for the rest. A value past U+10FFFF is 1.
+scalar_width: function (value: Uint32) columns: Int {
+    columns = 1
+    if value <= 0x10FFFF as Uint32 {
+        columns = display_width(value) as Uint8 as Int
+    }
+}
+
+/// The columns the character (one extended grapheme cluster) whose UTF-8
+/// is `bytes` takes in a terminal: its first scalar's width, or 2 when
+/// that is 1 and the character holds U+FE0F (the emoji presentation
+/// selector, as in `❤️`). Nothing is 0 wide.
+character_width: function (bytes: UnsafeSlice[Byte]) columns: Int {
+    columns = 0
+    if bytes.get_count() == 0 as Int {
+        return
+    }
+    first: Uint32, _length: Int = decode_valid(bytes, 0)
+    columns = scalar_width(first)
+    if columns == 1 as Int and holds_presentation_selector(bytes) {
+        columns = 2
+    }
+}
+
+/// U+FE0F, the emoji presentation selector: a character holding it shows
+/// as a two-column picture.
+PRESENTATION_SELECTOR: Uint32 => 0xFE0F
+
+private {
+    /// Whether the UTF-8 `bytes` hold U+FE0F (`EF B8 8F`).
+    holds_presentation_selector: function (bytes: UnsafeSlice[Byte]) found: Bool {
+        found = false
+        index: Int = 0
+        loop if index + 2 < bytes.get_count() {
+            if bytes.get(index) == 0xEF as Byte and bytes.get(index + 1) == 0xB8 as Byte and bytes.get(index + 2) == 0x8F as Byte {
+                found = true
+                return
+            }
+            index += 1
+        }
+    }
+}

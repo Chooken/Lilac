@@ -1,0 +1,104 @@
+using Standard
+using Standard.Testing
+using Standard.Terminal
+
+// Display widths. Invisible scalars are written as their UTF-8 bytes:
+// U+0301 (`\xCC\x81`), U+200B (`\xE2\x80\x8B`), U+200D (`\xE2\x80\x8D`),
+// U+FE0F (`\xEF\xB8\x8F`) and U+20E3 (`\xE2\x83\xA3`).
+
+test "ASCII is one column a character" {
+    expect_equal[Int](width(""), 0)
+    expect_equal[Int](width("hello"), 5)
+    expect_equal[Int](width($"{42} items"), 8)
+}
+
+test "wide characters are two columns" {
+    expect_equal[Int](width("日本語"), 6)
+    expect_equal[Int](width("한국어"), 6)
+    expect_equal[Int](width("ｈｉ"), 4)
+    expect_equal[Int](width("a中b"), 4)
+}
+
+test "marks, zero-width characters and controls take no column" {
+    expect_equal[Int](width("e\xCC\x81"), 1)
+    expect_equal[Int](width("\xCC\x81"), 0)
+    expect_equal[Int](width("a\xE2\x80\x8Bb"), 2)
+    expect_equal[Int](width("\x09\x0D\n"), 0)
+    // Conjoining jamo: the leading consonant is wide, the rest join it.
+    expect_equal[Int](width("\xE1\x84\x92\xE1\x85\xA1\xE1\x86\xAB"), 2)
+}
+
+test "emoji are two columns" {
+    expect_equal[Int](width("😀"), 2)
+    expect_equal[Int](width("👋🏽"), 2)
+    expect_equal[Int](width("👨\xE2\x80\x8D👩\xE2\x80\x8D👧"), 2)
+    expect_equal[Int](width("🇯🇵"), 2)
+    expect_equal[Int](width("🇯🇵🇫🇷"), 4)
+}
+
+test "U+FE0F makes a text symbol an emoji" {
+    expect_equal[Int](width("❤"), 1)
+    expect_equal[Int](width("❤\xEF\xB8\x8F"), 2)
+    expect_equal[Int](width("1\xEF\xB8\x8F\xE2\x83\xA3"), 2)
+}
+
+test "a character's width" {
+    text: String = $"a日e\xCC\x81😀\xCC\x81"
+    widths: String = $""
+    view: StringCharacterView = text.characters()
+    loop {
+        character: Character = view.next() else { break }
+        widths.add($"{character.width()}")
+    }
+    expect_text($"{widths}", "1212")
+    lone: String = $"\xCC\x81"
+    first: Character = lone.characters().next() else {
+        expect_with(false, "no character")
+        return
+    }
+    expect_equal[Int](first.width(), 0)
+}
+
+test "escape sequences take no column" {
+    expect_equal[Int](width(red("hello")), 5)
+    styled: String = shown(.Rgb, $"{bold("日本")} {Style.new().rgb(1, 2, 3).paint("x")}")
+    expect_equal[Int](width(styled), 6)
+    expect_equal[Int](width("\x1B]8;;https://example.com\x1B\\link\x1B]8;;\x07"), 4)
+    expect_equal[Int](width("\x1B7a\x1B8"), 1)
+}
+
+test "pad adds spaces to the width" {
+    expect_text($"[{pad("ab", 5)}]", "[ab   ]")
+    expect_text($"[{pad("日本", 5)}]", "[日本 ]")
+    expect_text($"[{pad("too long", 3)}]", "[too long]")
+    expect_text($"{shown(.Basic, $"{pad(red("x"), 3)}|")}", "\x1B[31mx\x1B[0m  |")
+}
+
+test "truncate cuts between characters and adds an ellipsis" {
+    expect_text($"{truncate("hello", 5)}", "hello")
+    expect_text($"{truncate("hello world", 8)}", "hello w…")
+    expect_text($"{truncate("hello", 4)}", "hel…")
+    expect_text($"{truncate("hello", 1)}", "…")
+    expect_text($"[{truncate("hello", 0)}]", "[]")
+    expect_text($"{truncate("e\xCC\x81e\xCC\x81e\xCC\x81", 2)}", "e\xCC\x81…")
+}
+
+test "truncate leaves out a wide character that does not fit" {
+    expect_text($"{truncate("ab日本", 4)}", "ab…")
+    expect_text($"{truncate("日本語", 4)}", "日…")
+    expect_text($"{truncate("日本語", 5)}", "日本…")
+    expect_equal[Int](width(truncate("ab日本", 4)), 3)
+}
+
+test "truncate keeps styles" {
+    expect_text($"{shown(.Basic, $"{truncate(red("hello"), 3)}")}", "\x1B[31mhe…\x1B[0m")
+    expect_text($"{shown(.Basic, $"{truncate($"ab{red("cd")}", 3)}")}", "ab\x1B[31m…\x1B[0m")
+}
+
+test "a scalar split between writes is measured whole" {
+    first: @byte_buffer = "\xE6"
+    rest: @byte_buffer = "\x97\xA5\xE6\x9C"
+    last: @byte_buffer = "\xAC!"
+    expect_equal[Int](width($"{first}{rest}{last}"), 5)
+    expect_equal[Int](width($"{first}\x1B[1m!"), 2)
+}

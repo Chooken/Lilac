@@ -416,7 +416,7 @@
   feed standard input with `// stdin:` (a line, newline added) or
   `// stdin-raw:` (exact bytes, with `\n`, `\r`, `\t`, `\\`, `\xHH`
   escapes); with neither it is empty (`crates/lilac-cli/tests/run.rs`).
-- Terminal output (`docs/terminal-plan.md`, phases 1 to 3): a `Formatter`
+- Terminal output (`docs/terminal-plan.md`, phases 1 to 4): a `Formatter`
   carries the `TerminalSupport` (`format.lilac`: `ColorDepth` and whether
   cursor control works) of its destination, set by `over_terminal` and
   read by `terminal_support()`; `over` is `TerminalSupport.PLAIN`, so
@@ -459,8 +459,7 @@
   `Os.terminal_mode`/`set_terminal_mode`/`raw_terminal_mode` (an opaque
   `TerminalMode`: the console mode, or Linux's or Darwin's `termios`;
   raw is `cfmakeraw`'s input, local and size flags with `OPOST` left on,
-  so `
-` still returns, and on Windows virtual terminal input) and
+  so `\n` still returns, and on Windows virtual terminal input) and
   `wait_readable` (`poll`/`ppoll`; Windows waits on the console and
   takes off events that give no character). `keys.lilac` is the pure
   decoder (`KeyDecoder.feed` a byte at a time, `timeout` after a
@@ -469,8 +468,18 @@
   at a time through `state.lilac`'s `raw_on`) reads through
   `Io.StandardInput.read_raw`/`has_buffered`, polls the size every
   100 ms, and its drop (and `restore`) turns bracketed paste off and
-  puts the saved input mode back. Ctrl+C is a key there. Tests:
-  `tests/standard/src/Terminal` (`keys.lilac`: the decoder),
+  puts the saved input mode back. Ctrl+C is a key there. Display width
+  (phase 4): `Unicode.scalar_width`/`character_width`
+  (`Unicode/width.lilac`, over the generated `display_width` table:
+  East Asian Wide/Fullwidth and Emoji_Presentation 2, marks, `Cf` and
+  controls 0, else 1; a cluster takes its first scalar's, or 2 for a
+  1 with U+FE0F) and `Character.width`; `width.lilac`'s `width(Format)`
+  streams through `WidthCounter` (a sink skipping CSI, OSC and two-byte
+  `ESC` sequences, so styled text measures as plain), and `pad`/
+  `truncate` return the scoped `PaddedText`/`TruncatedText`;
+  `truncate` measures, then writes again through `Cutter`, which drops
+  text bytes past the cut and passes every escape. Tests:
+  `tests/standard/src/Terminal` (`keys.lilac`: the decoder; `width`),
   `Io/exit_hooks`, `tests/terminal_link.rs` (cross-links Terminal for
   the six native targets), and by hand `examples/terminal/keys`.
 - `Standard.Sync` locks (`docs/mutex-plan.md`): `RawMutex` is the

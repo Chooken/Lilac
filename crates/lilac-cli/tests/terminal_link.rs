@@ -4,8 +4,10 @@
 //! processing (`SetConsoleMode`), the styles, the cursor and screen
 //! control, raw mode and its keys (`PeekConsoleInputW`,
 //! `ReadConsoleInputW`, `tcgetattr`, `tcsetattr`, `poll`, Linux's
-//! `ppoll`), and the exit hook that restores the terminal. A missing stub
-//! or a wrong declaration shows up as a failed link.
+//! `ppoll`), display widths (`width`, `pad`, `truncate`, over the
+//! generated width table), and the exit hook that restores the
+//! terminal. A missing stub or a wrong declaration shows up as a failed
+//! link.
 //!
 //! The program is built for each native target at `debug` and
 //! `release`, cross-linked with the development sysroot's `lld`;
@@ -49,6 +51,7 @@ main: function () nothing {
     move_to(2, 3)
     print($\"{Cursor.up(1)}{Cursor.SAVE}{Line.CLEAR}{red(\"columns\")} {Style.new().rgb(1, 2, 3).on(.Palette(9)).bold().paint($\"{columns}\")}\")
     print_error_line($\"{bright_cyan(\"error\")}\")
+    print_line($\"{pad(\"a\", width(\"日本\"))}{truncate(red(\"long text\"), 5)}\")
     flush()
     show_cursor()
     leave_alternate_screen()
