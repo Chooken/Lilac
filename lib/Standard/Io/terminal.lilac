@@ -1,0 +1,210 @@
+// What the standard streams do with terminal escape sequences: whether
+// each is a terminal, and how many colors it shows. Decided once per
+// stream, the first time it is written (`standard_support`), from facts
+// `detect_support` reads without a terminal, so it is tested as a table.
+
+using Standard.Os as Os
+
+/// What `detect_support` decides from: whether the stream is a terminal,
+/// and the values of the environment variables that say what it shows.
+DetectFacts: structure {
+    /// Whether the stream is an interactive terminal.
+    terminal: Bool
+    /// Whether this is Windows, where a console takes escape sequences
+    /// only with virtual terminal processing on.
+    windows: Bool
+    /// On Windows, whether the console took virtual terminal processing.
+    virtual_terminal: Bool
+    /// `TERM`.
+    term: Optional[UnsafeSlice[Byte]]
+    /// `COLORTERM`.
+    color_term: Optional[UnsafeSlice[Byte]]
+    /// `NO_COLOR`.
+    no_color: Optional[UnsafeSlice[Byte]]
+    /// `FORCE_COLOR`.
+    force_color: Optional[UnsafeSlice[Byte]]
+    /// `CLICOLOR_FORCE`.
+    clicolor_force: Optional[UnsafeSlice[Byte]]
+
+    /// Not a terminal, not Windows, and no variable set.
+    NONE: DetectFacts => DetectFacts {
+        terminal = false
+        windows = false
+        virtual_terminal = false
+        term = .None
+        color_term = .None
+        no_color = .None
+        force_color = .None
+        clicolor_force = .None
+    }
+}
+
+/// What a stream supports, from `facts`, by these rules in order:
+///
+/// - `CLICOLOR_FORCE` or `FORCE_COLOR` set and not `0`: colors even when
+///   it is not a terminal, at the depth below; control as below.
+/// - not a terminal, a Windows console without virtual terminal
+///   processing, or `TERM=dumb`: plain.
+/// - `NO_COLOR` set and not empty: control, no colors.
+/// - `COLORTERM` is `truecolor` or `24bit`: 24-bit color; `TERM` holds
+///   `256color`: the palette; Windows: 24-bit; otherwise the 16 basic
+///   colors.
+detect_support: function (facts: DetectFacts) support: TerminalSupport {
+    forced: Bool = is_on(facts.clicolor_force) or is_on(facts.force_color)
+    control: Bool = facts.terminal and (not facts.windows or facts.virtual_terminal) and not is_value(facts.term, "dumb")
+
+    if not forced {
+        if not control {
+            support = TerminalSupport.PLAIN
+            return
+        }
+        if is_value(facts.no_color, "") or facts.no_color.is_none() {
+            support = TerminalSupport { colors = color_depth(ref facts), control = control }
+            return
+        }
+        support = TerminalSupport { colors = .None, control = control }
+        return
+    }
+
+    support = TerminalSupport { colors = color_depth(ref facts), control = control }
+}
+
+/// A standard stream that may be a terminal.
+StandardStream: either {
+    Output
+    Error
+}
+
+/// Overrides how many colors `stream` shows, whatever detection found:
+/// for a program's own `--color=always|never` flag. Cursor and screen
+/// control stay as detection found them.
+set_colors: function (stream: StandardStream, colors: ColorDepth) nothing {
+    match stream {
+        .Output => {
+            guard: Sync.ReentrantMutexGuard[Optional[StandardOutput]] = standard_out.lock()
+            set_up(guard.value()).support.colors = colors
+        }
+        .Error => {
+            guard: Sync.MutexGuard[Optional[TerminalSupport]] = error_support.lock()
+            support: TerminalSupport = detected_error_support(guard.value())
+            support.colors = colors
+            guard.value() = .Some(support)
+        }
+    }
+}
+
+/// What `stream` does with escape sequences, detecting it now if it was
+/// not yet written.
+standard_support: function (stream: StandardStream) support: TerminalSupport {
+    match stream {
+        .Output => {
+            guard: Sync.ReentrantMutexGuard[Optional[StandardOutput]] = standard_out.lock()
+            support = set_up(guard.value()).support
+        }
+        .Error => {
+            guard: Sync.MutexGuard[Optional[TerminalSupport]] = error_support.lock()
+            support = detected_error_support(guard.value())
+        }
+    }
+}
+
+private {
+
+    /// What standard error supports: `.None` until it is first written.
+    error_support: Sync.Mutex[Optional[TerminalSupport]] = Sync.Mutex[Optional[TerminalSupport]].new(.None)
+
+    /// Standard error's support under its lock, detected on first use.
+    detected_error_support: function (state: ref Optional[TerminalSupport]) support: TerminalSupport {
+        if state.get() -> known: TerminalSupport {
+            support = known
+            return
+        }
+        support = detect_handle(Os.standard_error())
+        state = .Some(support)
+    }
+
+    /// What the standard stream `handle` supports: the facts looked up,
+    /// and virtual terminal processing turned on for a Windows console.
+    /// The variables are read into the stack, so detecting allocates
+    /// nothing (a panic message may be the first thing written).
+    detect_handle: function (handle: Os.Handle) support: TerminalSupport {
+        terminal: Bool = Os.is_terminal(handle)
+        windows: Bool = @builtin.Target.os == .Windows
+        virtual_terminal: Bool = false
+        if windows and terminal {
+            // The mode before is not restored: processing escape
+            // sequences changes nothing for text without them.
+            if Os.enable_virtual_terminal(handle).get() -> _before: @bit32 {
+                virtual_terminal = true
+            }
+        }
+
+        term: @array(Byte, 0x40) = @array(Byte, 0x40) {}
+        color_term: @array(Byte, 0x40) = @array(Byte, 0x40) {}
+        no_color: @array(Byte, 0x40) = @array(Byte, 0x40) {}
+        force_color: @array(Byte, 0x40) = @array(Byte, 0x40) {}
+        clicolor_force: @array(Byte, 0x40) = @array(Byte, 0x40) {}
+
+        support = detect_support(DetectFacts {
+            terminal = terminal
+            windows = windows
+            virtual_terminal = virtual_terminal
+            term = variable("TERM", ref term)
+            color_term = variable("COLORTERM", ref color_term)
+            no_color = variable("NO_COLOR", ref no_color)
+            force_color = variable("FORCE_COLOR", ref force_color)
+            clicolor_force = variable("CLICOLOR_FORCE", ref clicolor_force)
+        })
+    }
+
+    /// The value of the variable `name`, read into `buffer`. A value too
+    /// long for it is a placeholder that is set, not empty, and matches
+    /// no value the rules look for.
+    variable: function (name: @byte_buffer, buffer: ref @array(Byte, 0x40)) value: Optional[UnsafeSlice[Byte]] {
+        value = .None
+        found: Optional[@bit_native] = Os.environment_variable(name, buffer as ref unknown as ref @bit8, @array_len(buffer))
+        if found.get() -> length: @bit_native {
+            if @i_greater_than_u_native(length, @array_len(buffer)) {
+                value = .Some("\x00long")
+                return
+            }
+            value = .Some(UnsafeSlice[Byte].new(@array_at(buffer, 0x0), length as Int))
+        }
+    }
+
+    /// Whether a variable is set and not `0`.
+    is_on: function (value: Optional[UnsafeSlice[Byte]]) on: Bool {
+        on = false
+        if value.get() -> text: UnsafeSlice[Byte] {
+            on = not Memory.equal_bytes(text, "0")
+        }
+    }
+
+    /// Whether a variable is set to exactly `expected`.
+    is_value: function (value: Optional[UnsafeSlice[Byte]], expected: @byte_buffer) equal: Bool {
+        equal = false
+        if value.get() -> text: UnsafeSlice[Byte] {
+            equal = Memory.equal_bytes(text, expected)
+        }
+    }
+
+    /// How many colors the facts say the terminal shows.
+    color_depth: function (facts: ref DetectFacts) depth: ColorDepth {
+        if is_value(facts.color_term, "truecolor") or is_value(facts.color_term, "24bit") {
+            depth = .Rgb
+            return
+        }
+        if facts.term.get() -> term: UnsafeSlice[Byte] {
+            if Memory.find_bytes(term, "256color", 0) -> _at: Int {
+                depth = .Palette
+                return
+            }
+        }
+        if facts.windows {
+            // Windows 10 and later consoles show 24-bit color.
+            depth = .Rgb
+            return
+        }
+        depth = .Basic
+    }
+}

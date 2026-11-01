@@ -1,0 +1,10 @@
+// `Standard.Terminal`: colors and styles for text (`style.lilac`), with
+// what each standard stream shows decided by `Standard.Io`.
+
+using Standard.Io as Io
+
+/// Overrides how many colors `stream` shows, whatever detection found:
+/// for a program's own `--color=always|never` flag.
+set_colors: function (stream: Io.StandardStream, colors: ColorDepth) nothing {
+    Io.set_colors(stream, colors)
+}

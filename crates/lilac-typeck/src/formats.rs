@@ -22,7 +22,8 @@ use crate::calls::Called;
 use crate::{Checker, Requirement};
 
 /// Why a format may not be somewhere (`E072`).
-const LIVES_IN_LOCALS: &str = "a format borrows its holes, so only locals and parameters hold one";
+const LIVES_IN_LOCALS: &str =
+    "a format borrows its holes, so only locals, parameters and scoped structures hold one";
 
 /// Why a scoped structure may not be somewhere (`E072`).
 const SCOPED_LIVES_IN_LOCALS: &str =
@@ -373,7 +374,7 @@ impl Checker<'_> {
         let diagnostic = Diagnostic::error(codes::E072, format!("a format cannot be {what}"))
             .label(span, true, format!("`{shown}` here"))
             .note(LIVES_IN_LOCALS)
-            .help("to keep the text, format it into a value that owns it, such as a `String`");
+            .help("to keep the text, format it into a value that owns it, such as a `String`, or hold it in a `scoped structure`");
         Err(self.emit_requirement(diagnostic, Requirement::ScopedPlace, &[ty.id]))
     }
 
@@ -398,7 +399,7 @@ impl Checker<'_> {
     }
 
     /// `E072` for each field or enum payload of `layout` (the layout of
-    /// `def`) that is a format, or a scoped structure in anything but a
+    /// `def`) that is a format or a scoped structure, in anything but a
     /// scoped structure's field; `spans[i]` is where slot `i` is declared.
     pub(crate) fn no_scoped_slots(
         &mut self,
@@ -410,15 +411,13 @@ impl Checker<'_> {
             Layout::Object { .. } => ("a field", self.res.def(def).scoped),
             Layout::Enum { .. } => ("an either payload", false),
         };
+        if holder_scoped {
+            return Ok(());
+        }
         let mut result = Ok(());
         for (index, (_, ty)) in layout.slots().into_iter().enumerate() {
             let span = spans.get(index).copied().unwrap_or_else(Span::dummy);
-            let checked = if holder_scoped {
-                self.format_place(ty, span, what)
-            } else {
-                self.scoped_place(ty, span, what)
-            };
-            if let Err(error) = checked {
+            if let Err(error) = self.scoped_place(ty, span, what) {
                 result = Err(error);
             }
         }
@@ -453,7 +452,7 @@ impl Checker<'_> {
                 .note(note);
             return Err(self.emit_involving(diagnostic, &[value.ty.id]));
         }
-        if is_format && has_temporary_hole(value) {
+        if self.has_temporary_hole(value) {
             let diagnostic = Diagnostic::error(
                 codes::E072,
                 "this format borrows a temporary that ends with the statement",
@@ -469,8 +468,10 @@ impl Checker<'_> {
     /// borrows a temporary is evaluated, in order, into a hidden local
     /// declared before it, so the temporary lives as long as the local
     /// (and drops with the block, after it). Holes of a nested format are
-    /// extended the same way, first. A temporary hole in an arm of a value
-    /// `if` or `match` is `E072`.
+    /// extended the same way, first, and so are those of the formats a
+    /// scoped value is built from (the scoped arguments of a call, the
+    /// fields of a structure literal), so they run before the call. A
+    /// temporary hole in an arm of a value `if` or `match` is `E072`.
     pub(crate) fn extend_holes(
         &mut self,
         fcx: &mut FnCx,
@@ -502,11 +503,42 @@ impl Checker<'_> {
                     value: taken,
                 });
             }
-        } else if matches!(
+        } else if !value.ty.is_ref && self.scoped_structure(value.ty.id).is_some() {
+            match &mut value.kind {
+                HirExprKind::Call { args, .. } => {
+                    for arg in args.iter_mut().filter(|arg| !arg.ty.is_ref) {
+                        if self.is_scoped(arg.ty.id) {
+                            self.extend_holes(fcx, arg, out);
+                        }
+                    }
+                }
+                HirExprKind::Struct(values) => {
+                    for field in values.iter_mut().filter(|field| !field.ty.is_ref) {
+                        if self.is_scoped(field.ty.id) {
+                            self.extend_holes(fcx, field, out);
+                        }
+                    }
+                }
+                HirExprKind::Move(inner) | HirExprKind::Retype(inner) => {
+                    self.extend_holes(fcx, inner, out);
+                }
+                _ => self.temporary_in_arm(value),
+            }
+        } else {
+            self.temporary_in_arm(value);
+        }
+    }
+
+    /// `E072` for a value `if` or `match` of a scoped value with an arm
+    /// whose format borrows a temporary: no hidden local can hold it for
+    /// one arm only.
+    fn temporary_in_arm(&mut self, value: &HirExpr) {
+        if matches!(
             value.kind,
             HirExprKind::If { .. } | HirExprKind::Match { .. }
-        ) && self.format_writer(value.ty.id).is_some()
-            && has_temporary_hole(value)
+        ) && !value.ty.is_ref
+            && self.is_scoped(value.ty.id)
+            && self.has_temporary_hole(value)
         {
             let diagnostic = Diagnostic::error(
                 codes::E072,
@@ -515,6 +547,35 @@ impl Checker<'_> {
             .label(value.span, true, "a hole here ends with the statement")
             .help("declare a local for the value the hole formats, before this one");
             self.emit_involving(diagnostic, &[value.ty.id]);
+        }
+    }
+    /// Whether a format value (or any arm of a value `if`/`match` of one,
+    /// or a format a scoped value is built from) has a hole that borrows a
+    /// temporary.
+    fn has_temporary_hole(&self, value: &HirExpr) -> bool {
+        let scoped = |expr: &&HirExpr| !expr.ty.is_ref && self.is_scoped(expr.ty.id);
+        match &value.kind {
+            HirExprKind::Format(format) => format.holes.iter().any(|hole| match &hole.value.kind {
+                HirExprKind::RefOf(inner) => !is_lasting(inner),
+                _ => false,
+            }),
+            HirExprKind::Call { args, .. } => args
+                .iter()
+                .filter(scoped)
+                .any(|arg| self.has_temporary_hole(arg)),
+            HirExprKind::Struct(values) => values
+                .iter()
+                .filter(scoped)
+                .any(|field| self.has_temporary_hole(field)),
+            HirExprKind::Move(inner) | HirExprKind::Retype(inner) => self.has_temporary_hole(inner),
+            HirExprKind::If { then, els, .. } => {
+                self.has_temporary_hole(then) || self.has_temporary_hole(els)
+            }
+            HirExprKind::Match { arms, els, .. } => {
+                arms.iter().any(|arm| self.has_temporary_hole(&arm.value))
+                    || self.has_temporary_hole(els)
+            }
+            _ => false,
         }
     }
 }
@@ -549,22 +610,6 @@ fn is_lasting(expr: &HirExpr) -> bool {
         | HirExprKind::Assumed {
             base: Some(base), ..
         } => is_lasting(base),
-        _ => false,
-    }
-}
-
-/// Whether a format value (or any arm of a value `if`/`match` of one)
-/// has a hole that borrows a temporary.
-fn has_temporary_hole(value: &HirExpr) -> bool {
-    match &value.kind {
-        HirExprKind::Format(format) => format.holes.iter().any(|hole| match &hole.value.kind {
-            HirExprKind::RefOf(inner) => !is_lasting(inner),
-            _ => false,
-        }),
-        HirExprKind::If { then, els, .. } => has_temporary_hole(then) || has_temporary_hole(els),
-        HirExprKind::Match { arms, els, .. } => {
-            arms.iter().any(|arm| has_temporary_hole(&arm.value)) || has_temporary_hole(els)
-        }
         _ => false,
     }
 }

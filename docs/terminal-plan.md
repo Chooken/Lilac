@@ -3,7 +3,8 @@
 A `Standard.Terminal` for programs that talk to a person at a terminal:
 colored and styled text, moving the cursor and redrawing the screen, the
 terminal's size, and reading keys one at a time. Beginners get one-call
-helpers (`print_line($"{Style.red("error")}: ...")`); everything is
+helpers (`print_line($"{red("error")}: ...")`) and a `Canvas`
+to draw games and animations on like a framebuffer; everything is
 built from small pieces a library can reuse for its own TUI.
 
 **When:** after the I/O and String plans are finished. It needs I/O
@@ -153,12 +154,12 @@ Rgb: structure { red: Uint8, green: Uint8, blue: Uint8 }
 Style: structure {
     foreground: Color
     background: Color
-    bold: Bool
-    dim: Bool
-    italic: Bool
-    underline: Bool
-    inverse: Bool
-    strikethrough: Bool
+    is_bold: Bool
+    is_dim: Bool
+    is_italic: Bool
+    is_underline: Bool
+    is_inverse: Bool
+    is_strikethrough: Bool
 
     new: function () Style => ...           // all off, both colors .Default
     red: function (self: Style) Style => ...  // and one per named color
@@ -169,16 +170,19 @@ Style: structure {
     paint: function (self: Style, text: Format) Styled
 }
 
-/// Text in a style; writes the style, the text, then a reset.
-Styled: structure {
+/// Text in a style; writes the style, the text, then a reset. A
+/// scoped structure, since it holds a format.
+Styled: scoped structure {
     style: Style
     text: Format
     @format: function (self, out: ref Formatter) nothing
 }
 ```
 
-Shortcuts for the common case live on `Style` as static functions that
-paint directly: `Style.red("error")` is `Style.new().red().paint("error")`.
+Shortcuts for the common case are top-level functions that paint
+directly: `red("error")` is `Style.new().red().paint("error")`. (A
+static `Style.red(text)` would clash with the `red()` method, and an
+attribute field with its method, so the fields are `is_bold` and so on.)
 
 **SGR sequences** (`ESC [ … m`), written only when
 `out.terminal_support().colors != .None`:
@@ -489,6 +493,197 @@ Character.width(self) Int                // 0, 1 or 2
 - `pad` and `truncate` at cluster boundaries, including a wide character
   that doesn't fit the last column.
 
+## Phase 5: the canvas
+
+Phases 1 to 4 are pieces: drawing with them means tracking where the
+cursor is, which style is on and what changed since the last frame.
+That is too much for a first program. `Terminal.Canvas`
+(`lib/Standard/Terminal/canvas.lilac`) is the terminal as a grid of
+cells a beginner draws on like a picture, then shows all at once: a
+snake game, a bouncing ball, a plasma effect or Conway's Life in thirty
+lines, with no escape sequence in sight.
+
+```lilac
+using Standard.Terminal
+
+main: function () nothing {
+    canvas: Canvas = Canvas.open() else return
+    x: Int = 0
+    y: Int = 0
+    dx: Int = 1
+    dy: Int = 1
+    loop {
+        if canvas.key() -> event: KeyEvent {
+            if event.key == .Escape { break }
+        }
+        x += dx
+        y += dy
+        if x <= 0 or x >= canvas.get_width() - 1 { dx = -dx }
+        if y <= 0 or y >= canvas.get_height() - 1 { dy = -dy }
+
+        canvas.clear()
+        canvas.write(2, 1, "Press Escape to quit")
+        canvas.set_style(Style.new().yellow().bold())
+        canvas.write(x, y, "O")
+        canvas.reset_style()
+        canvas.show()
+        canvas.next_frame(30)
+    }
+}
+```
+
+It is still a building block (principle 5): it bundles the modes a
+full-screen program needs and draws what it is told. Widgets, layouts
+and scenes stay out of `Standard`.
+
+### The canvas
+
+```lilac
+/// The whole terminal as a grid of cells. Draw on it, then `show` it:
+/// only what changed since the last `show` is sent, in one write, so a
+/// frame never flickers or tears. Coordinates are columns `x` and rows
+/// `y` from 0 at the top left; drawing outside the canvas is ignored, so
+/// things may slide off the edge. Move-only; gives the terminal back
+/// when it drops.
+Canvas: structure {
+    /// Takes over the terminal: the alternate screen, a hidden cursor
+    /// and raw mode. Fails when standard output or input is not a
+    /// terminal.
+    open: function () canvas: Canvas else error: Io.Error
+    /// A canvas that draws nowhere, for tests: `show` keeps the frame.
+    new: function (width: Int, height: Int) Canvas
+
+    get_width: function (self) Int
+    get_height: function (self) Int
+
+    /// Every cell a space in the default style.
+    clear: function (self) nothing
+    /// The style `write`, `fill` and `box` draw with.
+    set_style: function (self, style: Style) nothing
+    reset_style: function (self) nothing
+
+    /// `text` from (`x`, `y`) rightward, one `Character` a cell (a wide
+    /// one takes two). Stops at the right edge; a line break moves to
+    /// `x` on the next row.
+    write: function (self, x: Int, y: Int, text: Format) nothing
+    /// `character` in every cell of the rectangle.
+    fill: function (self, x: Int, y: Int, width: Int, height: Int, character: Character) nothing
+    /// A line-drawing border (`┌─┐│└┘`) around the rectangle.
+    box: function (self, x: Int, y: Int, width: Int, height: Int) nothing
+    /// What a cell holds, for tests and for games that read the board.
+    get: function (self, x: Int, y: Int) Cell
+
+    /// Sends what changed and flushes.
+    show: function (self) nothing
+    /// Sleeps until the next of `fps` frames a second since the last
+    /// call, so a loop runs at an even speed however long a frame took.
+    next_frame: function (self, fps: Int) nothing
+
+    /// The key pressed since the last call, or `.None` at once.
+    key: function (self) Optional[KeyEvent]
+    /// Waits for a key.
+    wait_key: function (self) KeyEvent
+
+    @on_drop: function (self) nothing
+}
+
+/// One cell: its character, its style, and whether it is the right half
+/// of a wide character to its left.
+Cell: structure { character: Character, style: Style, continued: Bool }
+```
+
+- **The buffer** is a `List[Cell]`, `width * height`, from the default
+  allocator, plus the last shown frame to diff against. Cells hold a
+  `Character` (almost always inline), so a cluster draws as one cell.
+- **Clipping, never panicking.** Any `Int` coordinate is fine, negative
+  ones too: a call draws only what lands inside. A beginner's ball that
+  overshoots the edge disappears instead of crashing the program.
+- **Wide characters** (`Character.width() == 2`) take the cell and the
+  one to its right (`continued`); one that would not fit at the right
+  edge is not drawn. Drawing over either half of a wide character
+  blanks the other. Zero-width characters are dropped, so `write`
+  never desynchronizes columns.
+- **Styles are cell data.** `write` formats `text` plain (the canvas's
+  formatter is `TerminalSupport.PLAIN`, so a `Styled` inside it gives
+  its text, not its sequences) and gives each cell the canvas's style.
+  A beginner changes color with `set_style`, not escape codes.
+- **`show`** walks the cells against the last frame and writes one
+  print: a `Cursor.to` only when the next changed cell is not the one
+  after the last written, an SGR sequence only when the style changes,
+  a reset at the end. The frame is wrapped in synchronized output
+  (`ESC [ ?2026h` … `ESC [ ?2026l`; terminals that lack it ignore it),
+  and it is one locked write, so another thread's print never lands
+  inside it. The first `show`, and the first after a resize, redraws
+  everything after `Screen.CLEAR`.
+- **Resizes:** `show` checks `Terminal.size()`; when it changed, the
+  canvas takes the new size, keeps what fits (top left), and redraws.
+  A program that reads `get_width()`/`get_height()` each frame follows
+  the window.
+- **Colors** downgrade with the stream's detection (phase 1), so an
+  `Rgb` drawing still shows in 16 colors; with colors off the
+  characters still draw.
+- **Ctrl+C quits.** Raw mode hands Ctrl+C over as a key (phase 3); a
+  beginner who never handles it could not stop their program. So `key`
+  and `wait_key` exit the process with code 130 on Ctrl+C, which
+  restores the terminal through `Io.at_exit`.
+  `canvas.set_interrupt_is_key(true)` delivers it as a key instead.
+- **Giving the terminal back** is the terminal state's job (Restoring
+  the terminal, above): `open` records raw mode, the alternate screen
+  and the hidden cursor there, so a drop, an exit and a panic all undo
+  them, and a panic's message lands on the normal screen.
+- **One canvas at a time:** `open` fails while another is open (the
+  state is process-wide, like `RawMode`).
+
+### Pixels
+
+Half blocks make each cell two square-ish pixels, a real framebuffer
+for plasma, fractals, sprites and Life:
+
+```lilac
+    /// Pixel columns and rows: the width, and twice the height.
+    get_pixel_width: function (self) Int
+    get_pixel_height: function (self) Int
+    /// Colors the pixel at (`x`, `y`).
+    set_pixel: function (self, x: Int, y: Int, color: Color) nothing
+    /// The pixel's color, `.Default` where the cell holds text.
+    get_pixel: function (self, x: Int, y: Int) Color
+```
+
+- Pixel `(x, y)` is the top (even `y`) or bottom (odd `y`) half of cell
+  `(x, y / 2)`, drawn as `▀` (U+2580) with the top pixel as foreground
+  and the bottom as background. Setting one half keeps the other's
+  color; setting a pixel in a cell that held text turns the cell into a
+  pixel cell with the other half `.Default`.
+- Text and pixels mix freely: `write` over pixels replaces those cells.
+- Clipped like everything else.
+
+### Pacing
+
+`next_frame(fps)` keeps the time of the last frame (`Os.monotonic_nanos`)
+and `Os.sleep`s until `last + 1 / fps`; when the frame ran long it
+sleeps nothing and starts counting from now, so a slow frame never makes
+the next ones rush. `fps <= 0` sleeps nothing. `Terminal.sleep(millis)`
+is the same sleep for programs without a canvas.
+
+### Tests (`tests/standard/src/Terminal/canvas/`)
+
+- A `Canvas.new(10, 4)`: `write`, `fill` and `box` cell by cell through
+  `get`, clipping at every edge and at negative coordinates, a line
+  break in `write`, wide characters at the right edge and overdrawn by
+  half, a `Styled` in `write`'s text giving plain cells.
+- `show` into a writer forced to each depth: the bytes of a first frame,
+  of a frame with one cell changed (one move, one character), of a style
+  change in a run, and of nothing changed (the synchronized-output pair
+  only).
+- Pixels: both halves of a cell, keeping the other half, text over
+  pixels and pixels over text, `get_pixel`.
+- Pacing with the clock faked: a fast frame sleeps the rest, a slow one
+  sleeps nothing.
+- `Canvas.open()` fails under `lilac test` (not a terminal).
+- By hand: `examples/terminal/canvas` (the bouncing ball, a plasma in
+  pixels, Life), checking resize, Ctrl+C, a panic mid-frame, and Escape
+  in the same terminals as phase 3.
+
 ## Cross-linking
 
 `crates/lilac-cli/tests/terminal_link.rs`, like `sync_link.rs`: one
@@ -505,10 +700,12 @@ wrong declaration fails the link.
 | 2. Cursor and screen | phase 1 | control values, `Os.terminal_size`, the terminal state and `Io.at_exit` |
 | 3. Raw mode and keys | phase 2, I/O phase 4 | `Os` mode functions, `RawMode`, the key parser, events |
 | 4. Display width | phase 1, `Character` | width tables, `width`, `pad`, `truncate` |
+| 5. The canvas | phases 2–4 | `Canvas`, `Cell`, pixels, `next_frame`, `Terminal.sleep` |
 
 Phases 1 and 2 are useful alone (colored output, progress bars, redrawn
 status lines); 3 makes interactive programs possible; 4 makes their
-layout right for text that isn't ASCII.
+layout right for text that isn't ASCII; 5 makes a game or an animation
+a beginner's first program.
 
 ## Not planned
 

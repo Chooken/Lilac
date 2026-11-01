@@ -129,9 +129,17 @@
   and a scoped structure's fields hold one; an ordinary field, payload,
   array element, global or constant does not, and it is never stored
   through a `ref` or `@write` (a field assigned through `self` is fine).
-  A format may still not be an out. The ownership pass tracks what each
+  A scoped structure's fields may hold formats too (`no_scoped_slots`),
+  so `Standard.Terminal`'s `Styled` keeps its text as a `Format`; a
+  format may still not be an out, but a scoped structure holding one may.
+  A new local's by-value scoped value has its formats' temporary holes
+  extended like a format's (`extend_holes`, through call arguments and
+  structure fields of scoped type, which moves those holes' evaluation
+  before the call's other arguments); assigned or in an arm it is `E072`
+  (`has_temporary_hole`, `temporary_in_arm`). The ownership pass tracks what each
   by-value scoped local borrows (`Flow::sources`, `Pass::sources`: `ref x`
-  of an owned local, a scoped local's own sources, and a call returning
+  of an owned local, a scoped local's own sources, a format's holes'
+  sources, and a call returning
   a scoped value or a `ref` takes its `ref` and scoped arguments'; a
   `ref` local or parameter adds none), merged as a union. `E080`
   (`store_sources`, `hold`, `check_stale`): one with a source set into
@@ -408,6 +416,31 @@
   feed standard input with `// stdin:` (a line, newline added) or
   `// stdin-raw:` (exact bytes, with `\n`, `\r`, `\t`, `\\`, `\xHH`
   escapes); with neither it is empty (`crates/lilac-cli/tests/run.rs`).
+- Terminal output (`docs/terminal-plan.md`, phase 1): a `Formatter`
+  carries the `TerminalSupport` (`format.lilac`: `ColorDepth` and whether
+  cursor control works) of its destination, set by `over_terminal` and
+  read by `terminal_support()`; `over` is `TerminalSupport.PLAIN`, so
+  strings, files and pipes get no escape bytes. Each `WriterTable` has a
+  `support` slot (`plain_support[T]` for plain sinks; `BufferedWriter`
+  forwards its inner writer's), and `WriterFormatter` passes the writer's
+  on. The standard streams detect theirs once (`Io/terminal.lilac`:
+  `detect_handle` turns on Windows virtual terminal processing through
+  `Os.enable_virtual_terminal`, reads `TERM`, `COLORTERM`, `NO_COLOR`,
+  `FORCE_COLOR` and `CLICOLOR_FORCE` into stack buffers, so it never
+  allocates, and `detect_support` decides from those `DetectFacts`, a
+  pure function tested as a table); `Io.set_colors` overrides the depth.
+  `Standard.Terminal` (`lib/Standard/Terminal`) builds on it:
+  `style.lilac` has `Color`, `Rgb`, `Style` (by-value `=>` builders, so a
+  style is a constant; attribute fields are `is_bold` and so on, since a
+  field and a method cannot share a name) and `Styled`, a scoped
+  structure holding a `Format`, whose `@format` writes one SGR sequence,
+  the text and a reset. Nesting works through the formatter's private
+  `style` (a `ref unknown` to the active `Style`, null outside any): the
+  inner style is added to the outer one and the outer one is written
+  again after the inner reset. Colors a destination cannot show are
+  downgraded (`palette.lilac`: nearest by squared RGB distance over
+  xterm's defaults). The top-level shortcuts `red(text)`, `bold(text)`,
+  ... paint with one color or attribute. Tests: `tests/standard/src/Terminal`.
 - `Standard.Sync` locks (`docs/mutex-plan.md`): `RawMutex` is the
   futex mutex over one zeroed `@bit32` (unlocked, locked, contended:
   Drepper's three states, after Rust's), plus an `owner` thread id

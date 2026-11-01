@@ -1,0 +1,339 @@
+// Colors and styles: `Style` says how text looks, and `Styled` is text in
+// a style, written with the escape sequences its destination takes
+// (`Formatter.terminal_support`): on a terminal, the sequences and the
+// text; into a string, a file or a pipe, the text alone. So one `@format`
+// works everywhere.
+//
+//     print_line($"{red("error")}: {path} not found")
+//
+//     WARNING: Style => Style.new().yellow().bold()
+//     print_line($"{WARNING.paint("careful")}: {message}")
+
+/// A color for text or its background.
+Color: either {
+    /// The terminal's own color, whatever its theme sets.
+    Default
+    Black
+    Red
+    Green
+    Yellow
+    Blue
+    Magenta
+    Cyan
+    White
+    BrightBlack
+    BrightRed
+    BrightGreen
+    BrightYellow
+    BrightBlue
+    BrightMagenta
+    BrightCyan
+    BrightWhite
+    /// One of the 256-color palette: the 16 basic colors, a 6x6x6 color
+    /// cube from 16, then 24 grays from 232.
+    Palette: Uint8
+    /// 24-bit color.
+    Rgb: Rgb
+
+    /// The 24-bit color of `red`, `green` and `blue`, each 0 to 255.
+    rgb: function (red: Uint8, green: Uint8, blue: Uint8) Color => .Rgb(Rgb { red = red, green = green, blue = blue })
+}
+
+/// A 24-bit color: how much red, green and blue, each 0 to 255.
+Rgb: structure {
+    red: Uint8
+    green: Uint8
+    blue: Uint8
+}
+
+/// How text looks: its colors and attributes. Built by value, so a style
+/// can be a constant: `ERROR: Style => Style.new().red().bold()`.
+Style: structure {
+    /// The color of the text.
+    foreground: Color
+    /// The color behind the text.
+    background: Color
+    /// Thick or bright text.
+    is_bold: Bool
+    /// Faint text.
+    is_dim: Bool
+    /// Slanted text (not every terminal shows it).
+    is_italic: Bool
+    /// A line under the text.
+    is_underline: Bool
+    /// The text and background colors swapped.
+    is_inverse: Bool
+    /// A line through the text.
+    is_strikethrough: Bool
+
+    /// No color and no attribute: text as the terminal shows it.
+    new: function () Style => Style { foreground = .Default, background = .Default, is_bold = false, is_dim = false, is_italic = false, is_underline = false, is_inverse = false, is_strikethrough = false }
+
+    /// This style with its text in `color`.
+    color: function (self: Style, color: Color) Style => Style { foreground = color, background = self.background, is_bold = self.is_bold, is_dim = self.is_dim, is_italic = self.is_italic, is_underline = self.is_underline, is_inverse = self.is_inverse, is_strikethrough = self.is_strikethrough }
+
+    /// This style with `background` behind its text.
+    on: function (self: Style, background: Color) Style => Style { foreground = self.foreground, background = background, is_bold = self.is_bold, is_dim = self.is_dim, is_italic = self.is_italic, is_underline = self.is_underline, is_inverse = self.is_inverse, is_strikethrough = self.is_strikethrough }
+
+    /// This style with its text in the 24-bit color of `red`, `green`
+    /// and `blue`.
+    rgb: function (self: Style, red: Uint8, green: Uint8, blue: Uint8) Style => self.color(Color.rgb(red, green, blue))
+
+    // One method per named color, for the text.
+    black: function (self: Style) Style => self.color(.Black)
+    red: function (self: Style) Style => self.color(.Red)
+    green: function (self: Style) Style => self.color(.Green)
+    yellow: function (self: Style) Style => self.color(.Yellow)
+    blue: function (self: Style) Style => self.color(.Blue)
+    magenta: function (self: Style) Style => self.color(.Magenta)
+    cyan: function (self: Style) Style => self.color(.Cyan)
+    white: function (self: Style) Style => self.color(.White)
+    bright_black: function (self: Style) Style => self.color(.BrightBlack)
+    bright_red: function (self: Style) Style => self.color(.BrightRed)
+    bright_green: function (self: Style) Style => self.color(.BrightGreen)
+    bright_yellow: function (self: Style) Style => self.color(.BrightYellow)
+    bright_blue: function (self: Style) Style => self.color(.BrightBlue)
+    bright_magenta: function (self: Style) Style => self.color(.BrightMagenta)
+    bright_cyan: function (self: Style) Style => self.color(.BrightCyan)
+    bright_white: function (self: Style) Style => self.color(.BrightWhite)
+
+    // One method per attribute.
+    bold: function (self: Style) Style => Style { foreground = self.foreground, background = self.background, is_bold = true, is_dim = self.is_dim, is_italic = self.is_italic, is_underline = self.is_underline, is_inverse = self.is_inverse, is_strikethrough = self.is_strikethrough }
+    dim: function (self: Style) Style => Style { foreground = self.foreground, background = self.background, is_bold = self.is_bold, is_dim = true, is_italic = self.is_italic, is_underline = self.is_underline, is_inverse = self.is_inverse, is_strikethrough = self.is_strikethrough }
+    italic: function (self: Style) Style => Style { foreground = self.foreground, background = self.background, is_bold = self.is_bold, is_dim = self.is_dim, is_italic = true, is_underline = self.is_underline, is_inverse = self.is_inverse, is_strikethrough = self.is_strikethrough }
+    underline: function (self: Style) Style => Style { foreground = self.foreground, background = self.background, is_bold = self.is_bold, is_dim = self.is_dim, is_italic = self.is_italic, is_underline = true, is_inverse = self.is_inverse, is_strikethrough = self.is_strikethrough }
+    inverse: function (self: Style) Style => Style { foreground = self.foreground, background = self.background, is_bold = self.is_bold, is_dim = self.is_dim, is_italic = self.is_italic, is_underline = self.is_underline, is_inverse = true, is_strikethrough = self.is_strikethrough }
+    strikethrough: function (self: Style) Style => Style { foreground = self.foreground, background = self.background, is_bold = self.is_bold, is_dim = self.is_dim, is_italic = self.is_italic, is_underline = self.is_underline, is_inverse = self.is_inverse, is_strikethrough = true }
+
+    /// `text` in this style.
+    paint: function (self: Style, text: Format) Styled => Styled { style = self, text = text }
+
+    /// Whether it changes nothing: no color and no attribute.
+    is_plain: function (self) Bool => self.foreground == .Default and self.background == .Default and not self.is_bold and not self.is_dim and not self.is_italic and not self.is_underline and not self.is_inverse and not self.is_strikethrough
+}
+
+/// Text in a style. Written to a terminal it is the style's escape
+/// sequence, the text, then a reset; anywhere else, the text alone.
+/// Styled text may hold styled text: the inner style is added to the
+/// outer one, and the outer one comes back after it.
+Styled: scoped structure {
+    style: Style
+    text: Format
+
+    @format: function (self, out: ref Formatter) nothing {
+        write_styled(out, ref self.style, self.text)
+    }
+}
+
+// Shortcuts: text painted in one color or attribute, `red("error")`.
+
+/// `text` in black.
+black: function (text: Format) Styled => Style.new().black().paint(text)
+
+/// `text` in red.
+red: function (text: Format) Styled => Style.new().red().paint(text)
+
+/// `text` in green.
+green: function (text: Format) Styled => Style.new().green().paint(text)
+
+/// `text` in yellow.
+yellow: function (text: Format) Styled => Style.new().yellow().paint(text)
+
+/// `text` in blue.
+blue: function (text: Format) Styled => Style.new().blue().paint(text)
+
+/// `text` in magenta.
+magenta: function (text: Format) Styled => Style.new().magenta().paint(text)
+
+/// `text` in cyan.
+cyan: function (text: Format) Styled => Style.new().cyan().paint(text)
+
+/// `text` in white.
+white: function (text: Format) Styled => Style.new().white().paint(text)
+
+/// `text` in bright black.
+bright_black: function (text: Format) Styled => Style.new().bright_black().paint(text)
+
+/// `text` in bright red.
+bright_red: function (text: Format) Styled => Style.new().bright_red().paint(text)
+
+/// `text` in bright green.
+bright_green: function (text: Format) Styled => Style.new().bright_green().paint(text)
+
+/// `text` in bright yellow.
+bright_yellow: function (text: Format) Styled => Style.new().bright_yellow().paint(text)
+
+/// `text` in bright blue.
+bright_blue: function (text: Format) Styled => Style.new().bright_blue().paint(text)
+
+/// `text` in bright magenta.
+bright_magenta: function (text: Format) Styled => Style.new().bright_magenta().paint(text)
+
+/// `text` in bright cyan.
+bright_cyan: function (text: Format) Styled => Style.new().bright_cyan().paint(text)
+
+/// `text` in bright white.
+bright_white: function (text: Format) Styled => Style.new().bright_white().paint(text)
+
+/// `text` in bold.
+bold: function (text: Format) Styled => Style.new().bold().paint(text)
+
+/// `text` dimmed.
+dim: function (text: Format) Styled => Style.new().dim().paint(text)
+
+/// `text` in italics.
+italic: function (text: Format) Styled => Style.new().italic().paint(text)
+
+/// `text` underlined.
+underline: function (text: Format) Styled => Style.new().underline().paint(text)
+
+/// `text` with its colors swapped.
+inverse: function (text: Format) Styled => Style.new().inverse().paint(text)
+
+/// `text` struck through.
+strikethrough: function (text: Format) Styled => Style.new().strikethrough().paint(text)
+
+private {
+
+    /// Writes `text` in `style`: the style's sequence, the text with the
+    /// style (added to the one around it) as the formatter's style, then
+    /// a reset and the style around it again. Plain where the destination
+    /// shows no color.
+    write_styled: function (out: ref Formatter, style: ref Style, text: Format) nothing {
+        depth: ColorDepth = out.terminal_support().colors
+        if depth == .None or style.is_plain() {
+            out.write(text)
+            return
+        }
+
+        around: ref unknown = out.style
+        current: Style = style
+        if @ptr_to_address(around) != 0x0 {
+            current = added(around as ref Style, style)
+        }
+
+        write_sequence(out, style, depth)
+        out.style = (ref current) as ref unknown
+        out.write(text)
+        out.style = around
+        out.write_bytes("\x1B[0m")
+        if @ptr_to_address(around) != 0x0 {
+            write_sequence(out, around as ref Style, depth)
+        }
+    }
+
+    /// `inner` over `outer`: `inner`'s colors where it has them, and
+    /// every attribute either has.
+    added: function (outer: ref Style, inner: ref Style) Style => Style {
+        foreground = if inner.foreground == .Default then outer.foreground else inner.foreground
+        background = if inner.background == .Default then outer.background else inner.background
+        is_bold = outer.is_bold or inner.is_bold
+        is_dim = outer.is_dim or inner.is_dim
+        is_italic = outer.is_italic or inner.is_italic
+        is_underline = outer.is_underline or inner.is_underline
+        is_inverse = outer.is_inverse or inner.is_inverse
+        is_strikethrough = outer.is_strikethrough or inner.is_strikethrough
+    }
+
+    /// Writes `style` as one SGR sequence (`ESC [ 1;31m`), its colors at
+    /// `depth`. A plain style writes nothing.
+    write_sequence: function (out: ref Formatter, style: ref Style, depth: ColorDepth) nothing {
+        if style.is_plain() {
+            return
+        }
+        parameters: SgrParameters = SgrParameters { out = out, count = 0 }
+        out.write_bytes("\x1B[")
+        if style.is_bold { parameters.add(1) }
+        if style.is_dim { parameters.add(2) }
+        if style.is_italic { parameters.add(3) }
+        if style.is_underline { parameters.add(4) }
+        if style.is_inverse { parameters.add(7) }
+        if style.is_strikethrough { parameters.add(9) }
+        write_color(ref parameters, style.foreground, depth, false)
+        write_color(ref parameters, style.background, depth, true)
+        out.write_bytes("m")
+    }
+
+    /// Writes `color`'s parameters, as a foreground or, when `background`,
+    /// a background, downgraded to what `depth` shows.
+    write_color: function (parameters: ref SgrParameters, color: Color, depth: ColorDepth, background: Bool) nothing {
+        match color {
+            .Default {
+                return
+            }
+            .Palette -> index: Uint8 {
+                if depth == .Basic {
+                    write_basic(parameters, palette_to_basic(index), background)
+                    return
+                }
+                parameters.add(if background then 48 else 38)
+                parameters.add(5)
+                parameters.add(index as Int)
+                return
+            }
+            .Rgb -> rgb: Rgb {
+                if depth == .Rgb {
+                    parameters.add(if background then 48 else 38)
+                    parameters.add(2)
+                    parameters.add(rgb.red as Int)
+                    parameters.add(rgb.green as Int)
+                    parameters.add(rgb.blue as Int)
+                } else if depth == .Palette {
+                    parameters.add(if background then 48 else 38)
+                    parameters.add(5)
+                    parameters.add(nearest_palette(rgb) as Int)
+                } else {
+                    write_basic(parameters, nearest_basic(rgb), background)
+                }
+                return
+            }
+        }
+        write_basic(parameters, basic_index(color), background)
+    }
+
+    /// The basic color `index` (0 to 15) as a foreground, `30` to `37`
+    /// then `90` to `97`, or a background, `40` to `47` then `100` to
+    /// `107`.
+    write_basic: function (parameters: ref SgrParameters, index: Int, background: Bool) nothing {
+        base: Int = if background then 40 else 30
+        if index < 8 {
+            parameters.add(base + index)
+        } else {
+            parameters.add(base + 60 + index - 8)
+        }
+    }
+
+    /// Where a named color is among the 16 basic ones.
+    basic_index: function (color: Color) Int => match color {
+        .Black => 0
+        .Red => 1
+        .Green => 2
+        .Yellow => 3
+        .Blue => 4
+        .Magenta => 5
+        .Cyan => 6
+        .White => 7
+        .BrightBlack => 8
+        .BrightRed => 9
+        .BrightGreen => 10
+        .BrightYellow => 11
+        .BrightBlue => 12
+        .BrightMagenta => 13
+        .BrightCyan => 14
+        .BrightWhite => 15
+    } else 0
+
+    /// Writes an SGR sequence's parameters, a `;` between each two.
+    SgrParameters: structure {
+        out: ref Formatter
+        count: Int
+
+        add: function (self, value: Int) nothing {
+            if self.count > 0 {
+                self.out.write_bytes(";")
+            }
+            self.out.write(value)
+            self.count += 1
+        }
+    }
+}

@@ -60,3 +60,28 @@ read_console: function (handle: Handle, units: ref @bit16, count: @bit_native) r
         result = .Error(.Unsupported)
     }
 }
+
+/// Turns on virtual terminal processing for the Windows console `handle`
+/// (`ENABLE_VIRTUAL_TERMINAL_PROCESSING`), so it reads escape sequences:
+/// the mode it had before, to restore. Fails on a console too old for
+/// it, and with `.Unsupported` off Windows.
+enable_virtual_terminal: function (handle: Handle) result: Result[@bit32, Error] {
+    match @builtin.Target.os {
+        .Windows => {
+            mode: @bit32 = 0x0
+            if Windows.GetConsoleMode(handle_ptr(handle), ref mode) == Windows.FALSE {
+                result = .Error(error_of_windows(Windows.GetLastError()))
+                return
+            }
+            if @bit_and_32(mode, Windows.ENABLE_VIRTUAL_TERMINAL_PROCESSING) == 0x0 {
+                if Windows.SetConsoleMode(handle_ptr(handle), @bit_or_32(mode, Windows.ENABLE_VIRTUAL_TERMINAL_PROCESSING)) == Windows.FALSE {
+                    result = .Error(error_of_windows(Windows.GetLastError()))
+                    return
+                }
+            }
+            result = .Ok(mode)
+        }
+    } else {
+        result = .Error(.Unsupported)
+    }
+}

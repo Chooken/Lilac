@@ -1798,6 +1798,29 @@ fn a_format_where_it_cannot_live_is_e072() {
     }
 }
 
+const STYLED: &str = "Styled: scoped structure {\n    code: @bit32\n    text: @format_args(Out)\n}\n\npaint: function (text: @format_args(Out)) Styled => Styled { code = 0x1, text = text }\n\n@format: function (value: ref Styled, out: ref Out) nothing {}\n\n";
+
+#[test]
+fn a_scoped_structure_holds_a_format() {
+    let diags = check_format(&format!(
+        "{STYLED}main: function () nothing {{\n    n: @bit32 = 0x1\n    x: @format_args(Out) = $\"<{{paint($\"n={{n}} {{number()}}\")}}> {{paint(\"plain\")}}\"\n    s: Styled = paint($\"{{n}}\")\n}}\n"
+    ));
+    assert!(!diags.has_errors(), "{diags:?}");
+}
+
+#[test]
+fn a_scoped_format_that_outlives_its_holes_is_an_error() {
+    for (what, body, code) in [
+        ("returns a local's format", "leak: function () s: Styled {\n    n: @bit32 = 0x1\n    s = paint($\"{n}\")\n}\n", "E080"),
+        ("returns a parameter's format", "leak: function (n: @bit32) s: Styled => paint($\"{n}\")\n", "E080"),
+        ("assigns a temporary hole", "f: function () nothing {\n    s: Styled = paint(\"\")\n    s = paint($\"{number()}\")\n}\n", "E072"),
+        ("a temporary hole in an arm", "f: function () nothing {\n    n: @bit32 = 0x1\n    s: Styled = if n == 0x1 then paint($\"{number()}\") else paint(\"\")\n}\n", "E072"),
+    ] {
+        let diags = check_format(&format!("{STYLED}{body}\nmain: function () nothing {{}}\n"));
+        assert!(has_code(&diags, code), "{what}: {diags:?}");
+    }
+}
+
 #[test]
 fn a_lasting_hole_may_be_assigned() {
     let diags = check_format(

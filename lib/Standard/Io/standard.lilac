@@ -4,6 +4,8 @@
 // inside a print that panicked. Standard error keeps nothing, so it needs
 // no lock.
 
+using Standard.Os as Os
+
 /// A writer over standard output, shared by every thread. Each write
 /// takes the lock for its call, so two threads never mix one write. The
 /// text waits in a buffer until it fills, a line ends on a terminal, the
@@ -38,6 +40,8 @@ private {
     StandardOutput: structure {
         file: File
         buffer: BufferedWriter
+        /// What the stream does with escape sequences.
+        support: TerminalSupport
     }
 
     /// `None` until the first write sets it up (`set_up`).
@@ -57,6 +61,7 @@ private {
             state = .Some(StandardOutput {
                 file = @move(file)
                 buffer = BufferedWriter.over(placeholder, lines)
+                support = detect_handle(Os.standard_output())
             })
             out = state.get_ref_unchecked()
             out.buffer = BufferedWriter.over(out.file.writer(), lines)
@@ -73,7 +78,7 @@ private {
     print_standard: function (text: Format, line: Bool) nothing {
 
         guard: Sync.ReentrantMutexGuard[Optional[StandardOutput]] = standard_out.lock()
-        writer: Writer = set_up(guard.value()).buffer.writer()
+        writer: Writer = Writer.over[StandardOutput](set_up(guard.value()), ref locked_table)
 
         if line {
             writer.write_line(text) else {
@@ -102,11 +107,29 @@ private {
         result = set_up(guard.value()).buffer.flush()
     }
 
+    /// `standard_output()`'s `support`: what detection found.
+    output_support: function (_state: ref Sync.ReentrantMutex[Optional[StandardOutput]]) TerminalSupport => standard_support(.Output)
+
     /// `standard_output()`'s functions.
     output_table: WriterTable[Sync.ReentrantMutex[Optional[StandardOutput]]] {
         write = ref output_write
         flush = ref output_flush
+        support = ref output_support
     }
+
+    /// The functions of a writer over standard output whose lock is
+    /// already held: `print_standard`'s.
+    locked_table: WriterTable[StandardOutput] {
+        write = ref locked_write
+        flush = ref locked_flush
+        support = ref locked_support
+    }
+
+    locked_write: function (out: ref StandardOutput, bytes: UnsafeSlice[Byte]) Result[Int, Error] => out.buffer.write(bytes)
+
+    locked_flush: function (out: ref StandardOutput) Result[Empty, Error] => out.buffer.flush()
+
+    locked_support: function (out: ref StandardOutput) TerminalSupport => out.support
 
     /// What `standard_error()`'s writer points at: nothing, since the
     /// stream keeps no state.
@@ -128,9 +151,13 @@ private {
     /// `standard_error()`'s `flush`: the stream holds nothing back.
     error_flush: function (_target: ref StandardError) Result[Empty, Error] => .Ok(Empty {})
 
+    /// `standard_error()`'s `support`: what detection found.
+    error_support_of: function (_target: ref StandardError) TerminalSupport => standard_support(.Error)
+
     /// `standard_error()`'s functions.
     error_table: WriterTable[StandardError] {
         write = ref error_write
         flush = ref error_flush
+        support = ref error_support_of
     }
 }

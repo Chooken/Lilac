@@ -26,6 +26,7 @@ trickle_flush: function (trickle: ref Trickle) result: Result[Empty, Error] {
 trickle_table: WriterTable[Trickle] = WriterTable {
     write = ref trickle_write
     flush = ref trickle_flush
+    support = ref plain_support[Trickle]
 }
 
 // A writer that never takes a byte.
@@ -45,6 +46,7 @@ stuck_flush: function (stuck: ref Stuck) result: Result[Empty, Error] {
 stuck_table: WriterTable[Stuck] = WriterTable {
     write = ref stuck_write
     flush = ref stuck_flush
+    support = ref plain_support[Stuck]
 }
 
 // The error writing `bytes` fails with; fails if it succeeds.

@@ -8,6 +8,9 @@
 /// it:
 ///
 ///     WRITER_TABLE: ref WriterTable[Pipe] => ref pipe_table
+///
+/// A writer that is not a terminal names `plain_support[T]` as its
+/// `support`.
 WriterTable[T]: structure {
 
     /// Writes some of `bytes`, and says how many: at least one unless
@@ -16,7 +19,15 @@ WriterTable[T]: structure {
 
     /// Pushes anything `target` holds back to where it goes.
     flush: ref function (target: ref T) result: Result[Empty, Error]
+
+    /// What `target` does with terminal escape sequences: what formats
+    /// written to it are told (`Formatter.terminal_support`).
+    support: ref function (target: ref T) TerminalSupport
 }
+
+/// A `WriterTable`'s `support` for a target that is no terminal: plain
+/// text.
+plain_support[T]: function (_target: ref T) TerminalSupport => TerminalSupport.PLAIN
 
 /// Anything bytes can be written to: a file, a string, a list, standard
 /// output. It borrows its target, never owns it, so keep the target where
@@ -105,6 +116,9 @@ Writer: structure {
         }
     }
 
+    /// What the target does with terminal escape sequences.
+    terminal_support: function (self) TerminalSupport => self.functions.support(self.target)
+
     /// Pushes anything the target holds back (a buffer, a split scalar) to
     /// where it goes.
     flush: function (self) nothing else error: Error {
@@ -123,6 +137,8 @@ private {
         write: ref function (target: ref unknown, bytes: UnsafeSlice[Byte]) result: Result[Int, Error]
 
         flush: ref function (target: ref unknown) result: Result[Empty, Error]
+
+        support: ref function (target: ref unknown) TerminalSupport
     }
 
     /// A formatter over a writer that keeps the first error, since a
@@ -144,7 +160,7 @@ private {
         }
 
         /// A formatter whose sink is `push`.
-        formatter: function (self) Formatter => Formatter.over[WriterFormatter](self, ref WriterFormatter.push)
+        formatter: function (self) Formatter => Formatter.over_terminal[WriterFormatter](self, ref WriterFormatter.push, self.writer.terminal_support())
 
         /// The sink: writes `bytes` unless a write already failed, and
         /// keeps the error when this one does.

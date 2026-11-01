@@ -1,0 +1,98 @@
+using Standard
+using Standard.Testing
+using Standard.Io
+using Standard.Terminal
+
+// A writer into a string that says it shows `support`.
+Screen: structure {
+    out: StringWriter
+    support: TerminalSupport
+}
+
+screen_write: function (screen: ref Screen, bytes: UnsafeSlice[Byte]) result: Result[Int, Error] {
+    screen.out.writer().write_bytes(bytes) else -> error: Error {
+        result = .Error(error)
+        return
+    }
+    result = .Ok(bytes.get_count())
+}
+
+screen_flush: function (screen: ref Screen) result: Result[Empty, Error] {
+    result = .Ok(Empty {})
+}
+
+screen_support: function (screen: ref Screen) TerminalSupport => screen.support
+
+screen_table: WriterTable[Screen] = WriterTable {
+    write = ref screen_write
+    flush = ref screen_flush
+    support = ref screen_support
+}
+
+// `text` as written to a terminal showing `colors`.
+shown: function (colors: ColorDepth, text: Format) written: String {
+    written = $""
+    screen: Screen = Screen { out = StringWriter.over(ref written), support = TerminalSupport { colors = colors, control = true } }
+    Writer.over[Screen](ref screen, ref screen_table).write(text) else -> error: Error {
+        expect_with(false, $"write failed: {error}")
+        return
+    }
+}
+
+WARNING: Style => Style.new().yellow().bold()
+
+test "styled text is plain in a string" {
+    expect_text($"{red("error")}: {WARNING.paint("careful")}", "error: careful")
+}
+
+test "styled text is plain where no color shows" {
+    expect_text($"{shown(.None, $"{red("error")}")}", "error")
+}
+
+test "a named color is its basic sequence and a reset" {
+    expect_text($"{shown(.Basic, $"{red("error")}: x")}", "\x1B[31merror\x1B[0m: x")
+    expect_text($"{shown(.Basic, $"{bright_blue("b")}")}", "\x1B[94mb\x1B[0m")
+}
+
+test "attributes come before the colors" {
+    expect_text($"{shown(.Basic, $"{WARNING.paint("w")}")}", "\x1B[1;33mw\x1B[0m")
+    expect_text($"{shown(.Basic, $"{Style.new().strikethrough().italic().dim().inverse().underline().paint("a")}")}", "\x1B[2;3;4;7;9ma\x1B[0m")
+}
+
+test "a background is its own parameter" {
+    expect_text($"{shown(.Basic, $"{Style.new().white().on(.Red).paint("x")}")}", "\x1B[37;41mx\x1B[0m")
+    expect_text($"{shown(.Basic, $"{Style.new().on(.BrightGreen).paint("x")}")}", "\x1B[102mx\x1B[0m")
+}
+
+test "a plain style writes no sequence" {
+    expect_text($"{shown(.Rgb, $"{Style.new().paint("x")}")}", "x")
+}
+
+test "nested styles add up and the outer one comes back" {
+    n: Int = 5
+    expect_text(
+        $"{shown(.Basic, $"{WARNING.paint($"n={n} {underline("deep")} back")}")}",
+        "\x1B[1;33mn=5 \x1B[4mdeep\x1B[0m\x1B[1;33m back\x1B[0m"
+    )
+}
+
+test "24-bit colors downgrade to the palette and the basic colors" {
+    orange: Style = Style.new().rgb(255, 128, 0)
+    expect_text($"{shown(.Rgb, $"{orange.paint("o")}")}", "\x1B[38;2;255;128;0mo\x1B[0m")
+    expect_text($"{shown(.Palette, $"{orange.paint("o")}")}", "\x1B[38;5;208mo\x1B[0m")
+    expect_text($"{shown(.Basic, $"{orange.paint("o")}")}", "\x1B[33mo\x1B[0m")
+    gray: Style = Style.new().on(Color.rgb(128, 128, 128))
+    expect_text($"{shown(.Palette, $"{gray.paint("g")}")}", "\x1B[48;5;244mg\x1B[0m")
+}
+
+test "palette colors downgrade to the basic colors" {
+    expect_text($"{shown(.Palette, $"{Style.new().color(.Palette(196)).paint("p")}")}", "\x1B[38;5;196mp\x1B[0m")
+    expect_text($"{shown(.Basic, $"{Style.new().color(.Palette(196)).paint("p")}")}", "\x1B[91mp\x1B[0m")
+    expect_text($"{shown(.Basic, $"{Style.new().color(.Palette(4)).paint("p")}")}", "\x1B[34mp\x1B[0m")
+    expect_text($"{shown(.Basic, $"{Style.new().on(.Palette(232)).paint("p")}")}", "\x1B[40mp\x1B[0m")
+}
+
+test "styles are constants" {
+    expect(WARNING.is_bold and WARNING.foreground == .Yellow and WARNING.background == .Default)
+    expect(Style.new().is_plain() and not WARNING.is_plain())
+}

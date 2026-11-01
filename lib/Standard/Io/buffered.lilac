@@ -105,6 +105,10 @@ BufferedWriter: structure {
         result = .Ok(Empty{})
     }
 
+    /// The table's `support`: the inner writer's, since the bytes go
+    /// there unchanged.
+    terminal_support: function (self) TerminalSupport => self.inner_writer.terminal_support()
+
     private {
 
         /// The whole buffer, used or not.
@@ -175,5 +179,6 @@ private {
     buffered_writer_table: WriterTable[BufferedWriter] {
         write = ref BufferedWriter.write
         flush = ref BufferedWriter.flush
+        support = ref BufferedWriter.terminal_support
     }
 }

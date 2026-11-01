@@ -48,6 +48,7 @@ private {
     byte_list_table: WriterTable[ByteListWriter] {
         write = ref ByteListWriter.write
         flush = ref ByteListWriter.flush
+        support = ref plain_support[ByteListWriter]
     }
 }
 
@@ -153,6 +154,7 @@ private {
     string_writer_table: WriterTable[StringWriter] = WriterTable {
         write = ref StringWriter.write_raw
         flush = ref StringWriter.flush_raw
+        support = ref plain_support[StringWriter]
     }
 
     /// Where a sequence `bytes` end inside starts: its lead is one of the

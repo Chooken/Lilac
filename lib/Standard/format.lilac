@@ -14,22 +14,78 @@ Format: alias @format_args(Formatter)
 /// What a `Formatter` hands its bytes to: `sink(target, bytes)`.
 FormatSink: alias function (target: ref unknown, bytes: UnsafeSlice[Byte]) nothing
 
+/// How many colors a destination shows.
+ColorDepth: either {
+    /// None: colors and styles are left out.
+    None
+    /// The 16 basic colors.
+    Basic
+    /// The 256-color palette.
+    Palette
+    /// 24-bit color.
+    Rgb
+}
+
+/// What a destination does with terminal escape sequences: whether it
+/// shows colors and styles, and whether it takes cursor and screen
+/// control. A string, a file or a pipe takes neither, so styled text
+/// written there comes out plain; a terminal takes what detection found.
+TerminalSupport: structure {
+    /// How many colors it shows; `.None` writes no color or style.
+    colors: ColorDepth
+    /// Whether it takes cursor and screen control.
+    control: Bool
+
+    /// Neither colors nor control: plain text.
+    PLAIN: TerminalSupport => TerminalSupport { colors = .None, control = false }
+
+    /// Everything: 24-bit color and control.
+    FULL: TerminalSupport => TerminalSupport { colors = .Rgb, control = true }
+}
+
 /// Where formatted text goes: every byte is handed to `sink(target, bytes)`.
 Formatter: structure {
     private {
         target: ref unknown
         sink: ref FormatSink
+        /// What the destination does with escape sequences.
+        support: TerminalSupport
+        /// The style being written (`Terminal.Styled`), erased; null
+        /// outside every styled text.
+        style: ref unknown
     }
 
-    /// A formatter that hands every byte to `sink(target, bytes)`.
+    /// A formatter that hands every byte to `sink(target, bytes)`. Its
+    /// destination takes no escape sequences (`TerminalSupport.PLAIN`).
     over[T]: function (
         target: ref T, 
         sink: ref function (target: ref T, bytes: UnsafeSlice[Byte]) nothing
     ) 
         out: Formatter 
     {
-        out = Formatter { target = target as ref unknown, sink = sink as ref unknown as ref FormatSink }
+        out = over_terminal[T](target, sink, TerminalSupport.PLAIN)
     }
+
+    /// A formatter that hands every byte to `sink(target, bytes)`, whose
+    /// destination does what `support` says with escape sequences.
+    over_terminal[T]: function (
+        target: ref T,
+        sink: ref function (target: ref T, bytes: UnsafeSlice[Byte]) nothing,
+        support: TerminalSupport
+    )
+        out: Formatter
+    {
+        out = Formatter {
+            target = target as ref unknown
+            sink = sink as ref unknown as ref FormatSink
+            support = support
+            style = @address_to_ptr(0x0)
+        }
+    }
+
+    /// What the destination does with terminal escape sequences. A
+    /// `@format` hook that writes them asks first.
+    terminal_support: function (self) TerminalSupport => self.support
 
     /// Writes an f-string, a literal, or one formattable value
     /// (`out.write(self.x)`).

@@ -1,0 +1,71 @@
+using Standard
+using Standard.Testing
+using Standard.Io
+
+// A terminal with `TERM` set to `term`.
+terminal: function (term: @byte_buffer) facts: DetectFacts {
+    facts = DetectFacts.NONE
+    facts.terminal = true
+    facts.term = .Some(term)
+}
+
+expect_support: function (facts: DetectFacts, colors: ColorDepth, control: Bool) nothing {
+    support: TerminalSupport = detect_support(facts)
+    expect(support.colors == colors)
+    expect(support.control == control)
+}
+
+test "a stream that is not a terminal is plain" {
+    expect_support(DetectFacts.NONE, .None, false)
+}
+
+test "a terminal shows colors by TERM and COLORTERM" {
+    expect_support(terminal("xterm"), .Basic, true)
+    expect_support(terminal("xterm-256color"), .Palette, true)
+    facts: DetectFacts = terminal("xterm-256color")
+    facts.color_term = .Some("truecolor")
+    expect_support(facts, .Rgb, true)
+    facts.color_term = .Some("24bit")
+    expect_support(facts, .Rgb, true)
+    facts.color_term = .Some("yes")
+    expect_support(facts, .Palette, true)
+}
+
+test "TERM=dumb is plain" {
+    expect_support(terminal("dumb"), .None, false)
+}
+
+test "NO_COLOR keeps control and drops colors" {
+    facts: DetectFacts = terminal("xterm")
+    facts.no_color = .Some("1")
+    expect_support(facts, .None, true)
+    facts.no_color = .Some("")
+    expect_support(facts, .Basic, true)
+}
+
+test "FORCE_COLOR and CLICOLOR_FORCE color what is not a terminal" {
+    facts: DetectFacts = DetectFacts.NONE
+    facts.force_color = .Some("1")
+    expect_support(facts, .Basic, false)
+    facts.force_color = .Some("0")
+    expect_support(facts, .None, false)
+    facts.clicolor_force = .Some("1")
+    facts.term = .Some("xterm-256color")
+    expect_support(facts, .Palette, false)
+}
+
+test "a forced color wins over NO_COLOR" {
+    facts: DetectFacts = terminal("xterm")
+    facts.no_color = .Some("1")
+    facts.force_color = .Some("1")
+    expect_support(facts, .Basic, true)
+}
+
+test "a Windows console needs virtual terminal processing" {
+    facts: DetectFacts = DetectFacts.NONE
+    facts.terminal = true
+    facts.windows = true
+    expect_support(facts, .None, false)
+    facts.virtual_terminal = true
+    expect_support(facts, .Rgb, true)
+}

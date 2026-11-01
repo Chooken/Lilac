@@ -293,6 +293,7 @@ private {
     file_table: WriterTable[File] {
         write = ref File.write_raw
         flush = ref File.flush_raw
+        support = ref plain_support[File]
     }
 
     /// `File`'s functions, behind every `reader()`.

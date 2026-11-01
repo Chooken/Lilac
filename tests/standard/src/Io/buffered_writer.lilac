@@ -33,6 +33,7 @@ recorder_flush: function (recorder: ref Recorder) result: Result[Empty, Error] {
 recorder_table: WriterTable[Recorder] = WriterTable {
     write = ref recorder_write
     flush = ref recorder_flush
+    support = ref plain_support[Recorder]
 }
 
 new_recorder: function () Recorder => Recorder { used = 0, writes = 0, flushes = 0, failing = false, bytes = @array(Byte, 0x4000) {} }

@@ -1132,8 +1132,9 @@ impl Pass<'_, '_> {
 
     /// The owned locals `expr`'s value may hold the address of: a `ref x`
     /// of an owned local takes `x`, a scoped local gives its own sources,
-    /// and a call returning a scoped value or a `ref` gives those of its
-    /// `ref` and scoped arguments. A `ref` local or parameter gives none.
+    /// a format those of its holes, and a call returning a scoped value or
+    /// a `ref` gives those of its `ref` and scoped arguments. A `ref` local
+    /// or parameter gives none.
     fn sources(&self, expr: &HirExpr) -> Sources {
         let mut found = Sources::new();
         self.collect_sources(expr, &mut found);
@@ -1160,6 +1161,11 @@ impl Pass<'_, '_> {
             HirExprKind::Struct(values) => {
                 for value in values {
                     self.collect_sources(value, found);
+                }
+            }
+            HirExprKind::Format(format) => {
+                for hole in &format.holes {
+                    self.collect_sources(&hole.value, found);
                 }
             }
             HirExprKind::Call { args, .. } if self.borrows(expr.ty) => {
