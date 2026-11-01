@@ -554,17 +554,53 @@ String: structure {
     /// A view of the string's characters, checked on every step.
     characters: function (self) StringCharacterView => StringCharacterView.of(self)
 
-    hash: function (self) @bit64 => Hash.Wyhash.hash(0x0, self.byte_slice())
+    /// A hash of the string's text up to canonical equivalence, so two
+    /// strings `==` says are equal hash alike (`Map` keys).
+    hash: function (self) @bit64 => Unicode.canonical_hash(self.byte_slice())
+
+    /// The string in normal form `form`: `.Nfc` composes (`é` is one
+    /// scalar), `.Nfd` decomposes. Equal strings have the same form.
+    normalized: function (self, form: Unicode.NormalForm) result: String {
+        result = String.new("")
+        bytes: UnsafeSlice[Byte] = self.byte_slice()
+        if Unicode.is_normalized(bytes, form) {
+            result.append_raw(bytes)
+            return
+        }
+        encoded: @array(Byte, 4) = @array(Byte, 4) {}
+        view: UnsafeSlice[Byte] = UnsafeSlice[Byte].new(@array_at(ref encoded, 0x0), 4)
+        normalizer: Unicode.Normalizer = Unicode.Normalizer.of(bytes, form)
+        loop if normalizer.next() -> scalar: Scalar {
+            length: Int = Unicode.encode(scalar, view)
+            result.append_raw(view.slice(Range.of(0, length)))
+        }
+    }
+
+    /// Whether the string is in normal form `form` already.
+    is_normalized: function (self, form: Unicode.NormalForm) Bool => Unicode.is_normalized(self.byte_slice(), form)
+
+    /// How the string orders against `other`: scalar by scalar of their
+    /// NFC, so canonically equal strings are `.Equal`. It is the order of
+    /// code points, not of any language's alphabet.
+    compare: function (self, other: ref String) Ordering => Unicode.canonical_order(self.byte_slice(), other.byte_slice())
 
     is_inlined: function (self) Bool => match self.layout {
         .Inline => true
     } else false
 
-    @eql: function (lhs: String, rhs: String) Bool => Memory.equal_bytes(lhs.byte_slice(), rhs.byte_slice())
+    /// Strings are equal when their text is canonically equivalent: the
+    /// same once normalized (`é` as one scalar equals `e` and U+0301).
+    /// Equal bytes, or two texts already NFC, decide it at once.
+    @eql: function (lhs: String, rhs: String) Bool => Unicode.canonically_equal(lhs.byte_slice(), rhs.byte_slice())
 
-    @eql: function (lhs: String, rhs: @byte_buffer) Bool => Memory.equal_bytes(lhs.byte_slice(), rhs)
+    @eql: function (lhs: String, rhs: @byte_buffer) Bool => equal_literal(lhs.byte_slice(), rhs)
 
-    @eql: function (lhs: @byte_buffer, rhs: String) Bool => Memory.equal_bytes(lhs, rhs.byte_slice())
+    @eql: function (lhs: @byte_buffer, rhs: String) Bool => equal_literal(rhs.byte_slice(), lhs)
+
+    @less_than: function (lhs: String, rhs: String) Bool => lhs.compare(ref rhs) == .Less
+    @greater_than: function (lhs: String, rhs: String) Bool => lhs.compare(ref rhs) == .Greater
+    @less_than_or_equal: function (lhs: String, rhs: String) Bool => lhs.compare(ref rhs) != .Greater
+    @greater_than_or_equal: function (lhs: String, rhs: String) Bool => lhs.compare(ref rhs) != .Less
 
     /// `lhs` with `rhs` after it. `lhs` is taken by value, so in
     /// `a + b + c` each step appends to the last one's result.
@@ -906,6 +942,20 @@ String: structure {
 
         /// U+FFFD, the replacement character, in UTF-8.
         REPLACEMENT: @byte_buffer => "\xEF\xBF\xBD"
+
+        /// Whether `text` equals `literal` as `==` says: canonically. A
+        /// literal that is not UTF-8 equals only its own bytes.
+        equal_literal: function (text: UnsafeSlice[Byte], literal: UnsafeSlice[Byte]) equal: Bool {
+            equal = true
+            if Memory.equal_bytes(text, literal) {
+                return
+            }
+            equal = false
+            Unicode.validate(literal) else {
+                return
+            }
+            equal = Unicode.canonically_equal(text, literal)
+        }
     }
 }
 

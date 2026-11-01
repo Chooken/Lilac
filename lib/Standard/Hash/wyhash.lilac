@@ -1,7 +1,9 @@
-
-
+/// Wyhash (final version 4, as Zig's `std.hash.Wyhash`): a fast 64-bit
+/// hash for tables, not a cryptographic one. Hash bytes in one call with
+/// `hash`, or in pieces with `new`, `update` and `final`: the same bytes
+/// with the same seed hash the same however they are cut.
 Wyhash: structure {
-    
+
     private {
         SECRET_0: @bit64 => 0xa0761d6478bd642f
         SECRET_1: @bit64 => 0xe7037ed1a0b428db
@@ -13,10 +15,14 @@ Wyhash: structure {
         state: @array(@bit64, 3)
         total_length: Int
 
+        /// The bytes `update` has not hashed yet, at the front. Past the
+        /// first round, when fewer than 16 are waiting, the bytes just
+        /// before them stay at the end: `final` reads the last 16.
         buffer: @array(Byte, 48)
         buffer_length: Int
     }
 
+    /// A hasher with nothing in it yet.
     new: function (seed: @bit64) hasher: Wyhash {
         hasher = Wyhash {
             a = 0x0
@@ -32,13 +38,13 @@ Wyhash: structure {
         @array_at(ref hasher.state, 2) = @array_at(ref hasher.state, 0)
     }
 
+    /// Hashes `input` after the bytes before it.
     update: function (self, input: UnsafeSlice[Byte]) nothing {
-        self.total_length += input.count
-
-        buffer_slice: UnsafeSlice[Byte].new((ref self.buffer) as ref unknown as ref Byte, @array_len(self.buffer))
+        self.total_length += input.get_count()
+        buffer: UnsafeSlice[Byte] = self.buffer_slice()
 
         if input.get_count() <= 48 - self.buffer_length {
-            input.move_to(buffer_slice.slice(Range.of(self.buffer_length, self.buffer_length + input.get_count())), 0)
+            input.move_to(buffer, self.buffer_length)
             self.buffer_length += input.get_count()
             return
         }
@@ -47,70 +53,62 @@ Wyhash: structure {
 
         if self.buffer_length > 0 {
             index = 48 - self.buffer_length
-            input.slice(Range.of(0, index)).move_to(buffer_slice.slice(Range.of(self.buffer_length, self.buffer_length + index)), 0)
-            self.round(buffer_slice)
+            input.slice(Range.of(0, index)).move_to(buffer, self.buffer_length)
+            self.round(buffer)
             self.buffer_length = 0
         }
 
+        // The last round is left for later: `final` hashes it.
         loop if index + 48 < input.get_count() {
-
             self.round(input.slice(Range.of(index, index + 48)))
-
+            index += 48
         }
 
-        remaining_slice: UnsafeSlice[Byte] = input.slice(Range.of(index, input.get_count()))
+        remaining: UnsafeSlice[Byte] = input.slice(Range.of(index, input.get_count()))
 
-        if remaining_slice.get_count() < 16 and index >= 48 {
-            rem: Int = 16 - remaining_slice.get_count()
-            input.slice(Range.of(index - rem, index)).move_to(buffer_slice, buffer_slice.get_count() - rem)
+        if remaining.get_count() < 16 and index >= 48 {
+            before: Int = 16 - remaining.get_count()
+            input.slice(Range.of(index - before, index)).move_to(buffer, 48 - before)
         }
 
-        remaining_slice.move_to(buffer_slice, 0)
-        self.buffer_length = remaining_slice.get_count()
+        remaining.move_to(buffer, 0)
+        self.buffer_length = remaining.get_count()
     }
 
+    /// The hash of every byte so far. The hasher is unchanged, so more
+    /// can follow.
     final: function (self) result: @bit64 {
-
-        input: UnsafeSlice[Byte].new((ref self.buffer) as ref unknown as ref Byte, self.buffer_length)
-
-        new_hasher: Wyhash {
-            a = self.a
-            b = self.b
-            state = self.state
-            total_length = self.total_length
-            buffer = @array(Byte, 48) {}
-            buffer_length = 0
-        }
+        hasher: Wyhash = self
+        buffer: UnsafeSlice[Byte] = self.buffer_slice()
+        input: UnsafeSlice[Byte] = buffer.slice(Range.of(0, self.buffer_length))
 
         if self.total_length <= 16 {
-            new_hasher.small_key(input)
+            hasher.small_key(input)
         } else {
+            scratch: @array(Byte, 16) = @array(Byte, 16) {}
             offset: Int = 0
-            scratch: @array(Byte, 16) {}
-            scratch_slice: UnsafeSlice[Byte].new((ref self.buffer) as ref unknown as ref Byte, @array_len(scratch))
-
-            buffer_slice: UnsafeSlice[Byte].new((ref self.buffer) as ref unknown as ref Byte, @array_len(self.buffer))
 
             if self.buffer_length < 16 {
-                rem: Int = 16 - self.buffer_length
-
-                buffer_slice.slice(Range.of(self.buffer_length - rem, self.buffer_length + rem)).move_to(scratch_slice, 0)
-                buffer_slice.slice(Range.of(0, self.buffer_length)).move_to(scratch_slice.slice(Range.of(0, self.buffer_length)), 0)
-
-                input = scratch_slice
-                offset = rem
+                // The last 16 bytes: the end of the last round's, then the
+                // waiting ones.
+                before: Int = 16 - self.buffer_length
+                last: UnsafeSlice[Byte] = UnsafeSlice[Byte].new(@array_at(ref scratch, 0x0), 16)
+                buffer.slice(Range.of(48 - before, 48)).move_to(last, 0)
+                input.move_to(last, before)
+                input = last
+                offset = before
             }
 
-            new_hasher.final0()
-            new_hasher.final1(input, offset)
+            hasher.final0()
+            hasher.final1(input, offset)
         }
 
-        result = new_hasher.final2()
+        result = hasher.final2()
     }
 
+    /// The hash of `input`.
     hash: function (seed: @bit64, input: UnsafeSlice[Byte]) result: @bit64 {
-
-        hasher: Wyhash.new(seed)
+        hasher: Wyhash = Wyhash.new(seed)
 
         if input.get_count() <= 16 {
             hasher.small_key(input)
@@ -118,9 +116,8 @@ Wyhash: structure {
             index: Int = 0
             if input.get_count() >= 48 {
                 loop if index + 48 < input.get_count() {
-
                     hasher.round(input.slice(Range.of(index, index + 48)))
-
+                    index += 48
                 }
                 hasher.final0()
             }
@@ -133,148 +130,113 @@ Wyhash: structure {
 
     private {
 
-        read[T]: function (input: ref Byte) result: @bit64 {
-            bits: T = input as ref unknown as ref T
-            result = @extend_zero(bits)
+        /// The buffer as a slice.
+        buffer_slice: function (self) UnsafeSlice[Byte] => UnsafeSlice[Byte].new(@array_at(ref self.buffer, 0x0), 48)
+
+        /// Byte `at` of `input`.
+        read1: function (input: UnsafeSlice[Byte], at: Int) value: @bit64 {
+            byte: Byte = input.get(at)
+            value = @extend_zero(byte as @bit8)
         }
 
+        /// The 4 bytes from byte `at` of `input`, little-endian (as every
+        /// target is).
+        read4: function (input: UnsafeSlice[Byte], at: Int) value: @bit64 {
+            bytes: UnsafeSlice[Byte] = input.slice(Range.of(at, at + 4))
+            word: @bit32 = 0x0
+            @memcpy(ref word as ref unknown, bytes.base() as ref unknown, 0x4)
+            value = @extend_zero(word)
+        }
+
+        /// The 8 bytes from byte `at` of `input`, little-endian.
+        read8: function (input: UnsafeSlice[Byte], at: Int) value: @bit64 {
+            bytes: UnsafeSlice[Byte] = input.slice(Range.of(at, at + 8))
+            value = 0x0
+            @memcpy(ref value as ref unknown, bytes.base() as ref unknown, 0x8)
+        }
+
+        /// Takes in a whole key of at most 16 bytes.
         small_key: function (self, input: UnsafeSlice[Byte]) nothing {
+            count: Int = input.get_count()
 
-            if input.get_count() >= 4 {
-
-                end: Int = input.get_count() - 4
-                quarter: Int = @bit_shift_left_native(@bit_shift_right_native(input.get_count() as @bit_native, 3), 2)
-
+            if count >= 4 {
+                end: Int = count - 4
+                quarter: Int = @bit_shift_left_native(@bit_shift_right_native(count as @bit_native, 3), 2)
+                self.a = @bit_or_64(@bit_shift_left_64(read4(input, 0), 32), read4(input, quarter))
+                self.b = @bit_or_64(@bit_shift_left_64(read4(input, end), 32), read4(input, end - quarter))
+            } else if count > 0 {
                 self.a = @bit_or_64(
-                    @bit_shift_left_64(
-                        read[@bit32](input.get(0)),
-                        32
-                    ),
-                    read[@bit32](input.get(quarter))
+                    @bit_or_64(@bit_shift_left_64(read1(input, 0), 16), @bit_shift_left_64(read1(input, count / 2), 8)),
+                    read1(input, count - 1)
                 )
-                self.b = @bit_or_64(
-                    @bit_shift_left_64(
-                        read[@bit32](input.get(end)),
-                        32
-                    ),
-                    read[@bit32](input.get(end - quarter))
-                )
-
-            } else if input.get_count() > 0 {
-
-                self.a = @bit_or_64(
-                    @bit_or_64(
-                        @bit_shift_left_64(input.get(0) as ref unknown as ref @bit64, 16),
-                        @bit_shift_left_64(
-                            input.get(
-                                @bit_shift_right_native(input.get_count() as @bit_native, 1)
-                            ) as ref unknown as ref @bit64, 
-                            8
-                        ),
-                    ),
-                    input.get(input.get_count() - 1) as ref unknown as ref @bit64
-                )
-
+                self.b = 0x0
             } else {
                 self.a = 0x0
                 self.b = 0x0
             }
         }
 
-        round: function (self, slice: UnsafeSlice[Byte]) nothing {
-
-            // I manually unwrapped the loop to get rid of array. as lilac can't do const arrays from my knowledge.
-            
-            // index 0
-            a: @bit64 = read[@bit64](slice.get(8 * (2 * 0)))
-            b: @bit64 = read[@bit64](slice.get(8 * (2 * 0 + 1)))
+        /// Hashes 48 bytes, 16 into each lane.
+        round: function (self, input: UnsafeSlice[Byte]) nothing {
             @array_at(ref self.state, 0) = mix(
-                @bit_xor_64(a, SECRET_1), 
-                @bit_xor_64(b, SECRET_0)
+                @bit_xor_64(read8(input, 0), SECRET_1),
+                @bit_xor_64(read8(input, 8), @array_at(ref self.state, 0))
             )
-
-            // index 1
-            a = read[@bit64](slice.get(8 * (2 * 1)))
-            b = read[@bit64](slice.get(8 * (2 * 1 + 1)))
             @array_at(ref self.state, 1) = mix(
-                @bit_xor_64(a, SECRET_2), 
-                @bit_xor_64(b, SECRET_1)
+                @bit_xor_64(read8(input, 16), SECRET_2),
+                @bit_xor_64(read8(input, 24), @array_at(ref self.state, 1))
             )
-
-            // index 2
-            a = read[@bit64](slice.get(8 * (2 * 2)))
-            b = read[@bit64](slice.get(8 * (2 * 2 + 1)))
             @array_at(ref self.state, 2) = mix(
-                @bit_xor_64(a, SECRET_3), 
-                @bit_xor_64(b, SECRET_2)
+                @bit_xor_64(read8(input, 32), SECRET_3),
+                @bit_xor_64(read8(input, 40), @array_at(ref self.state, 2))
             )
         }
 
-        mum: function (a: @bit64, b: @bit64) high: @bit64, low: @bit64 {
-            high = @i_multiply_high_u_64(a, b)
+        /// The 128-bit product of `a` and `b`, as its two halves.
+        mum: function (a: @bit64, b: @bit64) low: @bit64, high: @bit64 {
             low = @i_mul_64(a, b)
+            high = @i_multiply_high_u_64(a, b)
         }
 
         mix: function (a: @bit64, b: @bit64) result: @bit64 {
-            high: @bit64, low: @bit64 = mum(a, b)
-            result = @bit_xor_64(high, low)
+            low: @bit64, high: @bit64 = mum(a, b)
+            result = @bit_xor_64(low, high)
         }
 
+        /// Folds the three lanes into the first.
         final0: function (self) nothing {
             @array_at(ref self.state, 0) = @bit_xor_64(
-                @array_at(ref self.state, 0), 
-                @bit_xor_64(
-                    @array_at(ref self.state, 1), 
-                    @array_at(ref self.state, 2)
-                )
+                @array_at(ref self.state, 0),
+                @bit_xor_64(@array_at(ref self.state, 1), @array_at(ref self.state, 2))
             )
         }
 
-        final1: function (self, input_lb: UnsafeSlice[Byte], start_position: Int) nothing {
-
-            input: UnsafeSlice[Byte] = input_lb.slice(Range.of(start_position, input_lb.count))
-
-            index: Int = 0
+        /// Hashes the 16-byte pieces of `input` from byte `start` but the
+        /// last, which becomes `a` and `b`. `input` has at least 16
+        /// bytes; any before `start` were hashed already.
+        final1: function (self, input: UnsafeSlice[Byte], start: Int) nothing {
+            index: Int = start
 
             loop if index + 16 < input.get_count() {
-
                 @array_at(ref self.state, 0) = mix(
-                    @bit_xor_64(
-                        read[@bit64](input.get(index)),
-                        SECRET_1
-                    ),
-                    @bit_xor_64(
-                        read[@bit64](input.get(index + 8)),
-                        @array_at(ref self.state, 0)
-                    )
+                    @bit_xor_64(read8(input, index), SECRET_1),
+                    @bit_xor_64(read8(input, index + 8), @array_at(ref self.state, 0))
                 )
-
                 index += 16
-
             }
 
-            self.a = read[@bit64](input_lb.get(input_lb.get_count() - 16))
-            self.b = read[@bit64](input_lb.get(input_lb.get_count() - 8))
+            self.a = read8(input, input.get_count() - 16)
+            self.b = read8(input, input.get_count() - 8)
         }
 
         final2: function (self) result: @bit64 {
-            self.a = @bit_xor_64(self.a, SECRET_1)
-            self.b = @bit_xor_64(self.b,  @array_at(ref self.state, 0))
-            
-            a: @bit64, b: @bit64 = mum(self.a, self.b)
-
+            low: @bit64, high: @bit64 = mum(
+                @bit_xor_64(self.a, SECRET_1),
+                @bit_xor_64(self.b, @array_at(ref self.state, 0))
+            )
             result = mix(
-                @bit_xor_64 (
-                    @bit_xor_64(
-                        a,
-                        SECRET_0
-                    ),
-                    @extend_sign(self.total_length as @bit_native)
-                ),
-                @bit_xor_64(
-                    b, 
-                    SECRET_1
-                )
+                @bit_xor_64(@bit_xor_64(low, SECRET_0), @extend_sign(self.total_length as @bit_native)),
+                @bit_xor_64(high, SECRET_1)
             )
         }
     }

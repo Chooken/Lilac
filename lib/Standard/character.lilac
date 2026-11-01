@@ -39,14 +39,23 @@ Character: structure {
     /// U+0085, U+2028 or U+2029.
     is_newline: function (self) Bool => is_newline_scalar(self.first_scalar())
 
-    /// A hash of its bytes, for `Map` keys.
+    /// A hash of its text up to canonical equivalence, for `Map` keys.
     hash: function (self) @bit64 => self.text.hash()
+
+    /// How it orders against `other`: as their text, by the scalars of
+    /// its NFC (`String.compare`).
+    compare: function (self, other: ref Character) Ordering => self.text.compare(ref other.text)
 
     @eql: function (lhs: Character, rhs: Character) Bool => lhs.text == rhs.text
 
     @eql: function (lhs: Character, rhs: @byte_buffer) Bool => lhs.text == rhs
 
     @eql: function (lhs: @byte_buffer, rhs: Character) Bool => lhs == rhs.text
+
+    @less_than: function (lhs: Character, rhs: Character) Bool => lhs.text < rhs.text
+    @greater_than: function (lhs: Character, rhs: Character) Bool => lhs.text > rhs.text
+    @less_than_or_equal: function (lhs: Character, rhs: Character) Bool => lhs.text <= rhs.text
+    @greater_than_or_equal: function (lhs: Character, rhs: Character) Bool => lhs.text >= rhs.text
 
     /// Writes the character's text.
     @format: function (self, out: ref Formatter) nothing {

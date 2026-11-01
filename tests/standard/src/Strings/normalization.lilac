@@ -1,0 +1,165 @@
+// Normalization (UAX #15): `normalized`, and `==`, `compare` and `hash`
+// by canonical equivalence, on the fast paths (NFC text) and the slow
+// ones (anything else), which must agree.
+
+using Standard
+using Standard.Collections
+using Standard.Testing
+
+/// `é` as one scalar, U+00E9.
+E_ACUTE_COMPOSED: @byte_buffer => "\xC3\xA9"
+/// `é` as `e` and U+0301 COMBINING ACUTE ACCENT.
+E_ACUTE_DECOMPOSED: @byte_buffer => "e\xCC\x81"
+/// U+212B ANGSTROM SIGN, a singleton: its NFC is U+00C5.
+ANGSTROM: @byte_buffer => "\xE2\x84\xAB"
+/// U+00C5, and `A` with U+030A COMBINING RING ABOVE.
+A_RING: @byte_buffer => "\xC3\x85"
+A_RING_DECOMPOSED: @byte_buffer => "A\xCC\x8A"
+/// `a` with a dot below (class 220) and a dot above (230), both ways
+/// round, and their NFC: U+1EA1 then the dot above.
+DOTS_BELOW_FIRST: @byte_buffer => "a\xCC\xA3\xCC\x87"
+DOTS_ABOVE_FIRST: @byte_buffer => "a\xCC\x87\xCC\xA3"
+DOTS_NFC: @byte_buffer => "\xE1\xBA\xA1\xCC\x87"
+/// U+0958 DEVANAGARI LETTER QA, excluded from composition: its NFC is
+/// its decomposition, U+0915 U+093C.
+QA: @byte_buffer => "\xE0\xA5\x98"
+QA_DECOMPOSED: @byte_buffer => "\xE0\xA4\x95\xE0\xA4\xBC"
+/// U+AC01 HANGUL SYLLABLE GAG, and its jamo U+1100 U+1161 U+11A8.
+GAG: @byte_buffer => "\xEA\xB0\x81"
+GAG_JAMO: @byte_buffer => "\xE1\x84\x80\xE1\x85\xA1\xE1\x86\xA8"
+
+/// Expects `text` to hold exactly `bytes`.
+expect_bytes: function (text: String, bytes: @byte_buffer) nothing {
+    expect_with(Standard.Memory.equal_bytes(text.bytes().unsafe_slice(), bytes), $"`{text}` has other bytes")
+}
+
+/// Expects `a` and `b` canonically equal: `==` both ways, `.Equal`, the
+/// same hash, and the same NFC and NFD.
+expect_equivalent: function (a: @byte_buffer, b: @byte_buffer) nothing {
+    left: String = String.new(a)
+    right: String = String.new(b)
+    expect_with(left == right, $"`{left}` and `{right}` differ")
+    expect(right == left)
+    expect(left == b)
+    expect(a == right)
+    expect(left.compare(ref right) == .Equal)
+    expect(left <= right and left >= right and not (left < right))
+    expect_equal[Uint64](left.hash() as Uint64, right.hash() as Uint64)
+    expect_equal[String](left.normalized(.Nfc), right.normalized(.Nfc))
+    
+    expect(left.normalized(.Nfd).bytes() == right.normalized(.Nfd).bytes())
+}
+
+test "Canonically equivalent strings are equal" {
+    expect_equivalent(E_ACUTE_COMPOSED, E_ACUTE_DECOMPOSED)
+    expect_equivalent(ANGSTROM, A_RING)
+    expect_equivalent(ANGSTROM, A_RING_DECOMPOSED)
+    expect_equivalent(DOTS_BELOW_FIRST, DOTS_ABOVE_FIRST)
+    expect_equivalent(DOTS_NFC, DOTS_ABOVE_FIRST)
+    expect_equivalent(QA, QA_DECOMPOSED)
+    expect_equivalent(GAG, GAG_JAMO)
+    expect_equivalent("caf\xC3\xA9 au lait", "cafe\xCC\x81 au lait")
+}
+
+test "Strings that are not equivalent differ" {
+    expect(String.new(E_ACUTE_COMPOSED) != String.new("e"))
+    expect(String.new(E_ACUTE_DECOMPOSED) != String.new("e"))
+    expect(String.new("e\xCC\x81\xCC\x81") != String.new(E_ACUTE_COMPOSED))
+    // A different order of marks of one class is a different text.
+    expect(String.new("a\xCC\x81\xCC\x80") != String.new("a\xCC\x80\xCC\x81"))
+    // A literal that is not UTF-8 equals only its own bytes.
+    expect(String.new("e") != "e\xFF")
+}
+
+test "Normal forms" {
+    expect_bytes(String.new(E_ACUTE_DECOMPOSED).normalized(.Nfc), E_ACUTE_COMPOSED)
+    expect_bytes(String.new(E_ACUTE_COMPOSED).normalized(.Nfd), E_ACUTE_DECOMPOSED)
+    expect_bytes(String.new(ANGSTROM).normalized(.Nfd), A_RING_DECOMPOSED)
+    expect_bytes(String.new(DOTS_ABOVE_FIRST).normalized(.Nfc), DOTS_NFC)
+    expect_bytes(String.new(DOTS_ABOVE_FIRST).normalized(.Nfd), DOTS_BELOW_FIRST)
+    expect_bytes(String.new(QA).normalized(.Nfc), QA_DECOMPOSED)
+    expect_bytes(String.new(GAG_JAMO).normalized(.Nfc), GAG)
+    expect_bytes(String.new(GAG).normalized(.Nfd), GAG_JAMO)
+    // `ᄀ` and `ᅡ` compose; a lone trailing jamo stays apart.
+    expect_bytes(String.new("\xE1\x84\x80\xE1\x85\xA1").normalized(.Nfc), "\xEA\xB0\x80")
+
+    expect(String.new("plain ASCII").is_normalized(.Nfc))
+    expect(String.new("plain ASCII").is_normalized(.Nfd))
+    expect(String.new(E_ACUTE_COMPOSED).is_normalized(.Nfc))
+    expect(not String.new(E_ACUTE_COMPOSED).is_normalized(.Nfd))
+    expect(not String.new(E_ACUTE_DECOMPOSED).is_normalized(.Nfc))
+    expect(String.new(E_ACUTE_DECOMPOSED).is_normalized(.Nfd))
+    expect(not String.new(DOTS_ABOVE_FIRST).is_normalized(.Nfd))
+    expect_bytes(String.new("").normalized(.Nfd), "")
+}
+
+test "Strings order by their NFC scalars" {
+    composed: String = String.new(E_ACUTE_COMPOSED)
+    decomposed: String = String.new(E_ACUTE_DECOMPOSED)
+    f: String = String.new("f")
+    // As bytes `e…` comes before `f`; its NFC, U+00E9, comes after.
+    expect(decomposed.compare(ref f) == .Greater)
+    expect(composed.compare(ref f) == .Greater)
+    expect(f < decomposed and f < composed)
+    expect(String.new("e").compare(ref decomposed) == .Less)
+    expect(String.new("abc") < String.new("abd"))
+    expect(String.new("ab") < String.new("abc"))
+    expect(String.new("abc") > String.new("ab"))
+    expect(String.new("") < String.new("a"))
+    expect(String.new("") <= String.new(""))
+    expect(String.new(GAG_JAMO) > String.new(E_ACUTE_DECOMPOSED))
+}
+
+test "Equivalent keys are one key in a Map" {
+    map: Map[String, Int] = Map[String, Int].new()
+    map.add(String.new(E_ACUTE_COMPOSED), 1)
+    expect(map.contains(String.new(E_ACUTE_DECOMPOSED)))
+    map.add(String.new(E_ACUTE_DECOMPOSED), 2)
+    expect_equal[Int](map.get_count(), 1)
+    value: ref Int = map.get(String.new(E_ACUTE_COMPOSED)) else {
+        expect_with(false, "the key was missing")
+        return
+    }
+    expect_equal[Int](value, 2)
+    map.add(String.new(ANGSTROM), 3)
+    expect(map.contains(String.new(A_RING_DECOMPOSED)))
+    expect_equal[Int](map.get_count(), 2)
+}
+
+test "Long and stream-safe text" {
+    // Long enough to hash in several chunks on the slow path.
+    long_decomposed: String = String.repeating(E_ACUTE_DECOMPOSED, 100)
+    long_composed: String = String.repeating(E_ACUTE_COMPOSED, 100)
+    expect(long_decomposed == long_composed)
+    expect_equal[Uint64](long_decomposed.hash() as Uint64, long_composed.hash() as Uint64)
+    expect(long_decomposed.normalized(.Nfc).bytes() == long_composed.bytes())
+
+    // Past 30 marks a combining grapheme joiner (U+034F) starts the rest.
+    marks: String = String.new("a")
+    marks.add(String.repeating("\xCC\x81", 31))
+    expected: String = String.new("\xC3\xA1")
+    expected.add(String.repeating("\xCC\x81", 29))
+    expected.add("\xCD\x8F\xCC\x81")
+    expect(marks.normalized(.Nfc).bytes() == expected.bytes())
+}
+
+test "Characters compare by canonical equivalence" {
+    composed: Character = String.new(E_ACUTE_COMPOSED).first() else {
+        expect_with(false, "no character")
+        return
+    }
+    decomposed: Character = String.new(E_ACUTE_DECOMPOSED).first() else {
+        expect_with(false, "no character")
+        return
+    }
+    f: Character = String.new("f").first() else {
+        expect_with(false, "no character")
+        return
+    }
+    expect(composed == decomposed)
+    expect(decomposed == E_ACUTE_COMPOSED)
+    expect(composed.compare(ref decomposed) == .Equal)
+    expect(f < decomposed)
+    expect(decomposed > f)
+    expect_equal[Uint64](composed.hash() as Uint64, decomposed.hash() as Uint64)
+}

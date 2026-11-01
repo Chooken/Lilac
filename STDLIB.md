@@ -399,7 +399,15 @@ Constructors are static functions (`b: Unique[T].new(value)`). Hooks:
 > a `List[String]`; and `String.join(ref parts, separator)`,
 > `String.repeating(text, count)`, `add_line` and `+` (`String`,
 > `@byte_buffer` or `Character` on the right). `Memory.find_bytes` is the
-> byte search under them. The table below is the target design.
+> byte search under them. Strings and characters compare by canonical
+> equivalence (UAX #15, `Unicode/normalize.lilac`): `==`, `compare` and
+> `<`/`>`/`<=`/`>=` (NFC scalars in order, not a language's alphabet)
+> and `hash` agree, so `Map[String, …]` finds `é` however it is
+> written; text that passes the NFC quick check compares and hashes as
+> bytes. `normalized(.Nfc | .Nfd)` and `is_normalized(form)` give the
+> forms; `Unicode.Normalizer` streams them without allocating. A
+> `Scalar` still compares by value. The table below is the target
+> design.
 
 | Type | Purpose | Key methods |
 |---|---|---|

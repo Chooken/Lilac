@@ -334,7 +334,20 @@
   lib/Standard/Unicode/tables.lilac` from `tools/unicode/ucd/` (change
   the generator and rerun it). `crates/lilac-cli/tests/unicode.rs` checks
   every `GraphemeBreakTest.txt` row in Debug and Release; `Padded` counts
-  characters too (`CharacterCounter`). The text functions (`contains`,
+  characters too (`CharacterCounter`). Strings and characters compare
+  by canonical equivalence (`Unicode/normalize.lilac`, UAX #15 over the
+  same generated tables: `combining_class`, `nfc_quick_check`,
+  `decomposition_entry`, `DECOMPOSITIONS`, `COMPOSITIONS`; Hangul is
+  algorithmic): `==` is `canonically_equal`, `compare`/`<` is
+  `canonical_order` (NFC scalars) and `hash` is `canonical_hash`, all
+  taking the byte path when `is_nfc` (the quick check) passes both
+  sides, so `==` and `hash` agree for `Map` keys; `Scalar` compares by
+  value. `Normalizer` streams NFC or NFD with fixed buffers, putting a
+  U+034F after 30 marks in a row (Stream-Safe Text Format);
+  `String.normalized(form)`/`is_normalized` use it. `unicode.rs` also
+  checks every `NormalizationTest.txt` row and every unlisted scalar.
+  `Hash.Wyhash` is Zig's final version 4, streaming (`new`, `update`,
+  `final`) and one-shot alike (`tests/standard/src/Hash`). The text functions (`contains`,
   `find`, `replace`, `split`, `join`, ...) take a `Format` through
   `gather` (`gathered.lilac`: a valid literal in place, else a copy, so
   searching a string for itself is safe), search with

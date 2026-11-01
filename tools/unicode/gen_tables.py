@@ -14,9 +14,16 @@ Each table is a two-stage lookup over every code point (`0..10FFFF`):
 The values are cut into blocks of `2^SHIFT`, each distinct block is kept
 once (`STAGE2`), and `STAGE1` holds a block number per block: one byte
 when there are at most 256 distinct blocks, else two (little-endian).
-`two_stage` tries every `SHIFT` from 5 to 9 and keeps the smallest. Each
-stage is one `\\xHH` string literal, a `=>` `@byte_buffer` constant read
-with `@load_u8`.
+A value is one byte or two (little-endian). `two_stage` tries every
+`SHIFT` from 5 to 9 and keeps the smallest. Each stage is one `\\xHH`
+string literal, a `=>` `@byte_buffer` constant read with `@load_u8`.
+
+Normalization (UAX #15) adds three such tables (the canonical combining
+class, the NFC quick check, and where a scalar's decomposition is) and
+two lists: `DECOMPOSITIONS`, each a count byte then 3 bytes per scalar
+(the full canonical decomposition, already recursive), and
+`COMPOSITIONS`, sorted 9-byte rows `first second composite` of the
+primary composites. Hangul syllables are algorithmic, in neither.
 """
 
 import os
@@ -84,12 +91,12 @@ def grapheme_values():
     return bytes(values)
 
 
-def two_stage(values):
-    """The smallest two-stage form of `values`: `(shift, entry_bytes,
-    stage1, stage2)`."""
+def two_stage(values, width):
+    """The smallest two-stage form of `values` (`width` bytes each):
+    `(shift, entry_bytes, stage1, stage2)`."""
     best = None
     for shift in range(5, 10):
-        size = 1 << shift
+        size = (1 << shift) * width
         blocks = {}
         stage1 = []
         stage2 = bytearray()
@@ -113,12 +120,14 @@ def literal(data):
     return '"' + "".join(f"\\x{byte:02X}" for byte in data) + '"'
 
 
-def lookup(name, doc, prefix, values):
-    """The stage constants and the lookup function of one table."""
-    shift, entry_bytes, stage1, stage2 = two_stage(values)
+def lookup(name, doc, prefix, values, width=1):
+    """The stage constants and the lookup function of one table, whose
+    `values` are `width` bytes each (1 or 2)."""
+    shift, entry_bytes, stage1, stage2 = two_stage(values, width)
     for cp in range(CODE_POINTS):
         block = int.from_bytes(stage1[(cp >> shift) * entry_bytes:][:entry_bytes], "little")
-        assert stage2[(block << shift) | (cp & ((1 << shift) - 1))] == values[cp]
+        at = ((block << shift) | (cp & ((1 << shift) - 1))) * width
+        assert stage2[at:at + width] == values[cp * width:cp * width + width]
     mask = (1 << shift) - 1
     if entry_bytes == 1:
         block = (
@@ -132,30 +141,155 @@ def lookup(name, doc, prefix, values):
             "    high: @bit_native = @extend_zero(@load_u8(stage1, @i_add_native(at, 0x1)))\n"
             "    block: @bit_native = @bit_or_native(low, @bit_shift_left_native(high, 0x8))\n"
         )
+    if width == 1:
+        out = "property: @bit8"
+        read = f"    property = @load_u8(@byte_buffer_ptr({prefix}_STAGE2), offset)\n"
+        unit = "property bytes"
+    else:
+        out = "property: @bit32"
+        read = (
+            f"    stage2: ref @bit8 = @byte_buffer_ptr({prefix}_STAGE2)\n"
+            "    at: @bit_native = @i_mul_native(offset, 0x2)\n"
+            "    low: @bit32 = @extend_zero(@load_u8(stage2, at))\n"
+            "    high: @bit32 = @extend_zero(@load_u8(stage2, @i_add_native(at, 0x1)))\n"
+            "    property = @bit_or_32(low, @bit_shift_left_32(high, 0x8))\n"
+        )
+        unit = "two-byte properties"
     return f"""
 /// {doc}
 /// {len(stage1) + len(stage2)} bytes: {len(stage1) // entry_bytes} blocks of {1 << shift} code points,
-/// {len(stage2) >> shift} of them distinct.
-{name}: function (value: @bit32) property: @bit8 {{
+/// {len(stage2) // width >> shift} of them distinct.
+{name}: function (value: @bit32) {out} {{
     entry: @bit_native = @extend_zero(@bit_shift_right_u_32(value, 0x{shift:X}))
 {block}    within: @bit_native = @extend_zero(@bit_and_32(value, 0x{mask:X}))
     offset: @bit_native = @bit_or_native(@bit_shift_left_native(block, 0x{shift:X}), within)
-    property = @load_u8(@byte_buffer_ptr({prefix}_STAGE2), offset)
-}}
+{read}}}
 
 /// The blocks of `{name}`, each a block number.
 {prefix}_STAGE1: @byte_buffer => {literal(stage1)}
 
-/// The distinct blocks of `{name}`, each {1 << shift} property bytes.
+/// The distinct blocks of `{name}`, each {1 << shift} {unit}.
 {prefix}_STAGE2: @byte_buffer => {literal(stage2)}
 """
+
+
+def unicode_data():
+    """`(classes, decompositions)` from UnicodeData.txt: each code
+    point's nonzero canonical combining class, and each canonical
+    decomposition (one level; compatibility ones are left out)."""
+    classes = {}
+    decompositions = {}
+    with open(os.path.join(UCD, "UnicodeData.txt"), encoding="utf-8") as f:
+        for line in f:
+            fields = line.split(";")
+            cp = int(fields[0], 16)
+            if int(fields[3]):
+                classes[cp] = int(fields[3])
+            if fields[5] and not fields[5].startswith("<"):
+                decompositions[cp] = [int(part, 16) for part in fields[5].split()]
+    return classes, decompositions
+
+
+def full_decomposition(cp, decompositions):
+    if cp not in decompositions:
+        return [cp]
+    parts = []
+    for part in decompositions[cp]:
+        parts += full_decomposition(part, decompositions)
+    return parts
+
+
+def normalization():
+    """The normalization tables and lists, as Lilac text."""
+    classes, decompositions = unicode_data()
+    combining = bytearray(CODE_POINTS)
+    for cp, value in classes.items():
+        combining[cp] = value
+
+    quick = bytearray(CODE_POINTS)
+    excluded = set()
+    for first, last, fields in ranges("DerivedNormalizationProps.txt"):
+        if fields[0] == "NFC_QC":
+            value = {"M": 1, "N": 2}[fields[1]]
+            for cp in range(first, last + 1):
+                quick[cp] = value
+        elif fields[0] == "Full_Composition_Exclusion":
+            excluded.update(range(first, last + 1))
+
+    # Each decomposition once, in code point order. A table entry is 1
+    # plus its offset, so 0 is none.
+    places = bytearray(CODE_POINTS * 2)
+    listed = bytearray()
+    for cp in sorted(decompositions):
+        parts = full_decomposition(cp, decompositions)
+        assert 1 <= len(parts) <= 4, hex(cp)
+        # A decomposition starting with a mark is all marks: `Nfd` takes
+        # a scalar into the run before it by its first part alone.
+        assert classes.get(parts[0], 0) == 0 or all(classes.get(part, 0) for part in parts), hex(cp)
+        entry = len(listed) + 1
+        assert entry < 0x10000
+        places[cp * 2:cp * 2 + 2] = entry.to_bytes(2, "little")
+        listed.append(len(parts))
+        for part in parts:
+            listed += part.to_bytes(3, "little")
+
+    # A primary composite: a canonical decomposition of two that no
+    # exclusion takes out (singletons and mark-first ones all are).
+    rows = []
+    for cp, parts in decompositions.items():
+        if cp in excluded:
+            continue
+        assert len(parts) == 2, hex(cp)
+        rows.append(((parts[0] << 21) | parts[1], parts[0], parts[1], cp))
+    rows.sort()
+    pairs = bytearray()
+    for _key, first, second, cp in rows:
+        pairs += first.to_bytes(3, "little") + second.to_bytes(3, "little") + cp.to_bytes(3, "little")
+
+    text = lookup(
+        "combining_class",
+        "The canonical combining class of code point `value` (at most\n"
+        "/// U+10FFFF): 0 for a starter.",
+        "COMBINING",
+        bytes(combining),
+    )
+    text += lookup(
+        "nfc_quick_check",
+        "The NFC_Quick_Check of code point `value` (at most U+10FFFF):\n"
+        "/// 0 Yes, 1 Maybe, 2 No.",
+        "NFC_QUICK",
+        bytes(quick),
+    )
+    text += lookup(
+        "decomposition_entry",
+        "Where the full canonical decomposition of code point `value` (at\n"
+        "/// most U+10FFFF) is: 1 plus its offset in `DECOMPOSITIONS`, or 0\n"
+        "/// when it has none (a Hangul syllable has none here).",
+        "DECOMPOSITION",
+        bytes(places),
+        width=2,
+    )
+    text += f"""
+/// The full canonical decompositions, {len(decompositions)} of them: each a count
+/// byte, then 3 bytes (little-endian) per scalar.
+DECOMPOSITIONS: @byte_buffer => {literal(listed)}
+
+/// How many rows `COMPOSITIONS` has.
+COMPOSITION_COUNT: Int => {len(rows)}
+
+/// The primary composites, rows of 9 bytes: the first scalar, the
+/// second and their composite, 3 bytes each (little-endian), sorted by
+/// the first, then the second.
+COMPOSITIONS: @byte_buffer => {literal(pairs)}
+"""
+    return text
 
 
 def main():
     if len(sys.argv) != 2:
         sys.exit("usage: gen_tables.py <output .lilac file>")
     version = read_version()
-    grapheme = lookup(
+    body = lookup(
         "grapheme_property",
         "The grapheme property byte of code point `value` (at most\n"
         "/// U+10FFFF): bits 0-3 its Grapheme_Cluster_Break (0 Other, 1 CR,\n"
@@ -166,6 +300,7 @@ def main():
         "GRAPHEME",
         grapheme_values(),
     )
+    body += normalization()
     text = (
         "// Generated by tools/unicode/gen_tables.py from the Unicode "
         f"{version} data in\n"
@@ -176,7 +311,7 @@ def main():
         "\n"
         "private {\n"
         + "\n".join(
-            ("    " + line if line else line) for line in grapheme.strip("\n").split("\n")
+            ("    " + line if line else line) for line in body.strip("\n").split("\n")
         )
         + "\n}\n"
     )

@@ -1,7 +1,7 @@
-//! Grapheme segmentation (string plan phase 3) against Unicode's own
-//! conformance file, `tools/unicode/ucd/GraphemeBreakTest.txt`.
+//! Grapheme segmentation (string plan phase 3) and normalization (phase
+//! 5) against Unicode's own conformance files in `tools/unicode/ucd`.
 //!
-//! Each row of the file is a run of scalars with `÷` (a boundary) or `×`
+//! Graphemes: each row of the file is a run of scalars with `÷` (a boundary) or `×`
 //! (none) between them. This test packs every row into one byte string:
 //! each scalar's UTF-8, then `FF` for a boundary after it or `FE` for
 //! none (the last scalar takes no mark: the end is a boundary), and `C0`
@@ -10,6 +10,16 @@
 //! character view forward and backward, `index_after` and `index_before`,
 //! and `get_count`. It prints a line per failing row and runs in Debug
 //! and in Release.
+//!
+//! Normalization: each row of `NormalizationTest.txt` is five columns of
+//! scalars, c1 to c5, packed as UTF-8 with `FE` after each column and
+//! `C0` ending the row. The program checks UAX #15's invariants for the
+//! forms it has: c2 = NFC(c1) = NFC(c2) = NFC(c3), c4 = NFC(c4) =
+//! NFC(c5), c3 = NFD(c1) = NFD(c2) = NFD(c3), c5 = NFD(c4) = NFD(c5);
+//! that `is_normalized` agrees; and that c1, c2 and c3 are `==`, order
+//! `.Equal` and hash alike, and c4 and c5 likewise. Every scalar Part 1
+//! does not list is its own NFC and NFD; those go as ranges, 3 bytes per
+//! end.
 //!
 //! Update the data with the Unicode release's files (`tools/unicode/ucd`),
 //! then rerun `tools/unicode/gen_tables.py`.
@@ -159,20 +169,200 @@ check: function (text: ref String, expected: ref List[Int]) ok: Bool {{
     (source, rows)
 }
 
-#[test]
-fn graphemes_match_the_unicode_conformance_file() {
+const NORMALIZATION_DATA: &str = include_str!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../tools/unicode/ucd/NormalizationTest.txt"
+));
+
+/// The normalization rows packed (see the module comment), the row
+/// count, and the ranges of scalars Part 1 does not list, as 3-byte
+/// little-endian ends.
+fn packed_normalization() -> (Vec<u8>, usize, Vec<u8>) {
+    let mut bytes = Vec::new();
+    let mut rows = 0;
+    let mut listed = vec![false; 0x11_0000];
+    let mut part = "";
+    for line in NORMALIZATION_DATA.lines() {
+        if let Some(name) = line.strip_prefix('@') {
+            part = name.split_whitespace().next().unwrap_or("");
+            continue;
+        }
+        let line = line.split('#').next().unwrap_or("").trim();
+        if line.is_empty() {
+            continue;
+        }
+        let columns: Vec<&str> = line.split(';').collect();
+        assert_eq!(columns.len(), 6, "five columns and a final `;`: {line}");
+        for (index, column) in columns[..5].iter().enumerate() {
+            for value in column.split_whitespace() {
+                let value = u32::from_str_radix(value, 16).expect("a code point");
+                let scalar = char::from_u32(value).expect("the file holds scalars only");
+                if part == "Part1" && index == 0 {
+                    listed[value as usize] = true;
+                }
+                let mut utf8 = [0; 4];
+                bytes.extend_from_slice(scalar.encode_utf8(&mut utf8).as_bytes());
+            }
+            bytes.push(0xFE);
+        }
+        bytes.push(0xC0);
+        rows += 1;
+    }
+    let unlisted = |value: u32| char::from_u32(value).is_some() && !listed[value as usize];
+    let mut ranges = Vec::new();
+    let mut value = 0;
+    while value < 0x11_0000 {
+        if !unlisted(value) {
+            value += 1;
+            continue;
+        }
+        let first = value;
+        while value < 0x11_0000 && unlisted(value) {
+            value += 1;
+        }
+        for end in [first, value - 1] {
+            ranges.extend_from_slice(&end.to_le_bytes()[..3]);
+        }
+    }
+    (bytes, rows, ranges)
+}
+
+/// `bytes` as the text of a Lilac string literal.
+fn escaped(bytes: &[u8]) -> String {
+    let mut literal = String::new();
+    for byte in bytes {
+        let _ = write!(literal, "\\x{byte:02X}");
+    }
+    literal
+}
+
+fn normalization_program() -> (String, usize) {
+    let (bytes, rows, ranges) = packed_normalization();
+    assert!(rows > 15_000, "only {rows} rows");
+    let data = escaped(&bytes);
+    let ranges = escaped(&ranges);
+    let source = format!(
+        r#"using Standard
+using Standard.Collections
+using Standard.Io
+
+DATA: @byte_buffer => "{data}"
+UNLISTED: @byte_buffer => "{ranges}"
+
+main: function () nothing {{
+    data: UnsafeSlice[Byte] = DATA
+    at: Int = 0
+    row: Int = 0
+    failed: Int = 0
+    loop if at < data.get_count() {{
+        columns: List[String] = List[String].new()
+        start: Int = at
+        loop if data.get(at) != 0xC0 as Byte {{
+            if data.get(at) == 0xFE as Byte {{
+                column: String = String.new("")
+                column.add_bytes_lossy(data.slice(Range.of(start, at)))
+                columns.add(column)
+                start = at + 1
+            }}
+            at += 1
+        }}
+        at += 1
+        if not check(ref columns) {{
+            print_line($"FAIL row {{row + 1}}")
+            failed += 1
+        }}
+        row += 1
+    }}
+
+    // Every scalar Part 1 leaves out is its own NFC and NFD.
+    unlisted: UnsafeSlice[Byte] = UNLISTED
+    scalars: Int = 0
+    encoded: @array(Byte, 4) = @array(Byte, 4) {{}}
+    view: UnsafeSlice[Byte] = UnsafeSlice[Byte].new(@array_at(ref encoded, 0x0), 4)
+    at = 0
+    loop if at < unlisted.get_count() {{
+        value: Uint32 = read3(unlisted, at)
+        last: Uint32 = read3(unlisted, at + 3)
+        loop if value <= last {{
+            scalar: Scalar = Scalar.from(value) else {{
+                print_line($"FAIL {{value}} is no scalar")
+                break
+            }}
+            text: UnsafeSlice[Byte] = view.slice(Range.of(0, Standard.Unicode.encode(scalar, view)))
+            if not Standard.Unicode.is_normalized(text, .Nfc) or not Standard.Unicode.is_normalized(text, .Nfd) {{
+                print_line($"FAIL scalar {{value}} is not its own normal form")
+                failed += 1
+            }}
+            scalars += 1
+            value += 1
+        }}
+        at += 6
+    }}
+    print_line($"checked {{row}} rows and {{scalars}} scalars, {{failed}} failed")
+}}
+
+/// The 3 bytes from byte `at` of `bytes`, little-endian.
+read3: function (bytes: UnsafeSlice[Byte], at: Int) value: Uint32 {{
+    first: Byte = bytes.get(at)
+    second: Byte = bytes.get(at + 1)
+    third: Byte = bytes.get(at + 2)
+    low: Uint32 = first
+    middle: Uint32 = second
+    high: Uint32 = third
+    value = low + middle * 0x100 + high * 0x10000
+}}
+
+/// Whether `text` has exactly the bytes of `expected`.
+same: function (text: ref String, expected: ref String) Bool =>
+    Standard.Memory.equal_bytes(text.bytes().unsafe_slice(), expected.bytes().unsafe_slice())
+
+/// Whether `form` of column `source` is column `target`.
+gives: function (columns: ref List[String], source: Int, target: Int, form: Standard.Unicode.NormalForm) ok: Bool {{
+    normal: String = columns.get(source).normalized(form)
+    ok = same(ref normal, columns.get(target))
+}}
+
+/// Whether `a` and `b` are `==` both ways, order `.Equal` and hash alike.
+equivalent: function (a: ref String, b: ref String) Bool =>
+    a == b and b == a and a.compare(b) == .Equal and a.hash() == b.hash()
+
+/// Whether a row's five columns keep UAX #15's NFC and NFD invariants.
+check: function (columns: ref List[String]) ok: Bool {{
+    ok = columns.get_count() == 5 as Int
+    if not ok {{
+        return
+    }}
+    // c2 = NFC(c1, c2, c3) and c4 = NFC(c4, c5).
+    ok = gives(columns, 0, 1, .Nfc) and gives(columns, 1, 1, .Nfc) and gives(columns, 2, 1, .Nfc)
+    ok = ok and gives(columns, 3, 3, .Nfc) and gives(columns, 4, 3, .Nfc)
+    // c3 = NFD(c1, c2, c3) and c5 = NFD(c4, c5).
+    ok = ok and gives(columns, 0, 2, .Nfd) and gives(columns, 1, 2, .Nfd) and gives(columns, 2, 2, .Nfd)
+    ok = ok and gives(columns, 3, 4, .Nfd) and gives(columns, 4, 4, .Nfd)
+    ok = ok and columns.get(1).is_normalized(.Nfc) and columns.get(2).is_normalized(.Nfd)
+    ok = ok and columns.get(3).is_normalized(.Nfc) and columns.get(4).is_normalized(.Nfd)
+    ok = ok and equivalent(columns.get(0), columns.get(1)) and equivalent(columns.get(0), columns.get(2))
+    ok = ok and equivalent(columns.get(3), columns.get(4))
+}}
+"#
+    );
+    (source, rows)
+}
+
+/// Builds `source` as `name` in Debug and Release, runs it, and returns
+/// each failure: its `FAIL` lines, or not printing `finished`.
+fn run_both_modes(name: &str, source: &str, finished: &str) -> Vec<String> {
     let Some(sysroot) = support::sysroot() else {
         eprintln!("skipping: no lld");
-        return;
+        return Vec::new();
     };
-    let dir = std::env::temp_dir().join(format!("lilac-unicode-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("lilac-unicode-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).expect("creates scratch dir");
-    let (source, rows) = program();
-    std::fs::write(dir.join("graphemes.lilac"), &source).expect("writes the program");
+    let file = format!("{name}.lilac");
+    std::fs::write(dir.join(&file), source).expect("writes the program");
     let standard = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../lib/Standard");
     let failures = support::parallel(&["debug", "release"], |mode| {
-        let exe = dir.join(format!("graphemes-{mode}{}", std::env::consts::EXE_SUFFIX));
+        let exe = dir.join(format!("{name}-{mode}{}", std::env::consts::EXE_SUFFIX));
         let build = Command::new(env!("CARGO_BIN_EXE_lilac"))
             .args(["build", "-q"])
             .arg(format!("--lib=Standard={}", standard.display()))
@@ -183,7 +373,7 @@ fn graphemes_match_the_unicode_conformance_file() {
             ))
             .arg("-o")
             .arg(&exe)
-            .arg("graphemes.lilac")
+            .arg(&file)
             .current_dir(&dir)
             .env("LILAC_SYSROOT", &sysroot)
             .env("NO_COLOR", "1")
@@ -201,7 +391,7 @@ fn graphemes_match_the_unicode_conformance_file() {
             .filter(|line| line.starts_with("FAIL"))
             .map(|line| format!("{mode}: {line}"))
             .collect();
-        if !output.contains(&format!("checked {rows} rows")) || !run.status.success() {
+        if !output.contains(finished) || !run.status.success() {
             failures.push(format!(
                 "{mode}: did not finish ({:?}):\n{output}{}",
                 run.status,
@@ -212,5 +402,20 @@ fn graphemes_match_the_unicode_conformance_file() {
     })
     .concat();
     let _ = std::fs::remove_dir_all(&dir);
+    failures
+}
+
+#[test]
+fn graphemes_match_the_unicode_conformance_file() {
+    let (source, rows) = program();
+    let failures = run_both_modes("graphemes", &source, &format!("checked {rows} rows"));
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+#[test]
+fn normalization_matches_the_unicode_conformance_file() {
+    let (source, rows) = normalization_program();
+    let finished = format!("checked {rows} rows and ");
+    let failures = run_both_modes("normalization", &source, &finished);
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }

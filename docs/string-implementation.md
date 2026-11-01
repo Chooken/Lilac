@@ -910,6 +910,46 @@ grapheme table).
 
 ### Phase 5: normalization (`Unicode/normalize.lilac`)
 
+> **Implemented (2026-11-01).** What was built differs from the sketch
+> below in these ways:
+>
+> - The tables are `combining_class`, `nfc_quick_check` and
+>   `decomposition_entry` (two-stage lookups; the generator's `lookup`
+>   takes a width, 2 bytes for the decomposition offset), with
+>   `DECOMPOSITIONS`, `COMPOSITIONS` and `COMPOSITION_COUNT` (961
+>   rows). The binary search compares `first`, then `second`; it packs
+>   nothing. The generator asserts what the stream relies on: each full
+>   decomposition is 1 to 4 scalars, and one that starts with a mark is
+>   all marks.
+> - `Decomposer` (private) holds a run of 36: a starter's decomposition
+>   and at most 30 marks. Past them it puts a real U+034F in the
+>   output, as the Stream-Safe Text Format does, not an imagined one, so
+>   NFC and NFD of such text hold the joiner.
+> - `Normalizer` (public, `of(bytes, form)`, `next() Scalar`) composes
+>   with a held buffer of 40 and hands out what a new starter makes
+>   final; `NormalForm` is `Nfc | Nfd`.
+> - `is_nfc` is the quick check, word-at-a-time over ASCII; Maybe
+>   counts as not NFC. `is_normalized(bytes, form)` runs the stream
+>   when the quick check cannot say.
+> - `canonically_equal` compares the NFD streams (two NFC texts with
+>   different bytes differ at once); `canonical_order` compares NFC
+>   streams, or bytes when both are NFC; `canonical_hash` is Wyhash of
+>   the bytes when NFC, else of the NFC stream in 64-byte chunks.
+> - `String.compare` takes `ref String`; the `@byte_buffer` overloads of
+>   `==` treat a literal that is not UTF-8 as equal only to its own
+>   bytes. `Character` delegates to its text.
+> - Wyhash had to be fixed first: the old streaming code never
+>   advanced past a 48-byte round (any string over 48 bytes hung in
+>   `hash`) and differed from the one-shot hash. It is now Zig's final
+>   version 4, checked against Zig's vectors in one call and in pieces
+>   (`tests/standard/src/Hash`).
+> - Search under normalization is not done (see the plan).
+> - Tests: `tests/standard/src/Strings/normalization.lilac`, and
+>   `normalization_matches_the_unicode_conformance_file` in
+>   `crates/lilac-cli/tests/unicode.rs` (every `NormalizationTest.txt`
+>   row's NFC/NFD invariants, `==`, `compare` and `hash`, plus every
+>   scalar Part 1 leaves out, Debug and Release).
+
 **Data (generated):**
 
 | Table | Entry |

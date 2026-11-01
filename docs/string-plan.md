@@ -388,6 +388,13 @@ namespace. Panics and their messages go in `tests/run/string_*`.
 
 ### Phase 5: normalization and Swift equality
 
+> **Implemented (2026-11-01).** `Scalar` keeps comparing by value (as
+> Swift's `Unicode.Scalar` does); `String` and `Character` compare
+> canonically. Searching under normalization is deferred: the text
+> functions still match canonically equal text only when it is written
+> the same way. `docs/string-implementation.md`, step 11, has the
+> details.
+
 - `normalize.lilac` implements UAX #15:
   - NFD and NFC, algorithmic Hangul, canonical ordering, composition
     exclusions, and the quick check;
