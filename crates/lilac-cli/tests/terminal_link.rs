@@ -2,7 +2,9 @@
 //! (`GetConsoleScreenBufferInfo` from `kernel32.lib`, the `TIOCGWINSZ`
 //! `ioctl` on Linux, `ioctl` from `libSystem` on macOS), virtual terminal
 //! processing (`SetConsoleMode`), the styles, the cursor and screen
-//! control, and the exit hook that restores the terminal. A missing stub
+//! control, raw mode and its keys (`PeekConsoleInputW`,
+//! `ReadConsoleInputW`, `tcgetattr`, `tcsetattr`, `poll`, Linux's
+//! `ppoll`), and the exit hook that restores the terminal. A missing stub
 //! or a wrong declaration shows up as a failed link.
 //!
 //! The program is built for each native target at `debug` and
@@ -50,6 +52,24 @@ main: function () nothing {
     flush()
     show_cursor()
     leave_alternate_screen()
+    if RawMode.enter() -> raw: RawMode {
+        if raw.read_key_timeout(10) -> key: Optional[KeyEvent] {
+            if key.get() -> pressed: KeyEvent {
+                print_line($\"{pressed}\")
+            }
+        }
+        if raw.read_event_timeout(10) -> event: Optional[Event] {
+            if event.get() -> seen: Event {
+                print_line($\"{seen}\")
+            }
+        }
+        if raw.read_event() -> seen: Event {
+            print_line($\"{seen}\")
+        }
+        if raw.read_key() -> pressed: KeyEvent {
+            print_line($\"{pressed}\")
+        }
+    }
     restore()
 }
 ";

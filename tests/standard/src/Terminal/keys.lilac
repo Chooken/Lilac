@@ -1,0 +1,132 @@
+using Standard
+using Standard.Testing
+using Standard.Collections
+using Standard.Terminal
+
+// The events `bytes` decode to, written out and separated by spaces.
+// When `wait` ends them, a decoder still waiting then times out.
+events_of: function (bytes: UnsafeSlice[Byte], wait: Bool) text: String {
+    text = String.new("")
+    decoder: KeyDecoder = KeyDecoder.new()
+    index: Int = 0
+    loop if index < bytes.get_count() {
+        if decoder.feed(bytes.get(index)) -> event: Event {
+            add_event(ref text, event)
+        }
+        index += 1
+    }
+    if wait and decoder.is_waiting() {
+        if decoder.timeout() -> event: Event {
+            add_event(ref text, event)
+        }
+    }
+}
+
+add_event: function (text: ref String, event: Event) nothing {
+    if not text.is_empty() {
+        text.add(" ")
+    }
+    text.add($"{event}")
+}
+
+// The events of `input`'s bytes, timing out at the end.
+decoded: function (input: String) String => events_of(input.bytes().unsafe_slice(), true)
+
+test "text and the keys that are bytes" {
+    expect_text($"{decoded("aZ 1é")}", "a Z Space 1 é")
+    expect_text($"{decoded("\x0D\x09\x7F\x08")}", "Enter Tab Backspace Backspace")
+    expect_text($"{decoded("\x01\x03\x1A\x00\x1C")}", "Ctrl+a Ctrl+c Ctrl+z Ctrl+Space Ctrl+\\")
+    expect_text($"{decoded("😀")}", "😀")
+}
+
+test "arrows, home and end" {
+    expect_text($"{decoded("\x1B[A\x1B[B\x1B[C\x1B[D")}", "Up Down Right Left")
+    expect_text($"{decoded("\x1B[H\x1B[F\x1BOH\x1BOF")}", "Home End Home End")
+    expect_text($"{decoded("\x1BOA\x1BOD")}", "Up Left")
+}
+
+test "the keys of tilde sequences" {
+    expect_text($"{decoded("\x1B[2~\x1B[3~\x1B[5~\x1B[6~")}", "Insert Delete PageUp PageDown")
+    expect_text($"{decoded("\x1B[1~\x1B[4~\x1B[7~\x1B[8~")}", "Home End Home End")
+}
+
+test "function keys" {
+    expect_text($"{decoded("\x1BOP\x1BOQ\x1BOR\x1BOS")}", "F1 F2 F3 F4")
+    expect_text(
+        $"{decoded("\x1B[15~\x1B[17~\x1B[18~\x1B[19~\x1B[20~\x1B[21~\x1B[23~\x1B[24~")}",
+        "F5 F6 F7 F8 F9 F10 F11 F12"
+    )
+}
+
+test "modifiers come from the second parameter" {
+    expect_text($"{decoded("\x1B[1;5A\x1B[1;2D\x1B[1;3H\x1B[1;8C")}", "Ctrl+Up Shift+Left Alt+Home Ctrl+Alt+Shift+Right")
+    expect_text($"{decoded("\x1B[3;5~\x1B[15;2~\x1B[1;5P")}", "Ctrl+Delete Shift+F5 Ctrl+F1")
+    expect_text($"{decoded("\x1B[Z")}", "Shift+Tab")
+}
+
+test "a key after escape is that key with alt" {
+    expect_text($"{decoded("\x1Bx\x1B\x0D\x1B\x03\x1Bé")}", "Alt+x Alt+Enter Ctrl+Alt+c Alt+é")
+    expect_text($"{decoded("\x1B\x1B[A")}", "Alt+Up")
+}
+
+test "a lone escape is the escape key once the wait ends" {
+    expect_text($"{decoded("\x1B")}", "Escape")
+    expect_text($"{decoded("\x1B\x1B")}", "Alt+Escape")
+    expect_text($"{decoded("\x1B[")}", "Alt+[")
+    expect_text($"{decoded("\x1BO")}", "Alt+O")
+    escape: String = String.new("\x1B")
+    expect_text($"{events_of(escape.bytes().unsafe_slice(), false)}", "")
+}
+
+test "a sequence the wait cuts short gives nothing" {
+    expect_text($"{decoded("\x1B[1;")}", "")
+    expect_text($"{decoded("a\x1B[15")}", "a")
+}
+
+test "an unknown sequence is dropped whole" {
+    expect_text($"{decoded("\x1B[?25hx")}", "x")
+    expect_text($"{decoded("\x1B[99~y\x1B[1;2;3Az")}", "y z")
+    expect_text($"{decoded("\x1BOxq")}", "q")
+}
+
+test "a broken sequence starts over at the next escape" {
+    expect_text($"{decoded("\x1B[1\x1B[A")}", "Up")
+}
+
+test "a bracketed paste is one event" {
+    expect_text($"{decoded("\x1B[200~hi there\x0D\x1B[201~x")}", "paste \"hi there\x0D\" x")
+    expect_text($"{decoded("\x1B[200~a\x1B[2b\x1B[201~")}", "paste \"a\x1B[2b\"")
+    expect_text($"{decoded("\x1B[200~\x1B[201~")}", "paste \"\"")
+}
+
+test "a paste is not cut short by the wait" {
+    expect_text($"{decoded("\x1B[200~half")}", "")
+}
+
+test "bad UTF-8 is the replacement character" {
+    bytes: List[Byte] = List[Byte].new()
+    bytes.add(0xC3 as Byte)
+    bytes.add(0x41 as Byte)
+    bytes.add(0xFF as Byte)
+    expect_text($"{events_of(bytes.get_unsafe_slice(), true)}", "A �")
+}
+
+test "keys compare as characters" {
+    a: KeyEvent = KeyEvent.plain(.Character('q'))
+    expect(a.is_character('q') and not a.is_character('x'))
+    control: KeyEvent = KeyEvent { key = .Character('q'), control = true, alt = false, shift = false }
+    expect(not control.is_character('q'))
+}
+
+test "events write their sizes" {
+    event: Event = .Resize(TerminalSize { rows = 24, columns = 80 })
+    expect_text($"{event}", "resize to 24x80")
+}
+
+test "raw mode needs standard input to be a terminal" {
+    RawMode.enter() else -> why: Standard.Io.Error {
+        expect(why == .Unsupported)
+        return
+    }
+    expect_with(false, "raw mode began on input that is not a terminal")
+}

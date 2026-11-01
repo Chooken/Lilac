@@ -42,6 +42,8 @@ GetConsoleScreenBufferInfo: extern function (hConsoleOutput: ref unknown, lpCons
 SetConsoleMode: extern function (hConsoleHandle: ref unknown, dwMode: @bit32) ok: @bit32
 WriteConsoleW: extern function (hConsoleOutput: ref unknown, lpBuffer: ref unknown, nNumberOfCharsToWrite: @bit32, lpNumberOfCharsWritten: ref @bit32, lpReserved: ref unknown) ok: @bit32
 ReadConsoleW: extern function (hConsoleInput: ref unknown, lpBuffer: ref unknown, nNumberOfCharsToRead: @bit32, lpNumberOfCharsRead: ref @bit32, pInputControl: ref unknown) ok: @bit32
+PeekConsoleInputW: extern function (hConsoleInput: ref unknown, lpBuffer: ref INPUT_RECORD, nLength: @bit32, lpNumberOfEventsRead: ref @bit32) ok: @bit32
+ReadConsoleInputW: extern function (hConsoleInput: ref unknown, lpBuffer: ref INPUT_RECORD, nLength: @bit32, lpNumberOfEventsRead: ref @bit32) ok: @bit32
 GetConsoleOutputCP: extern function () codePage: @bit32
 SetConsoleOutputCP: extern function (wCodePageID: @bit32) ok: @bit32
 
@@ -86,6 +88,19 @@ CONSOLE_SCREEN_BUFFER_INFO: structure {
     wAttributes: @bit16
     srWindow: SMALL_RECT
     dwMaximumWindowSize: COORD
+}
+
+/// `INPUT_RECORD`, its event union read as a `KEY_EVENT_RECORD` (the
+/// largest member, so the size is right for every event: 20 bytes).
+INPUT_RECORD: structure {
+    EventType: @bit16
+    Padding: @bit16
+    bKeyDown: @bit32
+    wRepeatCount: @bit16
+    wVirtualKeyCode: @bit16
+    wVirtualScanCode: @bit16
+    UnicodeChar: @bit16
+    dwControlKeyState: @bit32
 }
 
 SECURITY_ATTRIBUTES: structure {

@@ -78,7 +78,33 @@ SEEK_END: @bit32 => 0x2
 
 // `ioctl` requests (the same on x86-64 and 64-bit Arm).
 TCGETS: @bit_native => 0x5401
+TCSETSW: @bit_native => 0x5403
 TIOCGWINSZ: @bit_native => 0x5413
+
+// `termios` flags (`c_iflag`, `c_oflag`, `c_cflag`, `c_lflag`) and
+// `c_cc` slots.
+IGNBRK: @bit32 => 0x1
+BRKINT: @bit32 => 0x2
+PARMRK: @bit32 => 0x8
+ISTRIP: @bit32 => 0x20
+INLCR: @bit32 => 0x40
+IGNCR: @bit32 => 0x80
+ICRNL: @bit32 => 0x100
+IXON: @bit32 => 0x400
+OPOST: @bit32 => 0x1
+CSIZE: @bit32 => 0x30
+CS8: @bit32 => 0x30
+PARENB: @bit32 => 0x100
+ISIG: @bit32 => 0x1
+ICANON: @bit32 => 0x2
+ECHO: @bit32 => 0x8
+ECHONL: @bit32 => 0x40
+IEXTEN: @bit32 => 0x8000
+VTIME: @bit_native => 0x5
+VMIN: @bit_native => 0x6
+
+// `poll` events.
+POLLIN: @bit16 => 0x1
 
 // `fcntl` commands.
 F_DUPFD: @bit32 => 0x0

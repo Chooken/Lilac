@@ -13,11 +13,11 @@ exports:
                        _ftruncate, _getcwd, _getentropy, _getenv, _getpid, _ioctl, _isatty,
                        _kill, _lseek, _mach_absolute_time, _mach_timebase_info, _madvise,
                        _malloc, _memcmp, _memcpy, _memmove, _memset, _mkdir, _mmap, _mprotect,
-                       _munmap, _nanosleep, _open, _os_unfair_lock_lock,
+                       _munmap, _nanosleep, _open, _os_unfair_lock_lock, _poll,
                        _os_unfair_lock_trylock, _os_unfair_lock_unlock, _pipe, _pread,
                        _pthread_attr_destroy, _pthread_attr_init, _pthread_attr_setstacksize,
                        _pthread_create, _pthread_detach, _pthread_join, _pthread_self,
                        _pthread_threadid_np,
-                       _pwrite, _read, _realloc, _rename, _rmdir, _sched_yield, _sysconf,
+                       _pwrite, _read, _realloc, _rename, _rmdir, _sched_yield, _sysconf, _tcgetattr, _tcsetattr,
                        _unlink, _usleep, _write, dyld_stub_binder ]
 ...

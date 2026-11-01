@@ -139,3 +139,215 @@ terminal_size: function (handle: Handle) result: Result[TerminalSize, Error] {
         result = .Error(.Unsupported)
     }
 }
+
+/// A terminal's input mode, saved to put back: a Windows console mode or
+/// a `termios`. Opaque; `terminal_mode` reads one and `raw_terminal_mode`
+/// makes the raw one from it.
+TerminalMode: structure {
+    private {
+        windows: @bit32
+        linux: Linux.termios
+        mac: MacOs.termios
+    }
+}
+
+/// The input mode of the terminal `handle`: `GetConsoleMode` on Windows,
+/// `ioctl(TCGETS)` on Linux, `tcgetattr` on macOS. Fails when `handle` is
+/// not a terminal, and with `.Unsupported` on a target with no OS.
+terminal_mode: function (handle: Handle) result: Result[TerminalMode, Error] {
+    mode: TerminalMode = empty_terminal_mode()
+    match @builtin.Target.os {
+        .Windows => {
+            if Windows.GetConsoleMode(handle_ptr(handle), ref mode.windows) == Windows.FALSE {
+                result = .Error(error_of_windows(Windows.GetLastError()))
+                return
+            }
+        }
+        .Linux => {
+            answer: @bit_native = Linux.ioctl(fd(handle), Linux.TCGETS, @ptr_to_address(ref mode.linux as ref unknown))
+            if Linux.is_error(answer) {
+                result = .Error(error_of_errno(Linux.errno_of(answer)))
+                return
+            }
+        }
+        .MacOs => {
+            if MacOs.tcgetattr(fd(handle), ref mode.mac) == 0xFFFFFFFF {
+                result = .Error(error_of_errno(MacOs.errno()))
+                return
+            }
+        }
+    } else {
+        result = .Error(.Unsupported)
+        return
+    }
+    result = .Ok(mode)
+}
+
+/// Sets the input mode of the terminal `handle` to `mode`, once output
+/// written so far has drained: `SetConsoleMode` on Windows,
+/// `ioctl(TCSETSW)` on Linux, `tcsetattr(TCSADRAIN)` on macOS.
+set_terminal_mode: function (handle: Handle, mode: TerminalMode) error: Optional[Error] {
+    error = .None
+    match @builtin.Target.os {
+        .Windows => {
+            if Windows.SetConsoleMode(handle_ptr(handle), mode.windows) == Windows.FALSE {
+                error = .Some(error_of_windows(Windows.GetLastError()))
+            }
+        }
+        .Linux => {
+            answer: @bit_native = Linux.ioctl(fd(handle), Linux.TCSETSW, @ptr_to_address(ref mode.linux as ref unknown))
+            if Linux.is_error(answer) {
+                error = .Some(error_of_errno(Linux.errno_of(answer)))
+            }
+        }
+        .MacOs => {
+            if MacOs.tcsetattr(fd(handle), MacOs.TCSADRAIN, ref mode.mac) == 0xFFFFFFFF {
+                error = .Some(error_of_errno(MacOs.errno()))
+            }
+        }
+    } else {
+        error = .Some(.Unsupported)
+    }
+}
+
+/// `mode` made raw: keys arrive one at a time as they are pressed, not
+/// echoed, with no line editing and no signal keys (Ctrl+C is a byte).
+/// On Windows: no line, echo or processed input, and virtual terminal
+/// input on, so keys arrive as the escape sequences Unix terminals send.
+/// Elsewhere the input flags `cfmakeraw` clears, with `VMIN` 1 and
+/// `VTIME` 0; output processing (`OPOST`) stays on, so `\n` still starts
+/// a new line.
+raw_terminal_mode: function (mode: TerminalMode) raw: TerminalMode {
+    raw = mode
+    match @builtin.Target.os {
+        .Windows => {
+            off: @bit32 = @bit_or_32(@bit_or_32(Windows.ENABLE_LINE_INPUT, Windows.ENABLE_ECHO_INPUT), Windows.ENABLE_PROCESSED_INPUT)
+            raw.windows = @bit_or_32(@bit_and_32(mode.windows, @bit_not_32(off)), Windows.ENABLE_VIRTUAL_TERMINAL_INPUT)
+        }
+        .Linux => {
+            input_off: @bit32 = @bit_or_32(
+                @bit_or_32(@bit_or_32(Linux.IGNBRK, Linux.BRKINT), @bit_or_32(Linux.PARMRK, Linux.ISTRIP)),
+                @bit_or_32(@bit_or_32(Linux.INLCR, Linux.IGNCR), @bit_or_32(Linux.ICRNL, Linux.IXON))
+            )
+            local_off: @bit32 = @bit_or_32(@bit_or_32(@bit_or_32(Linux.ECHO, Linux.ECHONL), @bit_or_32(Linux.ICANON, Linux.ISIG)), Linux.IEXTEN)
+            raw.linux.c_iflag = @bit_and_32(mode.linux.c_iflag, @bit_not_32(input_off))
+            raw.linux.c_lflag = @bit_and_32(mode.linux.c_lflag, @bit_not_32(local_off))
+            raw.linux.c_cflag = @bit_or_32(@bit_and_32(mode.linux.c_cflag, @bit_not_32(@bit_or_32(Linux.CSIZE, Linux.PARENB))), Linux.CS8)
+            @array_at(ref raw.linux.c_cc, Linux.VMIN) = 0x1
+            @array_at(ref raw.linux.c_cc, Linux.VTIME) = 0x0
+        }
+        .MacOs => {
+            input_off: @bit_native = @bit_or_native(
+                @bit_or_native(@bit_or_native(MacOs.IGNBRK, MacOs.BRKINT), @bit_or_native(MacOs.PARMRK, MacOs.ISTRIP)),
+                @bit_or_native(@bit_or_native(MacOs.INLCR, MacOs.IGNCR), @bit_or_native(MacOs.ICRNL, MacOs.IXON))
+            )
+            local_off: @bit_native = @bit_or_native(@bit_or_native(@bit_or_native(MacOs.ECHO, MacOs.ECHONL), @bit_or_native(MacOs.ICANON, MacOs.ISIG)), MacOs.IEXTEN)
+            raw.mac.c_iflag = @bit_and_native(mode.mac.c_iflag, @bit_not_native(input_off))
+            raw.mac.c_lflag = @bit_and_native(mode.mac.c_lflag, @bit_not_native(local_off))
+            raw.mac.c_cflag = @bit_or_native(@bit_and_native(mode.mac.c_cflag, @bit_not_native(@bit_or_native(MacOs.CSIZE, MacOs.PARENB))), MacOs.CS8)
+            @array_at(ref raw.mac.c_cc, MacOs.VMIN) = 0x1
+            @array_at(ref raw.mac.c_cc, MacOs.VTIME) = 0x0
+        }
+    } else {
+    }
+}
+
+/// Whether input arrives on `handle` within `millis` milliseconds (0
+/// only looks): `poll` on Linux and macOS. A Windows console is waited
+/// on with `WaitForSingleObject`, and events that give no character (key
+/// releases, focus, mouse, resizes) are taken off it, so true means a
+/// read will not wait. True too when the check itself fails, so the read
+/// reports why; on Windows a handle that is not a console is always
+/// ready.
+wait_readable: function (handle: Handle, millis: @bit32) ready: Bool {
+    ready = true
+    match @builtin.Target.os {
+        .Windows => {
+            if not is_terminal(handle) {
+                return
+            }
+            start: @bit64 = monotonic_nanos()
+            limit: @bit64 = @extend_zero(millis)
+            loop {
+                elapsed: @bit64 = @i_div_u_64(@i_sub_64(monotonic_nanos(), start), 0xF4240)
+                remaining: @bit32 = 0x0
+                if @i_less_than_u_64(elapsed, limit) {
+                    remaining = @truncate(@i_sub_64(limit, elapsed))
+                }
+                answer: @bit32 = Windows.WaitForSingleObject(handle_ptr(handle), remaining)
+                if answer == Windows.WAIT_TIMEOUT {
+                    ready = false
+                    return
+                }
+                if answer != Windows.WAIT_OBJECT_0 {
+                    return
+                }
+                records: @array(Windows.INPUT_RECORD, 16) = @array(Windows.INPUT_RECORD, 16) {}
+                got: @bit32 = 0x0
+                if Windows.PeekConsoleInputW(handle_ptr(handle), @array_at(ref records, 0x0), 0x10, ref got) == Windows.FALSE {
+                    return
+                }
+                index: @bit32 = 0x0
+                loop if @i_less_than_u_32(index, got) {
+                    record: Windows.INPUT_RECORD = @array_at(ref records, @extend_zero(index))
+                    if record.EventType == Windows.KEY_EVENT and record.bKeyDown != 0x0 and record.UnicodeChar != 0x0 {
+                        return
+                    }
+                    index = @i_add_32(index, 0x1)
+                }
+                // None gives a character: take them off and wait again.
+                if Windows.ReadConsoleInputW(handle_ptr(handle), @array_at(ref records, 0x0), got, ref got) == Windows.FALSE {
+                    return
+                }
+                if remaining == 0x0 {
+                    ready = false
+                    return
+                }
+            }
+        }
+        .Linux => {
+            poll: Linux.pollfd = Linux.pollfd { fd = fd(handle), events = Linux.POLLIN, revents = 0x0 }
+            timeout: Linux.Timespec = Linux.Timespec {
+                tv_sec = @extend_zero(@i_div_u_32(millis, 0x3E8))
+                tv_nsec = @i_mul_64(@extend_zero(@i_mod_u_32(millis, 0x3E8)), 0xF4240)
+            }
+            answer: @bit_native = Linux.ppoll(ref poll as ref unknown, 0x1, ref timeout as ref unknown, null(), 0x8)
+            if answer == 0x0 {
+                ready = false
+            }
+        }
+        .MacOs => {
+            poll: MacOs.pollfd = MacOs.pollfd { fd = fd(handle), events = MacOs.POLLIN, revents = 0x0 }
+            if MacOs.poll(ref poll, 0x1, millis) == 0x0 {
+                ready = false
+            }
+        }
+    } else {
+    }
+}
+
+private {
+    /// A zeroed mode, to read one into.
+    empty_terminal_mode: function () mode: TerminalMode {
+        mode = TerminalMode {
+            windows = 0x0
+            linux = Linux.termios {
+                c_iflag = 0x0
+                c_oflag = 0x0
+                c_cflag = 0x0
+                c_lflag = 0x0
+                c_line = 0x0
+                c_cc = @array(@bit8, 19) {}
+            }
+            mac = MacOs.termios {
+                c_iflag = 0x0
+                c_oflag = 0x0
+                c_cflag = 0x0
+                c_lflag = 0x0
+                c_cc = @array(@bit8, 20) {}
+                c_ispeed = 0x0
+                c_ospeed = 0x0
+            }
+        }
+    }
+}

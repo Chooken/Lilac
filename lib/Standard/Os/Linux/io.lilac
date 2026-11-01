@@ -23,6 +23,10 @@ ftruncate: function (fd: @bit32, length: @bit_native) @bit_native => @linux_sysc
 
 ioctl: function (fd: @bit32, request: @bit_native, argument: @bit_native) @bit_native => @linux_syscall(call_number(16, 29), @extend_sign(fd), request, argument, 0x0, 0x0, 0x0)
 
+/// `poll` on x86-64 and 64-bit Arm alike (Arm has no `poll`); `tmo_p` is
+/// a `Timespec`, null to wait forever, and `sigmask` null.
+ppoll: function (fds: ref unknown, nfds: @bit_native, tmo_p: ref unknown, sigmask: ref unknown, sigsetsize: @bit_native) @bit_native => @linux_syscall(call_number(271, 73), @ptr_to_address(fds), nfds, @ptr_to_address(tmo_p), @ptr_to_address(sigmask), sigsetsize, 0x0)
+
 fcntl: function (fd: @bit32, cmd: @bit32, argument: @bit_native) @bit_native => @linux_syscall(call_number(72, 25), @extend_sign(fd), @extend_zero(cmd), argument, 0x0, 0x0, 0x0)
 
 dup: function (oldfd: @bit32) @bit_native => @linux_syscall(call_number(32, 23), @extend_sign(oldfd), 0x0, 0x0, 0x0, 0x0, 0x0)
@@ -86,4 +90,22 @@ Statx: structure {
     stx_dio_mem_align: @bit32
     stx_dio_offset_align: @bit32
     spare3: @array(@bit64, 12)
+}
+
+/// The kernel's `struct termios` (36 bytes; glibc's is larger), which
+/// `ioctl(TCGETS)` and `ioctl(TCSETSW)` read and write.
+termios: structure {
+    c_iflag: @bit32
+    c_oflag: @bit32
+    c_cflag: @bit32
+    c_lflag: @bit32
+    c_line: @bit8
+    c_cc: @array(@bit8, 19)
+}
+
+/// `struct pollfd`.
+pollfd: structure {
+    fd: @bit32
+    events: @bit16
+    revents: @bit16
 }

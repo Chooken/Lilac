@@ -5,15 +5,18 @@
 // middle of a change can still restore.
 
 using Standard.Io as Io
+using Standard.Os as Os
 
 /// Undoes what this program changed about the terminal, newest change
-/// first: shows a hidden cursor, leaves the alternate screen, and resets
-/// the style. Runs by itself at exit; call it to give the terminal back
-/// sooner.
+/// first: turns bracketed paste off, shows a hidden cursor, leaves the
+/// alternate screen, resets the style, and puts the input mode a
+/// `RawMode` changed back. Runs by itself at exit; call it to give the
+/// terminal back sooner.
 restore: function () nothing {
     if not changed.get_then_swap(false) {
         return
     }
+    leave_paste()
     if cursor_hidden.get_then_swap(false) {
         Io.print(Cursor.SHOW)
     }
@@ -21,6 +24,7 @@ restore: function () nothing {
         Io.print(Screen.LEAVE_ALTERNATE)
     }
     Io.print(RESET)
+    restore_input()
 }
 
 private {
@@ -30,6 +34,39 @@ private {
     registered: Sync.AtomicBool = Sync.AtomicBool.new(false)
     cursor_hidden: Sync.AtomicBool = Sync.AtomicBool.new(false)
     alternate: Sync.AtomicBool = Sync.AtomicBool.new(false)
+    bracketed_paste: Sync.AtomicBool = Sync.AtomicBool.new(false)
+    /// Whether a `RawMode` is live, so `enter` makes one at a time.
+    raw_on: Sync.AtomicBool = Sync.AtomicBool.new(false)
+    /// Whether `saved_input` holds the input mode to put back. Set after
+    /// `saved_input` is written.
+    input_saved: Sync.AtomicBool = Sync.AtomicBool.new(false)
+    saved_input: Os.TerminalMode
+
+    /// Turns bracketed paste off, if it is on.
+    leave_paste: function () nothing {
+        if bracketed_paste.get_then_swap(false) {
+            Io.print(PASTE_OFF)
+        }
+    }
+
+    /// Puts back the input mode raw mode replaced, if it did.
+    restore_input: function () nothing {
+        if input_saved.get_then_swap(false) {
+            Os.set_terminal_mode(Os.standard_input(), saved_input)
+        }
+    }
+
+    /// Leaves raw mode: what a `RawMode` changed, put back.
+    leave_raw: function () nothing {
+        leave_paste()
+        restore_input()
+        raw_on.set(false)
+    }
+
+    /// Bracketed paste on and off: pasted text comes between
+    /// `ESC [ 200~` and `ESC [ 201~`.
+    PASTE_ON: Control => Control.mode(2004, "h")
+    PASTE_OFF: Control => Control.mode(2004, "l")
 
     /// Notes that the terminal is changed, making `restore` an exit hook
     /// the first time.

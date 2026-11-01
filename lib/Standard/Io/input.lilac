@@ -35,6 +35,30 @@ StandardInput: structure {
     /// A reader over standard input, through the same buffer as
     /// `read_line`, so the two can take turns.
     reader: function (self) Reader => Reader.over[StandardInputTarget](ref standard_input_target, ref input_table)
+
+    /// Whether bytes are read in and waiting, so `read_raw` hands them
+    /// out without waiting for input.
+    has_buffered: function (self) buffered: Bool {
+        guard: Sync.MutexGuard[Optional[StandardInputState]] = standard_in.lock()
+        input: ref StandardInputState = set_up_input(guard.value())
+        buffered = input.buffer.start < input.buffer.end or input.source.start < input.source.end
+    }
+
+    /// For a terminal in raw mode (`Standard.Terminal.RawMode`): the
+    /// bytes read in and waiting, else one read of whatever arrives
+    /// (waiting for at least one byte), after flushing standard output.
+    /// No line handling: on a Windows console Ctrl+Z is a byte, not the
+    /// end of the input.
+    read_raw: function (self, into: UnsafeSlice[Byte]) result: Result[Int, Error] {
+        flush_standard()
+        guard: Sync.MutexGuard[Optional[StandardInputState]] = standard_in.lock()
+        input: ref StandardInputState = set_up_input(guard.value())
+        if input.buffer.start < input.buffer.end {
+            result = input.buffer.read(into)
+            return
+        }
+        result = input.source.read_with(into, true)
+    }
 }
 
 /// Standard input, to read lines or bytes from.
@@ -152,7 +176,11 @@ private {
 
         /// The table's `read`: one system call, or converted console
         /// input.
-        read: function (self, into: UnsafeSlice[Byte]) result: Result[Int, Error] {
+        read: function (self, into: UnsafeSlice[Byte]) Result[Int, Error] => self.read_with(into, false)
+
+        /// `read`; when `raw`, a console's Ctrl+Z is a byte, not the end
+        /// of the input.
+        read_with: function (self, into: UnsafeSlice[Byte], raw: Bool) result: Result[Int, Error] {
 
             if not self.console {
                 got: @bit_native = Os.read(self.handle, into.base() as ref unknown, into.get_count() as @bit_native).get() else -> error: Error {
@@ -164,7 +192,7 @@ private {
             }
 
             loop if self.start == self.end {
-                more: Bool = self.read_console() else -> error: Error {
+                more: Bool = self.read_console(raw) else -> error: Error {
                     result = .Error(error)
                     return
                 }
@@ -186,8 +214,9 @@ private {
         /// Reads units from the console and converts them into the
         /// pending bytes, which may come out empty (a read of only a high
         /// surrogate). False at the end of the input: a read of nothing,
-        /// or Ctrl+Z (`0x1A`) at the start of a line, as C reads it.
-        read_console: function (self) more: Bool else error: Error {
+        /// or Ctrl+Z (`0x1A`) at the start of a line, as C reads it,
+        /// unless `raw`.
+        read_console: function (self, raw: Bool) more: Bool else error: Error {
 
             units: @array(@bit16, 0x200) = @array(@bit16, 0x200) {}
             got: @bit_native = Os.read_console(self.handle, @array_at(ref units, 0x0), CONSOLE_READ_UNITS as @bit_native).get() else -> read_error: Error {
@@ -253,7 +282,7 @@ private {
                 return
             }
 
-            if self.line_start and self.pending_view().get(0) == 0x1A as Byte {
+            if not raw and self.line_start and self.pending_view().get(0) == 0x1A as Byte {
                 self.end = 0
                 more = false
                 return

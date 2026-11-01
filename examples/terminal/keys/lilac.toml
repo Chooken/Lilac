@@ -1,0 +1,12 @@
+# A hand-run check of Standard.Terminal's raw mode: prints each key,
+# paste and resize as it arrives. Escape or Ctrl+C stops it.
+
+[project]
+name = "keys_demo"
+root = "src"
+
+[build]
+target = "host"
+
+[libraries]
+Standard = "../../../lib/Standard"

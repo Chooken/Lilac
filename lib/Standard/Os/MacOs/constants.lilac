@@ -39,6 +39,34 @@ FD_CLOEXEC: @bit32 => 0x1
 // `ioctl` requests.
 TIOCGWINSZ: @bit_native => 0x40087468
 
+// `tcsetattr` actions.
+TCSADRAIN: @bit32 => 0x1
+
+// `termios` flags (`c_iflag`, `c_oflag`, `c_cflag`, `c_lflag`) and
+// `c_cc` slots.
+IGNBRK: @bit_native => 0x1
+BRKINT: @bit_native => 0x2
+PARMRK: @bit_native => 0x8
+ISTRIP: @bit_native => 0x20
+INLCR: @bit_native => 0x40
+IGNCR: @bit_native => 0x80
+ICRNL: @bit_native => 0x100
+IXON: @bit_native => 0x200
+OPOST: @bit_native => 0x1
+CSIZE: @bit_native => 0x300
+CS8: @bit_native => 0x300
+PARENB: @bit_native => 0x1000
+ECHO: @bit_native => 0x8
+ECHONL: @bit_native => 0x10
+ISIG: @bit_native => 0x80
+ICANON: @bit_native => 0x100
+IEXTEN: @bit_native => 0x400
+VMIN: @bit_native => 0x10
+VTIME: @bit_native => 0x11
+
+// `poll` events.
+POLLIN: @bit16 => 0x1
+
 // `mmap` protections and flags.
 PROT_NONE: @bit32 => 0x0
 PROT_READ: @bit32 => 0x1

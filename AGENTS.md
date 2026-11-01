@@ -416,7 +416,7 @@
   feed standard input with `// stdin:` (a line, newline added) or
   `// stdin-raw:` (exact bytes, with `\n`, `\r`, `\t`, `\\`, `\xHH`
   escapes); with neither it is empty (`crates/lilac-cli/tests/run.rs`).
-- Terminal output (`docs/terminal-plan.md`, phases 1 and 2): a `Formatter`
+- Terminal output (`docs/terminal-plan.md`, phases 1 to 3): a `Formatter`
   carries the `TerminalSupport` (`format.lilac`: `ColorDepth` and whether
   cursor control works) of its destination, set by `over_terminal` and
   read by `terminal_support()`; `over` is `TerminalSupport.PLAIN`, so
@@ -455,10 +455,24 @@
   newest first), called by `Runtime`'s `@exit` and `Process.exit` before
   `flush_standard` (which stays a flush) and by `@compiler_print` before
   a panic message, so the message is not wiped with the alternate
-  screen (`tests/run/exit_hooks_before_panic`). Tests:
-  `tests/standard/src/Terminal`, `Io/exit_hooks`, and
-  `tests/terminal_link.rs` (cross-links Terminal for the six native
-  targets).
+  screen (`tests/run/exit_hooks_before_panic`). Raw mode (phase 3):
+  `Os.terminal_mode`/`set_terminal_mode`/`raw_terminal_mode` (an opaque
+  `TerminalMode`: the console mode, or Linux's or Darwin's `termios`;
+  raw is `cfmakeraw`'s input, local and size flags with `OPOST` left on,
+  so `
+` still returns, and on Windows virtual terminal input) and
+  `wait_readable` (`poll`/`ppoll`; Windows waits on the console and
+  takes off events that give no character). `keys.lilac` is the pure
+  decoder (`KeyDecoder.feed` a byte at a time, `timeout` after a
+  50 ms quiet, `is_waiting`) of `Key`/`KeyEvent`/`Event` (`Paste` from
+  bracketed paste, `Resize`); `raw.lilac`'s `RawMode` (move-only, one
+  at a time through `state.lilac`'s `raw_on`) reads through
+  `Io.StandardInput.read_raw`/`has_buffered`, polls the size every
+  100 ms, and its drop (and `restore`) turns bracketed paste off and
+  puts the saved input mode back. Ctrl+C is a key there. Tests:
+  `tests/standard/src/Terminal` (`keys.lilac`: the decoder),
+  `Io/exit_hooks`, `tests/terminal_link.rs` (cross-links Terminal for
+  the six native targets), and by hand `examples/terminal/keys`.
 - `Standard.Sync` locks (`docs/mutex-plan.md`): `RawMutex` is the
   futex mutex over one zeroed `@bit32` (unlocked, locked, contended:
   Drepper's three states, after Rust's), plus an `owner` thread id

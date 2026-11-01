@@ -50,8 +50,10 @@ EXPORTS
     InitializeSRWLock
     MoveFileExW
     MultiByteToWideChar
+    PeekConsoleInputW
     QueryPerformanceCounter
     QueryPerformanceFrequency
+    ReadConsoleInputW
     ReadConsoleW
     ReadFile
     ReleaseSRWLockExclusive

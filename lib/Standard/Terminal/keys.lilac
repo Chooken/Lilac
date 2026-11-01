@@ -1,0 +1,569 @@
+// Keys and events, and the decoder that reads them from the bytes a
+// terminal sends. Every terminal sends the same escape sequences for the
+// keys that are not text (a Windows console too, in raw mode, with
+// virtual terminal input on), so one decoder serves every system. It is
+// pure, bytes in and events out, so it is tested without a terminal.
+
+using Standard.Collections
+
+/// A key: a printable character, or one of the keys that are not text.
+Key: either {
+    /// A printable key, or a letter pressed with Ctrl (`control` is set).
+    Character: Scalar
+    Enter
+    Tab
+    Backspace
+    Escape
+    Up
+    Down
+    Left
+    Right
+    Home
+    End
+    PageUp
+    PageDown
+    Insert
+    Delete
+    /// F1 to F12.
+    Function: Uint8
+}
+
+/// A key press and the modifier keys held with it. Terminals report
+/// Shift only with the keys that are not text: Shift+A is
+/// `.Character('A')`.
+KeyEvent: structure {
+    key: Key
+    control: Bool
+    alt: Bool
+    shift: Bool
+
+    /// `key` pressed alone.
+    plain: function (key: Key) KeyEvent => KeyEvent { key = key, control = false, alt = false, shift = false }
+
+    /// Whether this is the character `scalar` with no modifier keys.
+    is_character: function (self, scalar: Scalar) is: Bool {
+        is = false
+        if self.control or self.alt {
+            return
+        }
+        match self.key {
+            .Character -> pressed: Scalar => is = pressed == scalar
+        } else {
+        }
+    }
+}
+
+/// The key's name: the character itself (`Space` for a space), or
+/// `Enter`, `Up`, `F5`, ...
+@format: function (key: ref Key, out: ref Formatter) nothing {
+    match key {
+        .Character -> scalar: Scalar => {
+            if scalar == ' ' {
+                out.write_bytes("Space")
+            } else {
+                out.write($"{scalar}")
+            }
+        }
+        .Enter => out.write_bytes("Enter")
+        .Tab => out.write_bytes("Tab")
+        .Backspace => out.write_bytes("Backspace")
+        .Escape => out.write_bytes("Escape")
+        .Up => out.write_bytes("Up")
+        .Down => out.write_bytes("Down")
+        .Left => out.write_bytes("Left")
+        .Right => out.write_bytes("Right")
+        .Home => out.write_bytes("Home")
+        .End => out.write_bytes("End")
+        .PageUp => out.write_bytes("PageUp")
+        .PageDown => out.write_bytes("PageDown")
+        .Insert => out.write_bytes("Insert")
+        .Delete => out.write_bytes("Delete")
+        .Function -> number: Uint8 => out.write($"F{number}")
+    }
+}
+
+/// The key with its modifiers first: `Ctrl+c`, `Alt+Shift+Up`.
+@format: function (event: ref KeyEvent, out: ref Formatter) nothing {
+    if event.control {
+        out.write_bytes("Ctrl+")
+    }
+    if event.alt {
+        out.write_bytes("Alt+")
+    }
+    if event.shift {
+        out.write_bytes("Shift+")
+    }
+    out.write($"{event.key}")
+}
+
+/// Something that happened at the terminal.
+Event: either {
+    /// A key was pressed.
+    Key: KeyEvent
+    /// The terminal changed size.
+    Resize: TerminalSize
+    /// Text was pasted: the whole text at once, not a stream of keys.
+    Paste: String
+}
+
+/// The key (`Ctrl+c`), `resize to 24x80` (rows, then columns), or
+/// `paste "text"`.
+@format: function (event: ref Event, out: ref Formatter) nothing {
+    match event {
+        .Key -> key: KeyEvent => out.write($"{key}")
+        .Resize -> size: TerminalSize => out.write($"resize to {size.rows}x{size.columns}")
+        .Paste -> text: String => out.write($"paste \"{text}\"")
+    }
+}
+
+/// Turns the bytes a terminal sends into events, one byte at a time.
+///
+///     decoder: KeyDecoder = KeyDecoder.new()
+///     if decoder.feed(byte) -> event: Event { ... }
+///
+/// A byte that ends a key gives its event; one that starts or continues
+/// an escape sequence gives none yet. An Escape key and the start of a
+/// sequence begin with the same byte, so after it the reader waits a
+/// moment (`is_waiting`) and calls `timeout` when nothing more came.
+KeyDecoder: structure {
+
+    private {
+        state: DecodeState
+        /// Alt was held: the key came after an extra `ESC`.
+        alt: Bool
+        /// A UTF-8 sequence so far, and how long it is.
+        utf8: @array(Byte, 4)
+        utf8_count: Int
+        utf8_length: Int
+        /// A control sequence's parameters (`ESC [ 1 ; 5 A` has 1 and
+        /// 5): how many have begun, and the first two.
+        parameter_count: Int
+        first: Int
+        second: Int
+        /// The sequence is not one this decoder knows: it is dropped at
+        /// its final byte.
+        unrecognized: Bool
+        /// Pasted text so far, and how much of the end marker
+        /// (`ESC [ 201 ~`) its last bytes are.
+        pasted: List[Byte]
+        paste_end: Int
+    }
+
+    /// A decoder between keys.
+    new: function () KeyDecoder => KeyDecoder {
+        state = .Ground
+        alt = false
+        utf8 = @array(Byte, 4) {}
+        utf8_count = 0
+        utf8_length = 0
+        parameter_count = 0
+        first = 0
+        second = 0
+        unrecognized = false
+        pasted = List[Byte].new()
+        paste_end = 0
+    }
+
+    /// Whether the bytes so far may be a key or its start: when nothing
+    /// more comes soon (50 ms is usual), `timeout` says what they were.
+    is_waiting: function (self) waiting: Bool {
+        waiting = true
+        match self.state {
+            .Ground => waiting = false
+            .Paste => waiting = false
+        } else {
+        }
+    }
+
+    /// Reads `byte`: the event it completes, or nothing when it starts or
+    /// continues one, or ends one this decoder drops.
+    feed: function (self, byte: Byte) event: Event else nothing {
+        value: Int = byte as Int
+        match self.state {
+            .Ground => {
+                found: Event = self.ground(value) else {
+                    fail
+                }
+                event = found
+            }
+            .Escape => {
+                found: Event = self.after_escape(value) else {
+                    fail
+                }
+                event = found
+            }
+            .Csi => {
+                found: Event = self.control_sequence(value) else {
+                    fail
+                }
+                event = found
+            }
+            .Ss3 => {
+                self.state = .Ground
+                key: Key = ss3_key(value) else {
+                    self.alt = false
+                    fail
+                }
+                event = self.key_event(key, 1)
+            }
+            .Utf8 => {
+                found: Event = self.continue_utf8(byte) else {
+                    fail
+                }
+                event = found
+            }
+            .Paste => {
+                found: Event = self.paste_byte(byte) else {
+                    fail
+                }
+                event = found
+            }
+        }
+    }
+
+    /// Nothing came after the bytes `is_waiting` was true for: a lone
+    /// `ESC` is the Escape key, `ESC [` Alt+[ and `ESC O` Alt+O; a
+    /// sequence cut short gives nothing.
+    timeout: function (self) event: Event else nothing {
+        state: DecodeState = self.state
+        self.state = .Ground
+        alt: Bool = self.alt
+        self.alt = false
+        match state {
+            .Escape => event = .Key(KeyEvent { key = .Escape, control = false, alt = alt, shift = false })
+            .Csi => {
+                if self.parameter_count > 0 or self.unrecognized {
+                    fail
+                }
+                event = .Key(KeyEvent { key = .Character('['), control = false, alt = true, shift = false })
+            }
+            .Ss3 => event = .Key(KeyEvent { key = .Character('O'), control = false, alt = true, shift = false })
+        } else {
+            fail
+        }
+    }
+
+    private {
+
+        /// A byte between keys.
+        ground: function (self, value: Int) event: Event else nothing {
+            if value == 0x1B as Int {
+                self.state = .Escape
+                fail
+            }
+            if value >= 0x80 {
+                if self.start_utf8(value) {
+                    fail
+                }
+                event = .Key(self.character_event(Scalar.REPLACEMENT))
+                return
+            }
+            event = self.byte_event(value)
+        }
+
+        /// The event of the ASCII byte `value`, with Alt when it came
+        /// after an `ESC`.
+        byte_event: function (self, value: Int) event: Event {
+            alt: Bool = self.alt
+            self.alt = false
+            event = .Key(KeyEvent { key = .Character(' '), control = false, alt = alt, shift = false })
+            if value == 0x0D as Int {
+                event = .Key(KeyEvent { key = .Enter, control = false, alt = alt, shift = false })
+            } else if value == 0x09 as Int {
+                event = .Key(KeyEvent { key = .Tab, control = false, alt = alt, shift = false })
+            } else if value == 0x7F as Int or value == 0x08 as Int {
+                event = .Key(KeyEvent { key = .Backspace, control = false, alt = alt, shift = false })
+            } else if value == 0 as Int {
+                // Ctrl+Space (or Ctrl+@).
+                event = .Key(KeyEvent { key = .Character(' '), control = true, alt = alt, shift = false })
+            } else if value <= 0x1A {
+                // Ctrl+A to Ctrl+Z.
+                event = .Key(KeyEvent { key = .Character(scalar_of(0x60 + value)), control = true, alt = alt, shift = false })
+            } else if value < 0x20 {
+                // Ctrl+\, Ctrl+], Ctrl+^ and Ctrl+_.
+                event = .Key(KeyEvent { key = .Character(scalar_of(0x40 + value)), control = true, alt = alt, shift = false })
+            } else {
+                event = .Key(KeyEvent { key = .Character(scalar_of(value)), control = false, alt = alt, shift = false })
+            }
+        }
+
+        /// The key `scalar` with the Alt this decoder saw.
+        character_event: function (self, scalar: Scalar) event: KeyEvent {
+            event = KeyEvent { key = .Character(scalar), control = false, alt = self.alt, shift = false }
+            self.alt = false
+        }
+
+        /// A byte after `ESC`.
+        after_escape: function (self, value: Int) event: Event else nothing {
+            if value == 0x5B as Int {
+                self.state = .Csi
+                self.parameter_count = 0
+                self.first = 0
+                self.second = 0
+                self.unrecognized = false
+                fail
+            }
+            if value == 0x4F as Int {
+                self.state = .Ss3
+                fail
+            }
+            if value == 0x1B as Int {
+                if self.alt {
+                    // `ESC ESC ESC`: Alt+Escape, and a new start.
+                    event = .Key(KeyEvent { key = .Escape, control = false, alt = true, shift = false })
+                    self.alt = false
+                    return
+                }
+                self.alt = true
+                fail
+            }
+            self.state = .Ground
+            self.alt = true
+            found: Event = self.ground(value) else {
+                fail
+            }
+            event = found
+        }
+
+        /// A byte of a control sequence (`ESC [`): a parameter digit, a
+        /// `;`, or the final byte that says what it is.
+        control_sequence: function (self, value: Int) event: Event else nothing {
+            if value >= 0x30 and value <= 0x39 {
+                digit: Int = value - 0x30
+                if self.parameter_count == 0 as Int {
+                    self.parameter_count = 1
+                }
+                if self.parameter_count == 1 as Int and self.first < 10000 {
+                    self.first = self.first * 10 + digit
+                } else if self.parameter_count == 2 as Int and self.second < 10000 {
+                    self.second = self.second * 10 + digit
+                }
+                fail
+            }
+            if value == 0x3B as Int {
+                // An empty first parameter is the default.
+                self.parameter_count = Int.max(self.parameter_count, 1) + 1
+                fail
+            }
+            if value >= 0x20 and value < 0x40 {
+                // Private markers (`?`, `<`) and intermediates: not a key.
+                self.unrecognized = true
+                fail
+            }
+            if value < 0x20 or value > 0x7E {
+                // Not part of a sequence: the sequence is broken off.
+                self.state = .Ground
+                self.alt = false
+                if value == 0x1B as Int {
+                    self.state = .Escape
+                }
+                fail
+            }
+
+            self.state = .Ground
+            if self.unrecognized or self.parameter_count > 2 {
+                self.alt = false
+                fail
+            }
+            modifiers: Int = if self.parameter_count >= 2 then self.second else 1
+
+            if value == 0x7E as Int {
+                if self.first == 200 as Int {
+                    self.alt = false
+                    self.state = .Paste
+                    self.paste_end = 0
+                    fail
+                }
+                key: Key = tilde_key(self.first) else {
+                    self.alt = false
+                    fail
+                }
+                event = self.key_event(key, modifiers)
+                return
+            }
+            if value == 0x5A as Int {
+                event = .Key(KeyEvent { key = .Tab, control = false, alt = self.alt, shift = true })
+                self.alt = false
+                return
+            }
+            key: Key = ss3_key(value) else {
+                self.alt = false
+                fail
+            }
+            event = self.key_event(key, modifiers)
+        }
+
+        /// `key` with the modifiers of a sequence's parameter: 1 more
+        /// than bits for Shift (1), Alt (2) and Ctrl (4).
+        key_event: function (self, key: Key, modifiers: Int) event: Event {
+            bits: Int = Int.max(modifiers - 1, 0)
+            event = .Key(KeyEvent {
+                key = key
+                control = bits / 4 % 2 == 1 as Int
+                alt = self.alt or bits / 2 % 2 == 1 as Int
+                shift = bits % 2 == 1 as Int
+            })
+            self.alt = false
+        }
+
+        /// The first byte of a UTF-8 sequence: waits for the rest. False
+        /// (with nothing to wait for) for a byte no sequence starts with.
+        start_utf8: function (self, value: Int) started: Bool {
+            started = false
+            length: Int = 0
+            if value >= 0xC2 and value <= 0xDF {
+                length = 2
+            } else if value >= 0xE0 and value <= 0xEF {
+                length = 3
+            } else if value >= 0xF0 and value <= 0xF4 {
+                length = 4
+            } else {
+                return
+            }
+            started = true
+            self.state = .Utf8
+            self.utf8_length = length
+            self.utf8_count = 1
+            @array_at(ref self.utf8, 0x0) = value.to_uint8_wrapping()
+        }
+
+        /// A byte after a UTF-8 sequence's first: the character once it
+        /// is whole. A byte that cannot continue it drops what came so
+        /// far and is read afresh.
+        continue_utf8: function (self, byte: Byte) event: Event else nothing {
+            value: Int = byte as Int
+            if value < 0x80 or value > 0xBF {
+                self.state = .Ground
+                found: Event = self.feed(byte) else {
+                    fail
+                }
+                event = found
+                return
+            }
+            @array_at(ref self.utf8, self.utf8_count as @bit_native) = byte
+            self.utf8_count += 1
+            if self.utf8_count < self.utf8_length {
+                fail
+            }
+            self.state = .Ground
+            bytes: UnsafeSlice[Byte] = UnsafeSlice[Byte].new(@array_at(ref self.utf8, 0x0), self.utf8_count)
+            scalar: Scalar = Scalar.REPLACEMENT
+            if Unicode.decode(bytes, 0) -> number: Uint32, _length: Int {
+                if Scalar.from(number) -> decoded: Scalar {
+                    scalar = decoded
+                }
+            }
+            event = .Key(self.character_event(scalar))
+        }
+
+        /// A byte of pasted text, which ends at `ESC [ 201 ~`.
+        paste_byte: function (self, byte: Byte) event: Event else nothing {
+            if byte == paste_end_byte(self.paste_end) {
+                self.paste_end += 1
+                if self.paste_end < 6 {
+                    fail
+                }
+                self.state = .Ground
+                self.paste_end = 0
+                event = .Paste(String.from_bytes_lossy(self.pasted.get_unsafe_slice()))
+                self.pasted.remove_range(Range.of(0, self.pasted.get_count()))
+                return
+            }
+            // What looked like the end marker was text.
+            index: Int = 0
+            loop if index < self.paste_end {
+                self.pasted.add(paste_end_byte(index))
+                index += 1
+            }
+            self.paste_end = 0
+            if byte == 0x1B as Byte {
+                self.paste_end = 1
+                fail
+            }
+            self.pasted.add(byte)
+            fail
+        }
+    }
+}
+
+private {
+
+    /// Where a `KeyDecoder` is in a key's bytes.
+    DecodeState: either {
+        /// Between keys.
+        Ground
+        /// After `ESC`.
+        Escape
+        /// In a control sequence: `ESC [`.
+        Csi
+        /// After `ESC O`.
+        Ss3
+        /// In a UTF-8 sequence.
+        Utf8
+        /// In pasted text.
+        Paste
+    }
+
+    /// The key of the final byte `value` of `ESC O` or `ESC [`.
+    ss3_key: function (value: Int) key: Key else nothing {
+        if value == 0x41 as Int {
+            key = .Up
+        } else if value == 0x42 as Int {
+            key = .Down
+        } else if value == 0x43 as Int {
+            key = .Right
+        } else if value == 0x44 as Int {
+            key = .Left
+        } else if value == 0x48 as Int {
+            key = .Home
+        } else if value == 0x46 as Int {
+            key = .End
+        } else if value >= 0x50 and value <= 0x53 {
+            key = .Function((value - 0x4F).to_uint8_wrapping())
+        } else {
+            fail
+        }
+    }
+
+    /// The key of `ESC [ number ~`.
+    tilde_key: function (number: Int) key: Key else nothing {
+        if number == 1 as Int or number == 7 as Int {
+            key = .Home
+        } else if number == 2 as Int {
+            key = .Insert
+        } else if number == 3 as Int {
+            key = .Delete
+        } else if number == 4 as Int or number == 8 as Int {
+            key = .End
+        } else if number == 5 as Int {
+            key = .PageUp
+        } else if number == 6 as Int {
+            key = .PageDown
+        } else if number >= 11 and number <= 15 {
+            key = .Function((number - 10).to_uint8_wrapping())
+        } else if number >= 17 and number <= 21 {
+            key = .Function((number - 11).to_uint8_wrapping())
+        } else if number == 23 as Int or number == 24 as Int {
+            key = .Function((number - 12).to_uint8_wrapping())
+        } else {
+            fail
+        }
+    }
+
+    /// The byte `index` of the end of a paste, `ESC [ 201 ~`.
+    paste_end_byte: function (index: Int) Byte =>
+        if index == 0 as Int then 0x1B as Byte
+        else if index == 1 as Int then 0x5B as Byte
+        else if index == 2 as Int then 0x32 as Byte
+        else if index == 3 as Int then 0x30 as Byte
+        else if index == 4 as Int then 0x31 as Byte
+        else 0x7E as Byte
+
+    /// The scalar `value`, an ASCII byte.
+    scalar_of: function (value: Int) scalar: Scalar {
+        scalar = Scalar.REPLACEMENT
+        if Scalar.from(value.to_uint32_wrapping()) -> found: Scalar {
+            scalar = found
+        }
+    }
+}

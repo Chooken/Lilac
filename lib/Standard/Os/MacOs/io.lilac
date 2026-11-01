@@ -29,6 +29,10 @@ pipe: extern function (fildes: ref unknown) result: @bit32
 isatty: extern function (fildes: @bit32) result: @bit32
 /// `ioctl` is variadic in C; the third argument is a request's pointer.
 ioctl: extern function (fildes: @bit32, request: @bit_native, ...) result: @bit32
+tcgetattr: extern function (fildes: @bit32, termios_p: ref termios) result: @bit32
+tcsetattr: extern function (fildes: @bit32, optional_actions: @bit32, termios_p: ref termios) result: @bit32
+/// `fds` is `nfds` `pollfd`s; a `timeout` of `-1` waits forever.
+poll: extern function (fds: ref pollfd, nfds: @bit32, timeout: @bit32) result: @bit32
 
 unlink: extern function (path: ref @bit8) result: @bit32
 mkdir: extern function (path: ref @bit8, mode: @bit16) result: @bit32
@@ -37,3 +41,22 @@ rename: extern function (old: ref @bit8, new: ref @bit8) result: @bit32
 access: extern function (path: ref @bit8, mode: @bit32) result: @bit32
 getcwd: extern function (buf: ref @bit8, size: @bit_native) result: ref @bit8
 chdir: extern function (path: ref @bit8) result: @bit32
+
+/// Darwin's `struct termios`: `tcflag_t` and `speed_t` are `unsigned
+/// long`, and `c_cc` has 20 slots (72 bytes on a 64-bit Mac).
+termios: structure {
+    c_iflag: @bit_native
+    c_oflag: @bit_native
+    c_cflag: @bit_native
+    c_lflag: @bit_native
+    c_cc: @array(@bit8, 20)
+    c_ispeed: @bit_native
+    c_ospeed: @bit_native
+}
+
+/// `struct pollfd`.
+pollfd: structure {
+    fd: @bit32
+    events: @bit16
+    revents: @bit16
+}

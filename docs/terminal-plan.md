@@ -299,10 +299,11 @@ namespaces by its header name (`TIOCGWINSZ`, `TCSETSW`, `ICANON`, ...),
 and every new Windows or macOS function in the `toolchain/` stubs
 (`tests/toolchain.rs` checks).
 
-**Leave `OPOST` alone?** Clearing it means `\n` no longer returns to
-column 0, so a raw-mode program printing lines staircases. Clear it, as
-`cfmakeraw` does, but make `print_line` in raw mode write `\r\n`: the
-terminal state knows raw mode is on.
+**`OPOST` stays on** (done this way): clearing it, as `cfmakeraw`
+does, means `
+` no longer returns to column 0, so a raw-mode program
+printing lines staircases, and `Io.print_line` would have to know about
+raw mode. Only input processing changes; output is as before.
 
 ### `Terminal.RawMode`
 
@@ -315,6 +316,7 @@ RawMode: structure {
     /// `.None` when nothing arrives within `millis`.
     read_key_timeout: function (self, millis: Int) event: Optional[KeyEvent] else error: Io.Error
     read_event: function (self) event: Event else error: Io.Error
+    read_event_timeout: function (self, millis: Int) event: Optional[Event] else error: Io.Error
     @on_drop: function (self) nothing    // restores the saved mode
 }
 ```
@@ -327,9 +329,13 @@ RawMode: structure {
   let `SIGINT` kill the process without running `@exit`, leaving the
   terminal raw. Document this in `RawMode`'s doc comment, and note that
   real signal handling is a later `Os` feature.
-- Reading goes through standard input's reader (I/O phase 4) with its
-  buffering bypassed while raw mode is on, so a key pressed before
-  `enter` isn't stuck in a line buffer.
+- Reading goes through standard input (I/O phase 4):
+  `StandardInput.read_raw` hands out bytes already buffered, else does
+  one read of whatever arrives (no line handling: on a Windows console
+  Ctrl+Z is a byte), and `has_buffered` says whether bytes wait, so a
+  key read in before `enter` is not lost and `wait_readable` is asked
+  only when nothing is buffered. `RawMode` keeps a 64-byte buffer of
+  what it read and feeds it to the decoder.
 
 ### Keys
 
@@ -416,7 +422,10 @@ events out), so it is tested without a terminal.
 `Terminal/state.lilac` keeps one process-wide record. It is atomic
 flags, not a lock, so a panic in the middle of a change still restores
 (a lock held by the panicking thread would deadlock the exit). Phase 2
-has `changed`, `cursor_hidden` and `alternate`; the full record is:
+has `changed`, `cursor_hidden` and `alternate`; phase 3 adds
+`bracketed_paste`, `raw_on` (a `RawMode` is live), and the saved input
+mode as a global `Os.TerminalMode` with an `input_saved` flag set after
+it is written. The full record is:
 
 ```lilac
 TerminalState: structure {
