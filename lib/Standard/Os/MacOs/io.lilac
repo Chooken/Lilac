@@ -27,6 +27,8 @@ dup2: extern function (fildes: @bit32, fildes2: @bit32) result: @bit32
 /// `fildes` is two `@bit32`s: the read end, then the write end.
 pipe: extern function (fildes: ref unknown) result: @bit32
 isatty: extern function (fildes: @bit32) result: @bit32
+/// `ioctl` is variadic in C; the third argument is a request's pointer.
+ioctl: extern function (fildes: @bit32, request: @bit_native, ...) result: @bit32
 
 unlink: extern function (path: ref @bit8) result: @bit32
 mkdir: extern function (path: ref @bit8, mode: @bit16) result: @bit32

@@ -10,7 +10,7 @@ exports:
                        ___error, __exit, _abort, _access, _arc4random_buf, _bzero,
                        _calloc, _chdir, _clock_gettime, _clock_gettime_nsec_np, _close,
                        _dup, _dup2, _exit, _fcntl, _fmod, _fmodf, _free, _fsync,
-                       _ftruncate, _getcwd, _getentropy, _getenv, _getpid, _isatty,
+                       _ftruncate, _getcwd, _getentropy, _getenv, _getpid, _ioctl, _isatty,
                        _kill, _lseek, _mach_absolute_time, _mach_timebase_info, _madvise,
                        _malloc, _memcmp, _memcpy, _memmove, _memset, _mkdir, _mmap, _mprotect,
                        _munmap, _nanosleep, _open, _os_unfair_lock_lock,

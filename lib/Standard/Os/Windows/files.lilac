@@ -38,6 +38,7 @@ FindNextFileW: extern function (hFindFile: ref unknown, lpFindFileData: ref WIN3
 FindClose: extern function (hFindFile: ref unknown) ok: @bit32
 
 GetConsoleMode: extern function (hConsoleHandle: ref unknown, lpMode: ref @bit32) ok: @bit32
+GetConsoleScreenBufferInfo: extern function (hConsoleOutput: ref unknown, lpConsoleScreenBufferInfo: ref CONSOLE_SCREEN_BUFFER_INFO) ok: @bit32
 SetConsoleMode: extern function (hConsoleHandle: ref unknown, dwMode: @bit32) ok: @bit32
 WriteConsoleW: extern function (hConsoleOutput: ref unknown, lpBuffer: ref unknown, nNumberOfCharsToWrite: @bit32, lpNumberOfCharsWritten: ref @bit32, lpReserved: ref unknown) ok: @bit32
 ReadConsoleW: extern function (hConsoleInput: ref unknown, lpBuffer: ref unknown, nNumberOfCharsToRead: @bit32, lpNumberOfCharsRead: ref @bit32, pInputControl: ref unknown) ok: @bit32
@@ -65,6 +66,26 @@ WIN32_FIND_DATAW: structure {
     dwReserved1: @bit32
     cFileName: @array(@bit16, 260)
     cAlternateFileName: @array(@bit16, 14)
+}
+
+COORD: structure {
+    X: @bit16
+    Y: @bit16
+}
+
+SMALL_RECT: structure {
+    Left: @bit16
+    Top: @bit16
+    Right: @bit16
+    Bottom: @bit16
+}
+
+CONSOLE_SCREEN_BUFFER_INFO: structure {
+    dwSize: COORD
+    dwCursorPosition: COORD
+    wAttributes: @bit16
+    srWindow: SMALL_RECT
+    dwMaximumWindowSize: COORD
 }
 
 SECURITY_ATTRIBUTES: structure {

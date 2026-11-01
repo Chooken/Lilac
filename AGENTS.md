@@ -277,8 +277,8 @@
   its names, argument orders, constant values and failure convention
   (`GetLastError`, raw `-errno` with `is_error`/`errno_of`, `errno()`).
   `Os` itself is the portable surface (`Handle`, `read`/`write`, `open`,
-  `remove_file`,
-  `map_pages`, clocks, `fill_random`, `exit`, `Error`, threads:
+  `remove_file`, `map_pages`, `is_terminal`, `terminal_size`, clocks,
+  `fill_random`, `exit`, `Error`, threads:
   `spawn`/`join`/`yield_thread`, waiting on an address:
   `wait_on_address`/`_timeout`, `wake_one`/`wake_all`,
   `current_thread_id`; `wait.lilac`), each
@@ -416,7 +416,7 @@
   feed standard input with `// stdin:` (a line, newline added) or
   `// stdin-raw:` (exact bytes, with `\n`, `\r`, `\t`, `\\`, `\xHH`
   escapes); with neither it is empty (`crates/lilac-cli/tests/run.rs`).
-- Terminal output (`docs/terminal-plan.md`, phase 1): a `Formatter`
+- Terminal output (`docs/terminal-plan.md`, phases 1 and 2): a `Formatter`
   carries the `TerminalSupport` (`format.lilac`: `ColorDepth` and whether
   cursor control works) of its destination, set by `over_terminal` and
   read by `terminal_support()`; `over` is `TerminalSupport.PLAIN`, so
@@ -440,7 +440,25 @@
   again after the inner reset. Colors a destination cannot show are
   downgraded (`palette.lilac`: nearest by squared RGB distance over
   xterm's defaults). The top-level shortcuts `red(text)`, `bold(text)`,
-  ... paint with one color or attribute. Tests: `tests/standard/src/Terminal`.
+  ... paint with one color or attribute. `control.lilac` is cursor and
+  screen control: `Control` values (`Cursor.to`/`up`/.../`SAVE`/`HIDE`,
+  `Screen.CLEAR`/`ENTER_ALTERNATE`, `Line.CLEAR`) whose `@format`
+  writes only where `control` is on, and a move of 0 writes nothing.
+  `terminal.lilac` has the beginner functions (`clear_screen`,
+  `move_to`, `hide_cursor`, `enter_alternate_screen`, ..., each printing
+  and flushing; `flush`) and `size()` over `Os.terminal_size`
+  (`GetConsoleScreenBufferInfo`'s window, `TIOCGWINSZ` elsewhere; 0
+  fails). `state.lilac` records what changed in atomic flags (no lock,
+  so a panic mid-change still restores) and registers `restore` with
+  `Io.at_exit` on the first change. `Io/exit.lilac` is the exit list:
+  `at_exit` (8 hooks, panics past that) and `run_exit_hooks` (once,
+  newest first), called by `Runtime`'s `@exit` and `Process.exit` before
+  `flush_standard` (which stays a flush) and by `@compiler_print` before
+  a panic message, so the message is not wiped with the alternate
+  screen (`tests/run/exit_hooks_before_panic`). Tests:
+  `tests/standard/src/Terminal`, `Io/exit_hooks`, and
+  `tests/terminal_link.rs` (cross-links Terminal for the six native
+  targets).
 - `Standard.Sync` locks (`docs/mutex-plan.md`): `RawMutex` is the
   futex mutex over one zeroed `@bit32` (unlocked, locked, contended:
   Drepper's three states, after Rust's), plus an `owner` thread id

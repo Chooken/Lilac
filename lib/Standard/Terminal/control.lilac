@@ -1,0 +1,108 @@
+// Moving the cursor and clearing the screen. Each operation is a value
+// with a `@format`, written only where the destination takes cursor
+// control (`TerminalSupport.control`), so it composes with text in one
+// print and leaves a file or a pipe untouched:
+//
+//     print($"{Cursor.to(1, 1)}{Screen.CLEAR}{title}")
+//
+// The functions in `terminal.lilac` (`clear_screen`, `move_to`, ...)
+// print one and flush, for a program that does one thing at a time.
+
+/// One cursor or screen operation: an escape sequence. Built by `Cursor`,
+/// `Screen` and `Line`.
+Control: structure {
+    private {
+        /// `ESC [` and its parameters, else a two-byte `ESC` sequence.
+        csi: Bool
+        /// A private mode (`?25`): `?` before the parameters.
+        private_mode: Bool
+        /// How many parameters: 0, 1 or 2.
+        count: Int
+        first: Int
+        second: Int
+        /// The final byte: `H`, `A`, `J`, ...
+        final: @byte_buffer
+        /// Writes nothing: a move by zero.
+        empty: Bool
+    }
+
+    @format: function (self, out: ref Formatter) nothing {
+        if self.empty or not out.terminal_support().control {
+            return
+        }
+        out.write_bytes("\x1B")
+        if self.csi {
+            out.write_bytes("[")
+            if self.private_mode {
+                out.write_bytes("?")
+            }
+            if self.count > 0 as Int {
+                out.write(self.first)
+            }
+            if self.count > 1 as Int {
+                out.write_bytes(";")
+                out.write(self.second)
+            }
+        }
+        out.write_bytes(self.final)
+    }
+
+    private {
+        sequence: function (final: @byte_buffer) Control => Control { csi = true, private_mode = false, count = 0, first = 0, second = 0, final = final, empty = false }
+        one: function (value: Int, final: @byte_buffer) Control => Control { csi = true, private_mode = false, count = 1, first = value, second = 0, final = final, empty = false }
+        two: function (first: Int, second: Int, final: @byte_buffer) Control => Control { csi = true, private_mode = false, count = 2, first = first, second = second, final = final, empty = false }
+        mode: function (value: Int, final: @byte_buffer) Control => Control { csi = true, private_mode = true, count = 1, first = value, second = 0, final = final, empty = false }
+        escape: function (final: @byte_buffer) Control => Control { csi = false, private_mode = false, count = 0, first = 0, second = 0, final = final, empty = false }
+        /// A move by `n`: nothing when `n` is 0, since `ESC [ 0A` moves
+        /// one line on some terminals.
+        move: function (n: Int, final: @byte_buffer) Control => Control { csi = true, private_mode = false, count = 1, first = n, second = 0, final = final, empty = n <= 0 as Int }
+    }
+}
+
+/// Moving, saving, hiding and showing the cursor. Rows and columns count
+/// from 1 at the top left.
+Cursor: structure {
+    /// To `row` and `column`.
+    to: function (row: Int, column: Int) Control => Control.two(row, column, "H")
+    /// `n` rows up, stopping at the top.
+    up: function (n: Int) Control => Control.move(n, "A")
+    /// `n` rows down, stopping at the bottom.
+    down: function (n: Int) Control => Control.move(n, "B")
+    /// `n` columns right, stopping at the edge.
+    right: function (n: Int) Control => Control.move(n, "C")
+    /// `n` columns left, stopping at the edge.
+    left: function (n: Int) Control => Control.move(n, "D")
+    /// To `column` of its row.
+    to_column: function (column: Int) Control => Control.one(column, "G")
+
+    /// Remembers where the cursor is (and its style), for `RESTORE`.
+    SAVE: Control => Control.escape("7")
+    /// Back to where `SAVE` remembered.
+    RESTORE: Control => Control.escape("8")
+    /// Hides the cursor. `Terminal.hide_cursor` also shows it again at exit.
+    HIDE: Control => Control.mode(25, "l")
+    /// Shows the cursor.
+    SHOW: Control => Control.mode(25, "h")
+}
+
+/// Clearing the screen and switching to the alternate one.
+Screen: structure {
+    /// Clears the whole screen; the cursor stays where it is.
+    CLEAR: Control => Control.one(2, "J")
+    /// Clears from the cursor to the end of the screen.
+    CLEAR_BELOW: Control => Control.one(0, "J")
+    /// Switches to the alternate screen: a blank one with no scrollback,
+    /// which full-screen programs draw on, leaving the shell's text as it
+    /// was. `Terminal.enter_alternate_screen` also leaves it at exit.
+    ENTER_ALTERNATE: Control => Control.mode(1049, "h")
+    /// Back to the main screen and its text.
+    LEAVE_ALTERNATE: Control => Control.mode(1049, "l")
+}
+
+/// Clearing the cursor's line.
+Line: structure {
+    /// Clears the whole line; the cursor stays where it is.
+    CLEAR: Control => Control.one(2, "K")
+    /// Clears from the cursor to the end of the line.
+    CLEAR_RIGHT: Control => Control.one(0, "K")
+}

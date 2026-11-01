@@ -1,0 +1,21 @@
+// expect-stdout: working
+// expect-exit: 101
+// expect-stderr: hook ran
+// expect-stderr: panic: stop
+// expect-stderr:   at main (exit_hooks_before_panic.lilac:20:5)
+// A panic runs the exit hooks (`Io.at_exit`) before its message, so a
+// library that changed the terminal gives it back before the message is
+// written, and they run once though `@exit(101)` follows.
+
+using Standard.Io
+
+hook: function () nothing {
+    print_error_line("hook ran")
+}
+
+main: function () nothing {
+    at_exit(ref hook)
+    print_line("working")
+
+    @panic("stop")
+}

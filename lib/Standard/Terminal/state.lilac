@@ -1,0 +1,54 @@
+// What this program has changed about the terminal, so `restore` (run at
+// exit, `Io.at_exit`) can undo it: a program that hides the cursor or
+// switches to the alternate screen and then ends, or panics, leaves the
+// shell as it found it. Atomic flags, not a lock, so a panic in the
+// middle of a change can still restore.
+
+using Standard.Io as Io
+
+/// Undoes what this program changed about the terminal, newest change
+/// first: shows a hidden cursor, leaves the alternate screen, and resets
+/// the style. Runs by itself at exit; call it to give the terminal back
+/// sooner.
+restore: function () nothing {
+    if not changed.get_then_swap(false) {
+        return
+    }
+    if cursor_hidden.get_then_swap(false) {
+        Io.print(Cursor.SHOW)
+    }
+    if alternate.get_then_swap(false) {
+        Io.print(Screen.LEAVE_ALTERNATE)
+    }
+    Io.print(RESET)
+}
+
+private {
+    /// Whether anything is changed: `restore` has something to undo.
+    changed: Sync.AtomicBool = Sync.AtomicBool.new(false)
+    /// Whether `restore` is an exit hook yet.
+    registered: Sync.AtomicBool = Sync.AtomicBool.new(false)
+    cursor_hidden: Sync.AtomicBool = Sync.AtomicBool.new(false)
+    alternate: Sync.AtomicBool = Sync.AtomicBool.new(false)
+
+    /// Notes that the terminal is changed, making `restore` an exit hook
+    /// the first time.
+    note_change: function () nothing {
+        changed.set(true)
+        if not registered.get_then_swap(true) {
+            Io.at_exit(ref restore)
+        }
+    }
+
+    /// Resets colors and attributes: `ESC [ 0m`, where the destination
+    /// shows colors.
+    Reset: structure {
+        @format: function (self, out: ref Formatter) nothing {
+            if out.terminal_support().colors != .None {
+                out.write_bytes("\x1B[0m")
+            }
+        }
+    }
+
+    RESET: Reset => Reset {}
+}

@@ -109,8 +109,9 @@ could be enabled (Windows), and the environment variables below.
 | Windows (VT mode on) | `.Rgb` (Windows 10+ consoles show 24-bit) |
 | otherwise | `.Basic` |
 
-- `Terminal.set_colors(stream, depth)` overrides detection, for a
-  program's own `--color=always|never|auto` flag.
+- `Io.set_colors(stream, depth)` overrides detection, for a
+  program's own `--color=always|never|auto` flag (`Terminal` has no
+  second one: two `set_colors` in reach would be ambiguous).
 - A style asked for at a depth the stream lacks is downgraded: RGB to
   the nearest of the 256 palette, either to the nearest of the 16 basic
   colors. The nearest color is the smallest squared distance over the
@@ -248,8 +249,12 @@ print($"{Cursor.to(1, 1)}{Screen.CLEAR}{title}")
   `Terminal.move_to(row, column)`, `Terminal.hide_cursor()`, ... Each
   prints the value and **flushes**, since a terminal's standard output
   is line buffered and a cursor move has no newline.
-- `Terminal.flush()` is `Io.flush_standard()`, for a program that draws
-  a frame of many pieces and flushes once.
+- `Terminal.flush()` flushes standard output
+  (`Io.standard_output().flush()`, never `Io.flush_standard()`, which
+  is the exit's), for a program that draws a frame of many pieces and
+  flushes once.
+- `Terminal.clear_screen()` also moves the cursor to the top left, as
+  `clear` does.
 - Hiding the cursor and entering the alternate screen are recorded in
   the terminal state (below), so an exit undoes them.
 
@@ -408,8 +413,10 @@ events out), so it is tested without a terminal.
 
 ## Restoring the terminal
 
-`Terminal/state.lilac` keeps one process-wide record, under its own
-`Sync.RawMutex`:
+`Terminal/state.lilac` keeps one process-wide record. It is atomic
+flags, not a lock, so a panic in the middle of a change still restores
+(a lock held by the panicking thread would deadlock the exit). Phase 2
+has `changed`, `cursor_hidden` and `alternate`; the full record is:
 
 ```lilac
 TerminalState: structure {
@@ -436,9 +443,12 @@ small exit list:
 at_exit: function (hook: ref function () nothing) nothing
 ```
 
-- `Io.flush_standard()` runs the hooks first, newest first, then
-  flushes. The array is fixed (8 slots) and the count is atomic, so it
-  needs no heap and is safe from any thread.
+- `Io.run_exit_hooks()` runs them once (an atomic flag), newest first.
+  `Runtime`'s `@exit` and `Process.exit` call it before
+  `Io.flush_standard()`, which stays a flush only, so `Terminal.flush()`
+  never runs a hook. The array is fixed (8 slots, `Io/exit.lilac`)
+  under a `Sync.RawMutex`, so it needs no heap and is safe from any
+  thread.
 - `Terminal` registers `restore` the first time it changes any state.
 - The panic handler calls `@exit(101)` after printing, so a panic in raw
   mode or on the alternate screen still gives the terminal back. **The
@@ -449,8 +459,8 @@ at_exit: function (hook: ref function () nothing) nothing
   only way out, so it runs the exit hooks on its first call
   (`Io.run_exit_hooks()`, which marks them run, so `@exit` doesn't run
   them twice). The compiler's panic handler stays as it is.
-- `Process.exit` already goes through `Io.flush_standard()` (I/O
-  phase 2), so it restores too.
+- `Process.exit` runs the hooks too (`tests/run/exit_hooks_before_panic`
+  checks the panic order).
 
 **Not covered:** a process killed by a signal (`kill -9`, or `SIGINT`
 with `ISIG` on outside raw mode) runs nothing. The shell's `reset`

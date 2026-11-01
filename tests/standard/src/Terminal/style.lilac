@@ -4,36 +4,39 @@ using Standard.Io
 using Standard.Terminal
 
 // A writer into a string that says it shows `support`.
-Screen: structure {
+Sink: structure {
     out: StringWriter
     support: TerminalSupport
 }
 
-screen_write: function (screen: ref Screen, bytes: UnsafeSlice[Byte]) result: Result[Int, Error] {
-    screen.out.writer().write_bytes(bytes) else -> error: Error {
+sink_write: function (sink: ref Sink, bytes: UnsafeSlice[Byte]) result: Result[Int, Error] {
+    sink.out.writer().write_bytes(bytes) else -> error: Error {
         result = .Error(error)
         return
     }
     result = .Ok(bytes.get_count())
 }
 
-screen_flush: function (screen: ref Screen) result: Result[Empty, Error] {
+sink_flush: function (sink: ref Sink) result: Result[Empty, Error] {
     result = .Ok(Empty {})
 }
 
-screen_support: function (screen: ref Screen) TerminalSupport => screen.support
+sink_support: function (sink: ref Sink) TerminalSupport => sink.support
 
-screen_table: WriterTable[Screen] = WriterTable {
-    write = ref screen_write
-    flush = ref screen_flush
-    support = ref screen_support
+sink_table: WriterTable[Sink] = WriterTable {
+    write = ref sink_write
+    flush = ref sink_flush
+    support = ref sink_support
 }
 
 // `text` as written to a terminal showing `colors`.
-shown: function (colors: ColorDepth, text: Format) written: String {
+shown: function (colors: ColorDepth, text: Format) String => shown_with(TerminalSupport { colors = colors, control = true }, text)
+
+// `text` as written to a destination with `support`.
+shown_with: function (support: TerminalSupport, text: Format) written: String {
     written = $""
-    screen: Screen = Screen { out = StringWriter.over(ref written), support = TerminalSupport { colors = colors, control = true } }
-    Writer.over[Screen](ref screen, ref screen_table).write(text) else -> error: Error {
+    sink: Sink = Sink { out = StringWriter.over(ref written), support = support }
+    Writer.over[Sink](ref sink, ref sink_table).write(text) else -> error: Error {
         expect_with(false, $"write failed: {error}")
         return
     }

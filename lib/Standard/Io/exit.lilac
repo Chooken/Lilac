@@ -1,0 +1,47 @@
+// Exit hooks: functions run once when the process ends, before standard
+// output is flushed, so a library can undo what it did to the terminal
+// without `Standard.Runtime` naming it. A fixed list under a raw lock:
+// no heap, and safe from any thread.
+
+/// Runs `hook` once when the process exits (`Runtime`'s `@exit`,
+/// `Process.exit`, or a panic, before its message is written), newest
+/// first, before standard output is flushed. At most 8 hooks; panics
+/// past that.
+at_exit: function (hook: ref function () nothing) nothing {
+    exit_hooks_lock.lock()
+    if exit_hook_count == 8 as Int {
+        exit_hooks_lock.unlock()
+        @panic("at_exit: more than 8 exit hooks")
+    }
+    @array_at(ref exit_hooks, exit_hook_count as @bit_native) = ExitHook { run = hook }
+    exit_hook_count += 1
+    exit_hooks_lock.unlock()
+}
+
+/// Runs the exit hooks now, newest first, unless they already ran:
+/// they run once per process. `flush_standard` runs them first.
+run_exit_hooks: function () nothing {
+    if exit_hooks_ran.get_then_swap(true) {
+        return
+    }
+    exit_hooks_lock.lock()
+    count: Int = exit_hook_count
+    exit_hooks_lock.unlock()
+    loop if count > 0 as Int {
+        count -= 1
+        hook: ExitHook = @array_at(ref exit_hooks, count as @bit_native)
+        hook.run()
+    }
+}
+
+private {
+    exit_hooks_lock: Sync.RawMutex = Sync.RawMutex.UNLOCKED
+    exit_hooks_ran: Sync.AtomicBool = Sync.AtomicBool.new(false)
+    exit_hook_count: Int = 0
+    exit_hooks: @array(ExitHook, 8)
+
+    /// One hook (an array element cannot be a `ref`).
+    ExitHook: structure {
+        run: ref function () nothing
+    }
+}

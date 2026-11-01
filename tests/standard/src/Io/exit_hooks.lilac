@@ -1,0 +1,25 @@
+using Standard
+using Standard.Testing
+using Standard.Io
+
+exit_hook_runs: Int = 0
+exit_hook_order: Int = 0
+
+first_hook: function () nothing {
+    exit_hook_runs += 1
+    exit_hook_order = exit_hook_order * 10 + 1
+}
+
+second_hook: function () nothing {
+    exit_hook_runs += 1
+    exit_hook_order = exit_hook_order * 10 + 2
+}
+
+test "exit hooks run once, newest first" {
+    at_exit(ref first_hook)
+    at_exit(ref second_hook)
+    run_exit_hooks()
+    run_exit_hooks()
+    expect(exit_hook_runs == 2 as Int)
+    expect(exit_hook_order == 21 as Int)
+}

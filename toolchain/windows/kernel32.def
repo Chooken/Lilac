@@ -21,6 +21,7 @@ EXPORTS
     GetCommandLineW
     GetConsoleMode
     GetConsoleOutputCP
+    GetConsoleScreenBufferInfo
     GetCurrentDirectoryW
     GetCurrentProcess
     GetCurrentProcessId

@@ -1,0 +1,12 @@
+# A hand-run check of Standard.Terminal: colors, then a box drawn to the
+# terminal's size on the alternate screen with a counter redrawn in place.
+
+[project]
+name = "terminal_demo"
+root = "src"
+
+[build]
+target = "host"
+
+[libraries]
+Standard = "../../lib/Standard"

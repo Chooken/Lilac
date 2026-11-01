@@ -3,9 +3,11 @@
 using Standard.Os as Os
 using Standard.Io as Io
 
-/// Writes out standard output (`Io.flush_standard`), then ends the
-/// process with `code`. Does not return.
+/// Runs the exit hooks (`Io.at_exit`), writes out standard output
+/// (`Io.flush_standard`), then ends the process with `code`. Does not
+/// return.
 exit: function (code: @bit32) nothing {
+    Io.run_exit_hooks()
     Io.flush_standard()
     Os.exit(code)
 }

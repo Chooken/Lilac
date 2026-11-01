@@ -36,6 +36,9 @@ F_GETFL: @bit32 => 0x3
 F_SETFL: @bit32 => 0x4
 FD_CLOEXEC: @bit32 => 0x1
 
+// `ioctl` requests.
+TIOCGWINSZ: @bit_native => 0x40087468
+
 // `mmap` protections and flags.
 PROT_NONE: @bit32 => 0x0
 PROT_READ: @bit32 => 0x1

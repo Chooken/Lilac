@@ -1,10 +1,77 @@
-// `Standard.Terminal`: colors and styles for text (`style.lilac`), with
-// what each standard stream shows decided by `Standard.Io`.
+// `Standard.Terminal`: colors and styles (`style.lilac`), cursor and
+// screen control (`control.lilac`), and the functions below, which do one
+// thing to standard output at once. What standard output shows is
+// decided by `Standard.Io` (`Io.set_colors` overrides it); a file or a
+// pipe gets only the text.
 
 using Standard.Io as Io
+using Standard.Os as Os
 
-/// Overrides how many colors `stream` shows, whatever detection found:
-/// for a program's own `--color=always|never` flag.
-set_colors: function (stream: Io.StandardStream, colors: ColorDepth) nothing {
-    Io.set_colors(stream, colors)
+/// The terminal's visible size in character cells.
+TerminalSize: structure {
+    rows: Int
+    columns: Int
+}
+
+/// The size of the terminal standard output shows on. Fails when standard
+/// output is not a terminal (a file, a pipe, or a terminal that reports
+/// no size).
+size: function () size: TerminalSize else nothing {
+    if Os.terminal_size(Os.standard_output()).get() -> found: Os.TerminalSize {
+        rows: Int = found.rows as Uint16 as Int
+        columns: Int = found.columns as Uint16 as Int
+        if rows > 0 as Int and columns > 0 as Int {
+            size = TerminalSize { rows = rows, columns = columns }
+            return
+        }
+    }
+    fail
+}
+
+/// Clears the screen and moves the cursor to the top left.
+clear_screen: function () nothing {
+    Io.print($"{Screen.CLEAR}{Cursor.to(1, 1)}")
+}
+
+/// Moves the cursor to `row` and `column`, counting from 1 at the top
+/// left.
+move_to: function (row: Int, column: Int) nothing {
+    Io.print(Cursor.to(row, column))
+}
+
+/// Hides the cursor until `show_cursor`, or the program ends.
+hide_cursor: function () nothing {
+    note_change()
+    cursor_hidden.set(true)
+    Io.print(Cursor.HIDE)
+}
+
+/// Shows the cursor again.
+show_cursor: function () nothing {
+    Io.print(Cursor.SHOW)
+    cursor_hidden.set(false)
+}
+
+/// Switches to the alternate screen until `leave_alternate_screen`, or
+/// the program ends: a blank screen to draw on, after which the shell's
+/// text comes back as it was.
+enter_alternate_screen: function () nothing {
+    note_change()
+    alternate.set(true)
+    Io.print(Screen.ENTER_ALTERNATE)
+}
+
+/// Back to the main screen.
+leave_alternate_screen: function () nothing {
+    Io.print(Screen.LEAVE_ALTERNATE)
+    alternate.set(false)
+}
+
+/// Writes out what standard output holds, for a program that draws many
+/// pieces through `Io.standard_output()` and shows them at once. (`print`
+/// already flushes each call.)
+flush: function () nothing {
+    Io.standard_output().flush() else {
+        return
+    }
 }

@@ -85,3 +85,57 @@ enable_virtual_terminal: function (handle: Handle) result: Result[@bit32, Error]
         result = .Error(.Unsupported)
     }
 }
+
+/// A terminal's visible size in character cells.
+TerminalSize: structure {
+    rows: @bit16
+    columns: @bit16
+}
+
+/// The visible size of the terminal `handle`: on Windows the console's
+/// window (not its scrollback buffer, `GetConsoleScreenBufferInfo`),
+/// elsewhere `ioctl(TIOCGWINSZ)`. Fails when `handle` is not a terminal,
+/// and with `.Unsupported` on a target with no OS.
+terminal_size: function (handle: Handle) result: Result[TerminalSize, Error] {
+    match @builtin.Target.os {
+        .Windows => {
+            info: Windows.CONSOLE_SCREEN_BUFFER_INFO = Windows.CONSOLE_SCREEN_BUFFER_INFO {
+                dwSize = Windows.COORD { X = 0x0, Y = 0x0 }
+                dwCursorPosition = Windows.COORD { X = 0x0, Y = 0x0 }
+                wAttributes = 0x0
+                srWindow = Windows.SMALL_RECT { Left = 0x0, Top = 0x0, Right = 0x0, Bottom = 0x0 }
+                dwMaximumWindowSize = Windows.COORD { X = 0x0, Y = 0x0 }
+            }
+            if Windows.GetConsoleScreenBufferInfo(handle_ptr(handle), ref info) == Windows.FALSE {
+                result = .Error(error_of_windows(Windows.GetLastError()))
+                return
+            }
+            window: Windows.SMALL_RECT = info.srWindow
+            result = .Ok(TerminalSize {
+                rows = @i_add_16(@i_sub_16(window.Bottom, window.Top), 0x1)
+                columns = @i_add_16(@i_sub_16(window.Right, window.Left), 0x1)
+            })
+        }
+        .Linux => {
+            // `struct winsize`: rows, columns, then the pixel sizes.
+            size: @array(@bit16, 4) = @array(@bit16, 4) {}
+            address: @bit_native = @ptr_to_address(@array_at(ref size, 0x0) as ref unknown)
+            answer: @bit_native = Linux.ioctl(fd(handle), Linux.TIOCGWINSZ, address)
+            if Linux.is_error(answer) {
+                result = .Error(error_of_errno(Linux.errno_of(answer)))
+                return
+            }
+            result = .Ok(TerminalSize { rows = @array_at(ref size, 0x0), columns = @array_at(ref size, 0x1) })
+        }
+        .MacOs => {
+            size: @array(@bit16, 4) = @array(@bit16, 4) {}
+            if MacOs.ioctl(fd(handle), MacOs.TIOCGWINSZ, @array_at(ref size, 0x0) as ref unknown) == 0xFFFFFFFF {
+                result = .Error(error_of_errno(MacOs.errno()))
+                return
+            }
+            result = .Ok(TerminalSize { rows = @array_at(ref size, 0x0), columns = @array_at(ref size, 0x1) })
+        }
+    } else {
+        result = .Error(.Unsupported)
+    }
+}

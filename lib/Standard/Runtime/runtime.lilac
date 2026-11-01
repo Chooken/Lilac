@@ -29,16 +29,20 @@ using Standard.Testing as Testing
     Testing.run()
 }
 
-/// Writes out standard output (`Io.flush_standard`), then ends the
-/// process with `code`.
+/// Runs the exit hooks (`Io.at_exit`), writes out standard output
+/// (`Io.flush_standard`), then ends the process with `code`.
 @exit: function (code: @bit32) nothing {
+    Io.run_exit_hooks()
     Io.flush_standard()
     Os.exit(code)
 }
 
 /// Panic messages and stack traces go to standard error. A message is a
-/// `Format`, so `@panic($"index {i} past {n}")` formats.
+/// `Format`, so `@panic($"index {i} past {n}")` formats. The exit hooks
+/// run first (once), so a terminal left on its alternate screen or in
+/// raw mode is given back before the message, which then stays visible.
 @compiler_print: function (text: Format) nothing {
+    Io.run_exit_hooks()
     Io.print_error(text)
 }
 
