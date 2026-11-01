@@ -334,7 +334,12 @@
   lib/Standard/Unicode/tables.lilac` from `tools/unicode/ucd/` (change
   the generator and rerun it). `crates/lilac-cli/tests/unicode.rs` checks
   every `GraphemeBreakTest.txt` row in Debug and Release; `Padded` counts
-  characters too (`CharacterCounter`). Positions are `StringIndex`/`StringRange`
+  characters too (`CharacterCounter`). The text functions (`contains`,
+  `find`, `replace`, `split`, `join`, ...) take a `Format` through
+  `gather` (`gathered.lilac`: a valid literal in place, else a copy, so
+  searching a string for itself is safe), search with
+  `Memory.find_bytes`, and accept a match only on character boundaries
+  at both ends (`String.find_match`). Positions are `StringIndex`/`StringRange`
   (`string_index.lilac`: a private byte offset, checked by
   `String.check` on every use); the edits (`insert`, `remove`,
   `replace_range`, `slice`) all go through the private

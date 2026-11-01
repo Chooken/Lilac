@@ -363,6 +363,12 @@ namespace. Panics and their messages go in `tests/run/string_*`.
 
 ### Phase 4: the everyday text API
 
+> **Done (2026-11-01):** `gather` keeps a valid literal in place and
+> copies anything else into a `String` (no stack buffer: a short string
+> is inline already); every search accepts only matches on character
+> boundaries; `remove_prefix`/`remove_suffix` and `replacing` came
+> along. `docs/string-implementation.md`, step 9, has the details.
+
 - **`gather`** turns a `Format` into bytes. It uses the bytes in place
   when they come as one piece, and otherwise writes them into a stack
   buffer, then the heap.

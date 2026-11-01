@@ -1,0 +1,318 @@
+// The everyday text API: searching, replacing, trimming, splitting and
+// building. Matches are whole characters, so the tests lean on text
+// whose bytes contain a match that would split one.
+
+using Standard
+using Standard.Collections
+using Standard.Testing
+
+/// Expects `pieces` to be `count` strings that, joined with `|`, are
+/// `expected`.
+expect_pieces: function (pieces: ref List[String], count: Int, expected: Format) nothing {
+    expect_equal[Int](pieces.get_count(), count)
+    expect_same(String.join(pieces, "|"), expected)
+}
+
+/// Expects `range` to cover the bytes from `start` to `end`.
+expect_range: function (range: StringRange, start: Int, end: Int) nothing {
+    expect_equal[Int](range.get_start().get_offset(), start)
+    expect_equal[Int](range.get_end().get_offset(), end)
+}
+
+test "contains, starts_with and ends_with match whole characters" {
+    text: String = String.new("hello world")
+    expect(text.contains("o w"))
+    expect(text.contains(""))
+    expect(not text.contains("worlds"))
+    expect(text.starts_with("hell"))
+    expect(text.starts_with(""))
+    expect(text.ends_with("world"))
+    expect(not text.ends_with("hello"))
+    expect(String.new("").contains(""))
+    expect(not String.new("").contains("a"))
+
+    // `e` and a combining accent: neither half is a match.
+    accented: String = String.new($"caf{E_ACUTE}")
+    expect(accented.contains(E_ACUTE))
+    expect(accented.ends_with(E_ACUTE))
+    expect(not accented.contains("cafe"))
+    expect(not accented.ends_with("\xCC\x81"))
+    expect(not String.new(E_ACUTE).starts_with("e"))
+
+    // Inside an emoji sequence and between two flags.
+    expect(not String.new(FAMILY).contains("\xF0\x9F\x91\xA8"))
+    flags: String = String.new(FLAGS)
+    expect(flags.contains("\xF0\x9F\x87\xAB\xF0\x9F\x87\xB7"))
+    expect(not flags.contains("\xF0\x9F\x87\xA6\xF0\x9F\x87\xAB"))
+
+    // A string searched for in itself is copied first.
+    expect(text.contains(text))
+    expect(text.ends_with(text))
+}
+
+test "find, find_last and count_of" {
+    text: String = String.new("abcabc")
+    found: StringRange = text.find("bc") else {
+        no_character()
+        return
+    }
+    expect_range(found, 1, 3)
+    last: StringRange = text.find_last("bc") else {
+        no_character()
+        return
+    }
+    expect_range(last, 4, 6)
+    expect_equal[Int](text.count_of("bc"), 2)
+    expect_equal[Int](text.count_of(""), 0)
+
+    empty_first: StringRange = text.find("") else {
+        no_character()
+        return
+    }
+    expect_range(empty_first, 0, 0)
+    empty_last: StringRange = text.find_last("") else {
+        no_character()
+        return
+    }
+    expect_range(empty_last, 6, 6)
+
+    _gone: StringRange = text.find("x") else {
+        _never: StringRange = text.find_last("x") else {
+            return
+        }
+        expect_with(false, "find_last found what find did not")
+        return
+    }
+    expect_with(false, "found text that is not there")
+}
+
+test "find_last overlaps and count_of does not" {
+    text: String = String.new("aaaa")
+    last: StringRange = text.find_last("aa") else {
+        no_character()
+        return
+    }
+    expect_range(last, 2, 4)
+    expect_equal[Int](String.new("aaa").count_of("aa"), 1)
+    expect_equal[Int](text.count_of("aa"), 2)
+}
+
+test "find skips matches that split a character" {
+    // `e`, then `e` and an accent, then `e`: only the plain ones match.
+    text: String = String.new($"e{E_ACUTE}e")
+    first: StringRange = text.find("e") else {
+        no_character()
+        return
+    }
+    expect_range(first, 0, 1)
+    last: StringRange = text.find_last("e") else {
+        no_character()
+        return
+    }
+    expect_range(last, 4, 5)
+    expect_equal[Int](text.count_of("e"), 2)
+}
+
+test "replace, replace_first and replacing" {
+    text: String = String.new("a-b-c")
+    expect_equal[Int](text.replace("-", "+"), 2)
+    expect_same(text, "a+b+c")
+    expect_equal[Int](text.replace("", "x"), 0)
+    expect_equal[Int](text.replace("-", "+"), 0)
+    expect_same(text, "a+b+c")
+
+    expect(text.replace_first("+", "--"))
+    expect_same(text, "a--b+c")
+    expect(not text.replace_first("?", "!"))
+
+    copy: String = text.replacing("-", "")
+    expect_same(copy, "ab+c")
+    expect_same(text, "a--b+c")
+
+    // Only whole characters are replaced.
+    accented: String = String.new($"{E_ACUTE}e")
+    expect_equal[Int](accented.replace("e", "E"), 1)
+    expect_same(accented, $"{E_ACUTE}E")
+
+    // A replacement that grows the string onto the heap.
+    grown: String = String.new("aaaa")
+    expect_equal[Int](grown.replace("a", "0123456789"), 4)
+    expect_equal[Int](grown.bytes().get_count(), 40)
+    expect(not grown.is_inlined())
+
+    // The string as the text and the replacement.
+    itself: String = String.new("ab")
+    expect_equal[Int](itself.replace(itself, $"[{itself}]"), 1)
+    expect_same(itself, "[ab]")
+}
+
+test "remove_prefix and remove_suffix" {
+    text: String = String.new("prefix.body.suffix")
+    expect(text.remove_prefix("prefix."))
+    expect(not text.remove_prefix("prefix."))
+    expect(text.remove_suffix(".suffix"))
+    expect_same(text, "body")
+    expect(text.remove_suffix(""))
+    expect_same(text, "body")
+    accented: String = String.new(E_ACUTE)
+    expect(not accented.remove_prefix("e"))
+    expect_same(accented, E_ACUTE)
+}
+
+test "trim removes Unicode whitespace from the ends" {
+    text: String = String.new("  \x09 hi there \n")
+    expect_same(text.trimmed(), "hi there")
+    expect_same(text, "  \x09 hi there \n")
+
+    start: String = text
+    start.trim_start()
+    expect_same(start, "hi there \n")
+    end: String = text
+    end.trim_end()
+    expect_same(end, "  \x09 hi there")
+    text.trim()
+    expect_same(text, "hi there")
+
+    // An ideographic space and a no-break space.
+    wide: String = String.new("\xE3\x80\x80x\xC2\xA0")
+    expect_same(wide.trimmed(), "x")
+
+    blank: String = String.new(" \x0D\n\x09 ")
+    expect_same(blank.trimmed(), "")
+    blank.trim()
+    expect(blank.is_empty())
+    expect_same(String.new("").trimmed(), "")
+
+    // A space with an accent on it is one whitespace character.
+    expect_same(String.new(" \xCC\x81x").trimmed(), "x")
+}
+
+test "a character is whitespace or a newline by its first scalar" {
+    text: String = String.new("a \x0D\n\xE2\x80\xA8\xC2\xA0")
+    view: StringCharacterView = text.characters()
+    letter: Character = view.next() else {
+        no_character()
+        return
+    }
+    expect(not letter.is_whitespace() and not letter.is_newline())
+    space: Character = view.next() else {
+        no_character()
+        return
+    }
+    expect(space.is_whitespace() and not space.is_newline())
+    break_pair: Character = view.next() else {
+        no_character()
+        return
+    }
+    expect(break_pair.is_whitespace() and break_pair.is_newline())
+    separator: Character = view.next() else {
+        no_character()
+        return
+    }
+    expect(separator.is_whitespace() and separator.is_newline())
+    no_break: Character = view.next() else {
+        no_character()
+        return
+    }
+    expect(no_break.is_whitespace() and not no_break.is_newline())
+}
+
+test "split keeps empty pieces" {
+    text: String = String.new("a,,b")
+    pieces: List[String] = text.split(",")
+    expect_pieces(ref pieces, 3, "a||b")
+
+    ends: List[String] = String.new(",a,").split(",")
+    expect_pieces(ref ends, 3, "|a|")
+
+    none: List[String] = String.new("").split(",")
+    expect_pieces(ref none, 1, "")
+
+    whole: List[String] = String.new("abc").split(";")
+    expect_pieces(ref whole, 1, "abc")
+
+    long: List[String] = String.new("one::two::three").split("::")
+    expect_pieces(ref long, 3, "one|two|three")
+}
+
+test "split by an empty separator gives each character" {
+    letters: List[String] = String.new("abc").split("")
+    expect_pieces(ref letters, 3, "a|b|c")
+    characters: List[String] = String.new($"a{E_ACUTE}{FLAGS}").split("")
+    expect_pieces(ref characters, 4, $"a|{E_ACUTE}|\xF0\x9F\x87\xA8\xF0\x9F\x87\xA6|\xF0\x9F\x87\xAB\xF0\x9F\x87\xB7")
+    nothing_at_all: List[String] = String.new("").split("")
+    expect_pieces(ref nothing_at_all, 0, "")
+}
+
+test "split never splits a character" {
+    pieces: List[String] = String.new($"x{E_ACUTE}ye").split("e")
+    expect_pieces(ref pieces, 2, $"x{E_ACUTE}y|")
+}
+
+test "lines split at every kind of line break" {
+    text: List[String] = String.new("a\n\nb\n").lines()
+    expect_pieces(ref text, 3, "a||b")
+    mixed: List[String] = String.new("a\x0D\nb\x0Dc\xE2\x80\xA8d\x0Ce").lines()
+    expect_pieces(ref mixed, 5, "a|b|c|d|e")
+    no_end: List[String] = String.new("one").lines()
+    expect_pieces(ref no_end, 1, "one")
+    one_break: List[String] = String.new("\n").lines()
+    expect_pieces(ref one_break, 1, "")
+    none: List[String] = String.new("").lines()
+    expect_pieces(ref none, 0, "")
+}
+
+test "words drop the whitespace between them" {
+    words: List[String] = String.new("  two\x09words \n").words()
+    expect_pieces(ref words, 2, "two|words")
+    one: List[String] = String.new("one").words()
+    expect_pieces(ref one, 1, "one")
+    none: List[String] = String.new(" \n ").words()
+    expect_pieces(ref none, 0, "")
+}
+
+test "join puts the separator between parts" {
+    parts: List[String] = List[String].new()
+    expect_same(String.join(ref parts, ", "), "")
+    parts.add(String.new("one"))
+    expect_same(String.join(ref parts, ", "), "one")
+    parts.add(String.new("two"))
+    parts.add(String.new("three"))
+    expect_same(String.join(ref parts, ", "), "one, two, three")
+    count: Int = 3
+    expect_same(String.join(ref parts, $" {count} "), "one 3 two 3 three")
+    expect_same(String.join(ref parts, ""), "onetwothree")
+}
+
+test "repeating writes the text again and again" {
+    expect_same(String.repeating("ab", 3), "ababab")
+    expect_same(String.repeating("ab", 0), "")
+    count: Int = 7
+    long: String = String.repeating($"{count}-", 20)
+    expect_equal[Int](long.get_count(), 40)
+    expect(long.starts_with("7-7-"))
+}
+
+test "add_line and the + operator" {
+    text: String = String.new("")
+    text.add_line("first")
+    text.add_line($"second {2}")
+    expect_same(text, "first\nsecond 2\n")
+
+    left: String = String.new("left")
+    right: String = String.new("right")
+    joined: String = left + right + " and " + right
+    expect_same(joined, "leftright and right")
+    expect_same(left, "left")
+
+    accent: Character = String.new(E_ACUTE).first() else {
+        no_character()
+        return
+    }
+    expect_same(String.new("caf") + accent, $"caf{E_ACUTE}")
+
+    // Past 23 bytes the result moves to the heap.
+    long: String = String.new("0123456789") + "0123456789" + "0123456789"
+    expect_equal[Int](long.get_count(), 30)
+    expect(not long.is_inlined())
+}

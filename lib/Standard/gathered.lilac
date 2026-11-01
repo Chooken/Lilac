@@ -1,0 +1,36 @@
+/// A format's text as bytes, from `gather`: the literal itself when the
+/// format is one valid literal, else a copy written out (and repaired,
+/// so always valid UTF-8). Read the bytes in place with `bytes()`: a
+/// copy's bytes live inside this value, so keep it where it is while
+/// they are in use.
+Gathered: structure {
+
+    private {
+        literal: @byte_buffer
+        copy: String
+        in_place: Bool
+    }
+
+    /// The text's bytes, valid UTF-8, valid while this value stays in
+    /// place and unchanged.
+    bytes: function (self) UnsafeSlice[Byte] =>
+        if self.in_place then Memory.byte_buffer_to_slice(self.literal) else self.copy.byte_slice()
+}
+
+/// `text` as bytes: `gather($"{a}, {b}").bytes()`. A plain literal is
+/// used where it is, with nothing copied; anything else is written into
+/// a `String` (inline up to 23 bytes, so short text allocates nothing).
+/// The copy also makes `text.contains(text)` safe: it never views the
+/// string it is searched in.
+gather: function (text: Format) result: Gathered {
+    if @format_args_holes(text) == 0x0 {
+        piece: @byte_buffer = @format_args_piece(text, 0x0)
+        Unicode.validate(piece) else -> _error: Unicode.Utf8Error {
+            result = Gathered { literal = "", copy = String.new(text), in_place = false }
+            return
+        }
+        result = Gathered { literal = piece, copy = String.new(""), in_place = true }
+        return
+    }
+    result = Gathered { literal = "", copy = String.new(text), in_place = false }
+}

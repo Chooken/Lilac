@@ -1,0 +1,13 @@
+// build-arg: --stack-traces=off
+// expect-exit: 101
+// expect-stderr: panic: Tried to repeat text -1 times.
+// expect-stderr:   at Standard.String.repeating (Standard/string.lilac:61:13)
+// expect-stderr:   (stack trace disabled; build with --stack-traces=on)
+// A negative count is a mistake, not an empty string.
+
+using Standard
+
+main: function () nothing {
+    count: Int = -1
+    _text: String = String.repeating("ab", count)
+}

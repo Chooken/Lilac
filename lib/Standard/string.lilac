@@ -48,6 +48,56 @@ String: structure {
         self.repair_from(start)
     }
 
+    /// Adds `text`, then a line break (`\n`).
+    add_line: function (self, text: Format) nothing {
+        self.add(text)
+        self.append_raw("\n")
+    }
+
+    /// A string of `text` written `count` times: `String.repeating("ab", 3)`
+    /// is `ababab`. Panics when `count` is negative.
+    repeating: function (text: Format, count: Int) result: String {
+        if count < 0 {
+            @panic($"Tried to repeat text {count} times.")
+        }
+        piece: Gathered = gather(text)
+        bytes: UnsafeSlice[Byte] = piece.bytes()
+        result = String.new("")
+        result.reserve(bytes.get_count() * count)
+        index: Int = 0
+        loop if index < count {
+            result.append_raw(bytes)
+            index += 1
+        }
+    }
+
+    /// `parts` one after another, with `separator` between each two:
+    /// `String.join(ref names, ", ")`. It reserves the whole length
+    /// first, so it grows the result once.
+    join: function (parts: ref List[String], separator: Format) result: String {
+        between: Gathered = gather(separator)
+        gap: UnsafeSlice[Byte] = between.bytes()
+        total: Int = 0
+        index: Int = 0
+        loop if index < parts.get_count() {
+            if index > 0 {
+                total += gap.get_count()
+            }
+            total += parts.get(index).count()
+            index += 1
+        }
+        result = String.new("")
+        result.reserve(total)
+        index = 0
+        loop if index < parts.get_count() {
+            if index > 0 {
+                result.append_raw(gap)
+            }
+            result.append_raw(parts.get(index).byte_slice())
+            index += 1
+        }
+    }
+
     add_bytes_lossy: function (self, bytes: UnsafeSlice[Byte]) nothing {
         start: Int = self.count()
         self.append_raw(bytes)
@@ -199,6 +249,239 @@ String: structure {
         self.splice(Range.of(0, self.count()), turned.byte_slice())
     }
 
+    /// Whether `text` is in the string as whole characters:
+    /// `"café".contains("é")` is true, but `"é".contains("e")` is false
+    /// whichever way `é` is written, since no match splits a character.
+    /// Every string contains the empty text.
+    contains: function (self, text: Format) found: Bool {
+        needle: Gathered = gather(text)
+        found = false
+        _at: Int = self.find_match(needle.bytes(), 0) else {
+            return
+        }
+        found = true
+    }
+
+    /// Whether the string starts with `text`, as whole characters: `e`
+    /// and a combining accent does not start with `e`.
+    starts_with: function (self, text: Format) found: Bool {
+        needle: Gathered = gather(text)
+        found = self.starts_with_bytes(needle.bytes())
+    }
+
+    /// Whether the string ends with `text`, as whole characters.
+    ends_with: function (self, text: Format) found: Bool {
+        needle: Gathered = gather(text)
+        found = self.ends_with_bytes(needle.bytes())
+    }
+
+    /// Where `text` first occurs as whole characters (see `contains`);
+    /// fails when it does not. The empty text is found at the start.
+    find: function (self, text: Format) range: StringRange else nothing {
+        needle: Gathered = gather(text)
+        bytes: UnsafeSlice[Byte] = needle.bytes()
+        at: Int = self.find_match(bytes, 0) else {
+            fail
+        }
+        range = range_of(at, at + bytes.get_count())
+    }
+
+    /// Where `text` last occurs as whole characters; fails when it does
+    /// not. Matches may overlap: in `aaa` the last `aa` starts at 1. The
+    /// empty text is found at the end.
+    find_last: function (self, text: Format) range: StringRange else nothing {
+        needle: Gathered = gather(text)
+        bytes: UnsafeSlice[Byte] = needle.bytes()
+        if bytes.get_count() == 0 as Int {
+            range = range_of(self.count(), self.count())
+            return
+        }
+        last: Int = -1 as Int
+        from: Int = 0
+        loop {
+            at: Int = self.find_match(bytes, from) else {
+                break
+            }
+            last = at
+            from = at + 1
+        }
+        if last < 0 {
+            fail
+        }
+        range = range_of(last, last + bytes.get_count())
+    }
+
+    /// How many times `text` occurs as whole characters, not
+    /// overlapping, counted from the start. The empty text occurs 0 times.
+    count_of: function (self, text: Format) count: Int {
+        needle: Gathered = gather(text)
+        bytes: UnsafeSlice[Byte] = needle.bytes()
+        count = 0
+        if bytes.get_count() == 0 as Int {
+            return
+        }
+        from: Int = 0
+        loop {
+            at: Int = self.find_match(bytes, from) else {
+                break
+            }
+            count += 1
+            from = at + bytes.get_count()
+        }
+    }
+
+    /// Replaces every match of `text` (as whole characters, not
+    /// overlapping, from the start) with `replacement`, and returns how
+    /// many it replaced. The empty text replaces nothing.
+    replace: function (self, text: Format, replacement: Format) count: Int {
+        needle: Gathered = gather(text)
+        instead: Gathered = gather(replacement)
+        count = self.replace_matches(needle.bytes(), instead.bytes(), Int.MAX)
+    }
+
+    /// Replaces the first match of `text` with `replacement`; whether
+    /// there was one.
+    replace_first: function (self, text: Format, replacement: Format) replaced: Bool {
+        needle: Gathered = gather(text)
+        instead: Gathered = gather(replacement)
+        replaced = self.replace_matches(needle.bytes(), instead.bytes(), 1) == 1 as Int
+    }
+
+    /// A new string with every match of `text` replaced, as `replace`
+    /// does.
+    replacing: function (self, text: Format, replacement: Format) result: String {
+        needle: Gathered = gather(text)
+        instead: Gathered = gather(replacement)
+        result = of_valid(self.byte_slice())
+        _count: Int = result.replace_matches(needle.bytes(), instead.bytes(), Int.MAX)
+    }
+
+    /// Removes `text` from the start when the string starts with it (see
+    /// `starts_with`); whether it did.
+    remove_prefix: function (self, text: Format) found: Bool {
+        needle: Gathered = gather(text)
+        bytes: UnsafeSlice[Byte] = needle.bytes()
+        found = self.starts_with_bytes(bytes)
+        if found {
+            self.splice(Range.of(0, bytes.get_count()), "")
+        }
+    }
+
+    /// Removes `text` from the end when the string ends with it; whether
+    /// it did.
+    remove_suffix: function (self, text: Format) found: Bool {
+        needle: Gathered = gather(text)
+        bytes: UnsafeSlice[Byte] = needle.bytes()
+        found = self.ends_with_bytes(bytes)
+        if found {
+            self.truncate(self.count() - bytes.get_count())
+        }
+    }
+
+    /// Removes whitespace characters (Unicode White_Space, see
+    /// `Character.is_whitespace`) from both ends.
+    trim: function (self) nothing {
+        // The end first, so only one move shifts what is left.
+        self.trim_end()
+        self.trim_start()
+    }
+
+    /// Removes whitespace characters from the start.
+    trim_start: function (self) nothing {
+        at: Int = self.leading_white_space()
+        if at > 0 {
+            self.splice(Range.of(0, at), "")
+        }
+    }
+
+    /// Removes whitespace characters from the end.
+    trim_end: function (self) nothing {
+        self.truncate(self.trailing_white_space())
+    }
+
+    /// A new string without whitespace characters at either end.
+    trimmed: function (self) result: String {
+        end: Int = self.trailing_white_space()
+        bytes: UnsafeSlice[Byte] = self.byte_slice().slice(Range.of(0, end))
+        start: Int = 0
+        loop if start < end and white_space_at(bytes, start) {
+            start = Unicode.next_grapheme_boundary(bytes, start)
+        }
+        result = of_valid(bytes.slice(Range.of(start, end)))
+    }
+
+    /// The pieces between the matches of `separator` (whole characters,
+    /// from the start), empty ones included: `"a,,b"` split at `,` is
+    /// `a`, the empty string and `b`, and a string with no match is one
+    /// piece. An empty separator gives each character.
+    split: function (self, separator: Format) pieces: List[String] {
+        needle: Gathered = gather(separator)
+        gap: UnsafeSlice[Byte] = needle.bytes()
+        bytes: UnsafeSlice[Byte] = self.byte_slice()
+        pieces = List[String].new()
+        if gap.get_count() == 0 as Int {
+            at: Int = 0
+            loop if at < bytes.get_count() {
+                end: Int = Unicode.next_grapheme_boundary(bytes, at)
+                pieces.add(of_valid(bytes.slice(Range.of(at, end))))
+                at = end
+            }
+            return
+        }
+        from: Int = 0
+        loop {
+            at: Int = self.find_match(gap, from) else {
+                break
+            }
+            pieces.add(of_valid(bytes.slice(Range.of(from, at))))
+            from = at + gap.get_count()
+        }
+        pieces.add(of_valid(bytes.slice(Range.of(from, bytes.get_count()))))
+    }
+
+    /// The lines, without their line breaks (`Character.is_newline`:
+    /// `\n`, `\r\n`, `\r` and the Unicode ones). A break at the end adds
+    /// no empty line: `"a\n\nb\n"` is `a`, the empty string and `b`.
+    lines: function (self) pieces: List[String] {
+        bytes: UnsafeSlice[Byte] = self.byte_slice()
+        pieces = List[String].new()
+        start: Int = 0
+        at: Int = 0
+        loop if at < bytes.get_count() {
+            end: Int = Unicode.next_grapheme_boundary(bytes, at)
+            if Character.is_newline_scalar(scalar_at(bytes, at)) {
+                pieces.add(of_valid(bytes.slice(Range.of(start, at))))
+                start = end
+            }
+            at = end
+        }
+        if start < bytes.get_count() {
+            pieces.add(of_valid(bytes.slice(Range.of(start, bytes.get_count()))))
+        }
+    }
+
+    /// The runs of characters between whitespace, none empty:
+    /// `"  two\twords "` is `two` and `words`.
+    words: function (self) pieces: List[String] {
+        bytes: UnsafeSlice[Byte] = self.byte_slice()
+        pieces = List[String].new()
+        start: Int = 0
+        at: Int = 0
+        loop if at < bytes.get_count() {
+            end: Int = Unicode.next_grapheme_boundary(bytes, at)
+            if white_space_at(bytes, at) {
+                if start < at {
+                    pieces.add(of_valid(bytes.slice(Range.of(start, at))))
+                }
+                start = end
+            }
+            at = end
+        }
+        if start < bytes.get_count() {
+            pieces.add(of_valid(bytes.slice(Range.of(start, bytes.get_count()))))
+        }
+    }
+
     /// Puts `text` at `at`, moving what follows it along. `text` may be
     /// this string. Panics unless `at` is a position in this string.
     insert: function (self, at: StringIndex, text: Format) nothing {
@@ -282,6 +565,26 @@ String: structure {
     @eql: function (lhs: String, rhs: @byte_buffer) Bool => Memory.equal_bytes(lhs.byte_slice(), rhs)
 
     @eql: function (lhs: @byte_buffer, rhs: String) Bool => Memory.equal_bytes(lhs, rhs.byte_slice())
+
+    /// `lhs` with `rhs` after it. `lhs` is taken by value, so in
+    /// `a + b + c` each step appends to the last one's result.
+    @add: function (lhs: String, rhs: ref String) result: String {
+        lhs.append_raw(rhs.byte_slice())
+        result = @move(lhs)
+    }
+
+    /// `lhs` with the text of `rhs` after it, each bad UTF-8 sequence
+    /// becoming U+FFFD.
+    @add: function (lhs: String, rhs: @byte_buffer) result: String {
+        lhs.add_bytes_lossy(rhs)
+        result = @move(lhs)
+    }
+
+    /// `lhs` with the character `rhs` after it.
+    @add: function (lhs: String, rhs: ref Character) result: String {
+        lhs.append_raw(rhs.text.byte_slice())
+        result = @move(lhs)
+    }
 
     @conversion: function (from: @byte_buffer) String => new(from)
 
@@ -403,6 +706,105 @@ String: structure {
             loop if walked < count and at > 0 {
                 at = Unicode.previous_grapheme_boundary(bytes, at)
                 walked += 1
+            }
+        }
+
+        /// The range of the bytes from `start` to `end`.
+        range_of: function (start: Int, end: Int) StringRange =>
+            StringRange { start = StringIndex { offset = start }, end = StringIndex { offset = end } }
+
+        /// Where the first match of `needle` at or after byte `from`
+        /// starts, taking only a match that starts and ends on character
+        /// boundaries. `from` is a scalar boundary, and 0 when `needle`
+        /// is empty.
+        find_match: function (self, needle: UnsafeSlice[Byte], from: Int) at: Int else nothing {
+            bytes: UnsafeSlice[Byte] = self.byte_slice()
+            start: Int = from
+            loop {
+                found: Int = Memory.find_bytes(bytes, needle, start) else {
+                    fail
+                }
+                // A match of valid UTF-8 starts and ends on scalars, so
+                // only the character rules can reject it.
+                if Unicode.is_grapheme_boundary(bytes, found) and Unicode.is_grapheme_boundary(bytes, found + needle.get_count()) {
+                    at = found
+                    return
+                }
+                start = found + 1
+            }
+        }
+
+        /// Whether the bytes start with `needle` on a character boundary.
+        starts_with_bytes: function (self, needle: UnsafeSlice[Byte]) found: Bool {
+            bytes: UnsafeSlice[Byte] = self.byte_slice()
+            length: Int = needle.get_count()
+            found = length <= bytes.get_count() and Memory.equal_bytes(bytes.slice(Range.of(0, length)), needle) and Unicode.is_grapheme_boundary(bytes, length)
+        }
+
+        /// Whether the bytes end with `needle` from a character boundary.
+        ends_with_bytes: function (self, needle: UnsafeSlice[Byte]) found: Bool {
+            bytes: UnsafeSlice[Byte] = self.byte_slice()
+            start: Int = bytes.get_count() - needle.get_count()
+            found = start >= 0 and Memory.equal_bytes(bytes.slice(Range.of(start, bytes.get_count())), needle) and Unicode.is_grapheme_boundary(bytes, start)
+        }
+
+        /// Replaces up to `limit` matches of `needle`, from the start and
+        /// not overlapping, with `replacement`; how many it replaced. The
+        /// result is built apart, then spliced in once, so each match's
+        /// offset stays good; an empty `needle` replaces nothing.
+        replace_matches: function (self, needle: UnsafeSlice[Byte], replacement: UnsafeSlice[Byte], limit: Int) count: Int {
+            count = 0
+            if needle.get_count() == 0 as Int {
+                return
+            }
+            bytes: UnsafeSlice[Byte] = self.byte_slice()
+            result: String = String.new("")
+            from: Int = 0
+            loop if count < limit {
+                at: Int = self.find_match(needle, from) else {
+                    break
+                }
+                result.append_raw(bytes.slice(Range.of(from, at)))
+                result.append_raw(replacement)
+                from = at + needle.get_count()
+                count += 1
+            }
+            if count == 0 as Int {
+                return
+            }
+            result.append_raw(bytes.slice(Range.of(from, bytes.get_count())))
+            self.splice(Range.of(0, bytes.get_count()), result.byte_slice())
+        }
+
+        /// The value of the scalar starting at byte `at`.
+        scalar_at: function (bytes: UnsafeSlice[Byte], at: Int) value: Uint32 {
+            scalar: Uint32, _length: Int = Unicode.decode_valid(bytes, at)
+            value = scalar
+        }
+
+        /// Whether the character starting at byte `at` is whitespace: its
+        /// first scalar has White_Space.
+        white_space_at: function (bytes: UnsafeSlice[Byte], at: Int) Bool => Unicode.is_white_space(scalar_at(bytes, at))
+
+        /// Where the whitespace characters at the start end.
+        leading_white_space: function (self) at: Int {
+            bytes: UnsafeSlice[Byte] = self.byte_slice()
+            at = 0
+            loop if at < bytes.get_count() and white_space_at(bytes, at) {
+                at = Unicode.next_grapheme_boundary(bytes, at)
+            }
+        }
+
+        /// Where the whitespace characters at the end start.
+        trailing_white_space: function (self) at: Int {
+            bytes: UnsafeSlice[Byte] = self.byte_slice()
+            at = bytes.get_count()
+            loop if at > 0 {
+                start: Int = Unicode.previous_grapheme_boundary(bytes, at)
+                if not white_space_at(bytes, start) {
+                    return
+                }
+                at = start
             }
         }
 

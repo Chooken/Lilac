@@ -31,6 +31,14 @@ Character: structure {
         }
     }
 
+    /// Whether it is whitespace: its first scalar has Unicode's
+    /// White_Space property (a space, a tab, a line break, U+00A0, ...).
+    is_whitespace: function (self) Bool => Unicode.is_white_space(self.first_scalar())
+
+    /// Whether it breaks a line: `\n`, `\r\n`, `\r`, U+000B, U+000C,
+    /// U+0085, U+2028 or U+2029.
+    is_newline: function (self) Bool => is_newline_scalar(self.first_scalar())
+
     /// A hash of its bytes, for `Map` keys.
     hash: function (self) @bit64 => self.text.hash()
 
@@ -43,5 +51,19 @@ Character: structure {
     /// Writes the character's text.
     @format: function (self, out: ref Formatter) nothing {
         out.write_bytes(self.text.byte_slice())
+    }
+
+    private {
+        /// The value of its first scalar.
+        first_scalar: function (self) value: Uint32 {
+            scalar: Uint32, _length: Int = Unicode.decode_valid(self.text.byte_slice(), 0)
+            value = scalar
+        }
+
+        /// Whether `value` starts a line-breaking character. Each is a
+        /// control (or CR before LF) to the segmenter, so such a
+        /// character is that scalar alone, or `\r\n`.
+        is_newline_scalar: function (value: Uint32) Bool =>
+            (value >= 0x0A and value <= 0x0D) or value == 0x85 as Uint32 or value == 0x2028 as Uint32 or value == 0x2029 as Uint32
     }
 }

@@ -198,6 +198,11 @@ count_graphemes: function (bytes: UnsafeSlice[Byte]) count: Int {
     count = skipped
 }
 
+/// Whether the scalar `value` has Unicode's White_Space property: the
+/// ASCII space, tab and line breaks, U+0085, the no-break and other
+/// spaces, and the line and paragraph separators.
+is_white_space: function (value: Uint32) Bool => @bit_and_8(grapheme_property(value), 0x80) != 0x0
+
 private {
     /// No scalar yet: no property byte has every low bit set.
     NONE: @bit8 => 0xFF

@@ -385,7 +385,21 @@ Constructors are static functions (`b: Unique[T].new(value)`). Hooks:
 > functions are `first`/`last` (failing when empty), `character_at(i)`,
 > `prefix`/`suffix`/`dropping_first`/`dropping_last` (clamping),
 > `remove_first`/`remove_last` (panicking past the end) and
-> `reverse`/`reversed`. The table below is the target design.
+> `reverse`/`reversed`. The everyday API takes its text as a `Format`
+> (`gather(text)`, `gathered.lilac`: a valid literal in place, anything
+> else copied, so `s.contains(s)` is safe) and matches whole characters
+> only (`"é".contains("e")` is false however `é` is written):
+> `contains`, `starts_with`, `ends_with`, `find`/`find_last` (a
+> `StringRange`, failing when absent), `count_of`, `replace` (the
+> count), `replace_first`, `replacing`, `remove_prefix`/`remove_suffix`;
+> `trim`/`trim_start`/`trim_end`/`trimmed` (Unicode White_Space,
+> `Character.is_whitespace`); `split(separator)` (empty pieces kept; an
+> empty separator gives each character), `lines()` (every Unicode line
+> break, `Character.is_newline`; no empty last line) and `words()`, each
+> a `List[String]`; and `String.join(ref parts, separator)`,
+> `String.repeating(text, count)`, `add_line` and `+` (`String`,
+> `@byte_buffer` or `Character` on the right). `Memory.find_bytes` is the
+> byte search under them. The table below is the target design.
 
 | Type | Purpose | Key methods |
 |---|---|---|

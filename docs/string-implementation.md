@@ -773,6 +773,36 @@ machine over the sink's chunks.
 
 ## Step 9: String phase 4 (the everyday API)
 
+> **Implemented (2026-11-01).** What was built differs from the sketch
+> below in these ways:
+>
+> - `gather` (`gathered.lilac`) is public, and `Gathered.bytes()` is an
+>   `UnsafeSlice[Byte]`. A copy is a plain `String`, so text up to 23
+>   bytes stays inline; there is no separate stack buffer.
+> - `Memory.find_bytes` is as sketched. `String.find_match` checks both
+>   ends with `is_grapheme_boundary` (no ASCII shortcut: a match of valid
+>   UTF-8 already starts and ends on scalars, and the check is cheap).
+> - `find_last` overlaps (`"aaa".find_last("aa")` starts at 1);
+>   `count_of`, `replace` and `split` do not.
+> - `replace`, `replace_first` and `replacing` share `replace_matches`,
+>   which builds the result apart and splices it in once, keeping the
+>   string's own allocator. `remove_prefix`/`remove_suffix` were added
+>   too.
+> - `trimmed` measures both ends and copies once; `trim` trims the end
+>   first.
+> - `Character.is_whitespace` reads White_Space through
+>   `Unicode.is_white_space(value)` (bit 7 of the grapheme table) and
+>   `is_newline` checks the eight line breaks; each is a control to the
+>   segmenter, so a newline character is that scalar alone or `
+`.
+> - `lines()` of the empty string is no lines; of `"
+"` one empty line.
+>   `split` of the empty string is one empty piece, by an empty separator
+>   none.
+> - `String.repeating` panics on a negative count
+>   (`tests/run/string_repeating_negative`).
+> - Tests: `tests/standard/src/Strings/text.lilac`.
+
 ### `gather`: a `Format` as bytes
 
 ```lilac
