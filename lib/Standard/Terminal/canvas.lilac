@@ -1,0 +1,638 @@
+// The canvas: the terminal as a grid of cells to draw on like a picture,
+// then show all at once. It keeps the frame last shown, so `show` sends
+// only what changed, and it takes over the terminal (the alternate
+// screen, a hidden cursor, raw mode) through the terminal state
+// (`state.lilac`), so a drop, an exit and a panic all give it back.
+//
+//     canvas: Canvas = Canvas.open() else return
+//     loop {
+//         if canvas.key() -> event: KeyEvent {
+//             if event.key == .Escape { break }
+//         }
+//         canvas.clear()
+//         canvas.write(2, 1, "Hello!")
+//         canvas.show()
+//         canvas.next_frame(30)
+//     }
+
+using Standard.Collections
+using Standard.Io as Io
+using Standard.Os as Os
+using Standard.Process as Process
+
+/// The whole terminal as a grid of cells. Draw on it, then `show` it:
+/// only what changed since the last `show` is sent, in one write, so a
+/// frame never flickers or tears. Coordinates are columns `x` and rows
+/// `y` from 0 at the top left; drawing outside the canvas is ignored, so
+/// things may slide off the edge. Move-only; gives the terminal back
+/// when it drops.
+///
+/// Each cell can also be two pixels, one above the other
+/// (`set_pixel`), for drawing in colors alone.
+///
+/// **Ctrl+C ends the program** (with code 130) when `key` or `wait_key`
+/// reads it, unless `set_interrupt_is_key(true)` makes it a key.
+Canvas: structure {
+    private {
+        width: Int
+        height: Int
+        /// The cells, row by row.
+        cells: List[Cell]
+        /// What the terminal shows: the cells at the last `show`.
+        shown: List[Cell]
+        /// Whether the next `show` clears the screen and draws it all.
+        redraw: Bool
+        /// The style `write`, `fill` and `box` draw with.
+        style: Style
+        /// The terminal's input; `.None` for a canvas from `new`.
+        raw: Optional[RawMode]
+        interrupt_is_key: Bool
+        pacer: FramePacer
+        /// The text `write` is drawing.
+        scratch: String
+        /// The frame `show` sends.
+        output: String
+    }
+
+    /// Takes over the terminal: the alternate screen, a hidden cursor
+    /// and raw mode, at the terminal's size. Fails with `.Unsupported`
+    /// when standard output or input is not a terminal, and with
+    /// `.AlreadyExists` while another canvas (or a `RawMode`) is open.
+    open: function () canvas: Canvas else error: Io.Error {
+        known: TerminalSize = size() else {
+            error = .Unsupported
+            fail
+        }
+        mode: RawMode = RawMode.enter() else -> why: Io.Error {
+            error = why
+            fail
+        }
+        enter_alternate_screen()
+        hide_cursor()
+        canvas = Canvas.new(known.columns, known.rows)
+        canvas.raw = .Some(mode)
+    }
+
+    /// A canvas of `width` columns and `height` rows that draws nowhere,
+    /// for tests: `show` only records the frame as shown, and it has no
+    /// keys.
+    new: function (width: Int, height: Int) canvas: Canvas {
+        columns: Int = width.max(0)
+        rows: Int = height.max(0)
+        canvas = Canvas {
+            width = columns
+            height = rows
+            cells = blank_cells(columns * rows)
+            shown = blank_cells(columns * rows)
+            redraw = true
+            style = Style.new()
+            raw = .None
+            interrupt_is_key = false
+            pacer = FramePacer.new()
+            scratch = String.new("")
+            output = String.new("")
+        }
+    }
+
+    /// How many columns wide it is.
+    get_width: function (self) Int => self.width
+
+    /// How many rows high it is.
+    get_height: function (self) Int => self.height
+
+    /// Makes every cell a space in the default style.
+    clear: function (self) nothing {
+        index: Int = 0
+        loop if index < self.cells.get_count() {
+            self.cells.get(index) = blank_cell()
+            index += 1
+        }
+    }
+
+    /// The style `write`, `fill` and `box` draw with from now on.
+    set_style: function (self, style: Style) nothing {
+        self.style = style
+    }
+
+    /// Back to the default style: no color and no attribute.
+    reset_style: function (self) nothing {
+        self.style = Style.new()
+    }
+
+    /// `text` from (`x`, `y`) rightward, one `Character` a cell (a wide
+    /// one takes two) in the canvas's style. Stops at the right edge; a
+    /// line break goes on at `x` on the next row. Styles inside `text`
+    /// are left out (use `set_style`), and so are characters that take
+    /// no column (tabs, controls, a lone combining mark).
+    write: function (self, x: Int, y: Int, text: Format) nothing {
+        self.scratch.clear()
+        self.scratch.add(text)
+        column: Int = x
+        row: Int = y
+        characters: StringCharacterView = self.scratch.characters()
+        loop {
+            character: Character = characters.next() else {
+                break
+            }
+            if character.is_newline() {
+                row += 1
+                column = x
+                continue
+            }
+            columns: Int = character.width()
+            if columns > 0 {
+                self.draw(column, row, character, columns)
+                column += columns
+            }
+        }
+    }
+
+    /// The first character of `text` in every cell of the rectangle
+    /// `width` columns by `height` rows from (`x`, `y`), in the canvas's
+    /// style: `canvas.fill(0, 0, 10, 3, "#")`. A wide character fills
+    /// every other cell.
+    fill: function (self, x: Int, y: Int, width: Int, height: Int, text: Format) nothing {
+        self.scratch.clear()
+        self.scratch.add(text)
+        character: Character = self.scratch.first() else {
+            return
+        }
+        columns: Int = character.width()
+        if columns <= 0 or width <= 0 or height <= 0 {
+            return
+        }
+        // Start at the first cell inside, keeping a wide character's
+        // steps from `x`.
+        first: Int = x
+        if first < 0 {
+            first += (columns - 1 - first) / columns * columns
+        }
+        end: Int = (x + width).min(self.width)
+        row: Int = y.max(0)
+        last_row: Int = (y + height).min(self.height)
+        loop if row < last_row {
+            column: Int = first
+            loop if column + columns <= end {
+                self.draw(column, row, character, columns)
+                column += columns
+            }
+            row += 1
+        }
+    }
+
+    /// A line-drawing border (`┌─┐│└┘`) around the rectangle `width`
+    /// columns by `height` rows from (`x`, `y`), in the canvas's style.
+    box: function (self, x: Int, y: Int, width: Int, height: Int) nothing {
+        if width <= 0 or height <= 0 {
+            return
+        }
+        right: Int = x + width - 1
+        bottom: Int = y + height - 1
+        self.fill(x, y, width, 1, "─")
+        self.fill(x, bottom, width, 1, "─")
+        self.fill(x, y, 1, height, "│")
+        self.fill(right, y, 1, height, "│")
+        self.write(x, y, "┌")
+        self.write(right, y, "┐")
+        self.write(x, bottom, "└")
+        self.write(right, bottom, "┘")
+    }
+
+    /// What the cell at (`x`, `y`) holds; a blank cell outside the
+    /// canvas.
+    get: function (self, x: Int, y: Int) cell: Cell {
+        if not self.contains(x, y) {
+            cell = blank_cell()
+            return
+        }
+        cell = self.cells.get(self.index_of(x, y))
+    }
+
+    /// How many pixels wide it is: one a column.
+    get_pixel_width: function (self) Int => self.width
+
+    /// How many pixels high it is: two a row.
+    get_pixel_height: function (self) Int => self.height * 2
+
+    /// Colors the pixel at (`x`, `y`): the top half of the cell at (`x`,
+    /// `y / 2`) for an even `y`, its bottom half for an odd one. The
+    /// cell's other pixel keeps its color; a cell that held text becomes
+    /// two pixels, the other one `.Default` (the terminal's background).
+    set_pixel: function (self, x: Int, y: Int, color: Color) nothing {
+        if y < 0 or not self.contains(x, y / 2) {
+            return
+        }
+        row: Int = y / 2
+        at: ref Cell = self.cells.get(self.index_of(x, row))
+        top: Color = .Default
+        bottom: Color = .Default
+        if at.is_pixel {
+            top = at.style.foreground
+            bottom = at.style.background
+        }
+        if y % 2 == 0 as Int {
+            top = color
+        } else {
+            bottom = color
+        }
+        self.place(x, row, Cell { character = Character { text = String.new(UPPER_HALF) }, style = Style.new().color(top).on(bottom), continued = false, is_pixel = true })
+    }
+
+    /// The color of the pixel at (`x`, `y`): `.Default` where its cell
+    /// holds text, or outside the canvas.
+    get_pixel: function (self, x: Int, y: Int) color: Color {
+        color = .Default
+        if y < 0 or not self.contains(x, y / 2) {
+            return
+        }
+        cell: ref Cell = self.cells.get(self.index_of(x, y / 2))
+        if not cell.is_pixel {
+            return
+        }
+        color = if y % 2 == 0 as Int then cell.style.foreground else cell.style.background
+    }
+
+    /// Sends what changed since the last `show` to the terminal, in one
+    /// write, and flushes. When the terminal's size changed, the canvas
+    /// takes the new size first, keeping what fits from the top left, and
+    /// draws it all again, so a program that reads `get_width()` and
+    /// `get_height()` each frame follows the window.
+    show: function (self) nothing {
+        if self.raw.is_none() {
+            self.output.clear()
+            out: Formatter = Formatter.over[String](ref self.output, ref add_output)
+            self.render(ref out)
+            return
+        }
+        if size() -> now: TerminalSize {
+            if now.columns != self.width or now.rows != self.height {
+                self.resize(now.columns, now.rows)
+            }
+        }
+        self.show_to(Io.standard_output()) else {
+            return
+        }
+    }
+
+    /// Writes what changed since the last frame to `writer`, as escape
+    /// sequences for what it shows (`Writer.terminal_support`), in one
+    /// write, then flushes it. `show` is this to standard output.
+    show_to: function (self, writer: Io.Writer) nothing else error: Io.Error {
+        self.output.clear()
+        out: Formatter = Formatter.over_terminal[String](ref self.output, ref add_output, writer.terminal_support())
+        self.render(ref out)
+        writer.write_bytes(self.output.byte_slice()) else -> why: Io.Error {
+            error = why
+            fail
+        }
+        writer.flush() else -> why: Io.Error {
+            error = why
+            fail
+        }
+    }
+
+    /// Sleeps until the next of `fps` frames a second since the last
+    /// call, so a loop runs at an even speed however long a frame took
+    /// (`FramePacer`).
+    next_frame: function (self, fps: Int) nothing {
+        wait: Uint64 = self.pacer.delay(fps, Uint64 { data = Os.monotonic_nanos() })
+        Os.sleep(wait.data)
+    }
+
+    /// The key pressed since the last call, failing at once when there
+    /// is none:
+    ///
+    ///     if canvas.key() -> event: KeyEvent { ... }
+    ///
+    /// Keys pressed between two calls wait their turn. A canvas from
+    /// `new` has none.
+    key: function (self) event: KeyEvent else nothing {
+        raw: ref RawMode = self.raw.get_ref() else {
+            fail
+        }
+        found: Optional[KeyEvent] = raw.read_key_timeout(0) else {
+            fail
+        }
+        pressed: KeyEvent = found.get() else {
+            fail
+        }
+        self.check_interrupt(pressed)
+        event = pressed
+    }
+
+    /// Waits for a key. Ends the program (with code 1) if standard input
+    /// ends; panics on a canvas from `new`, which has no keys.
+    wait_key: function (self) event: KeyEvent {
+        raw: ref RawMode = self.raw.get_ref() else {
+            @panic("`wait_key` on a canvas from `Canvas.new`, which has no keys")
+        }
+        loop {
+            pressed: KeyEvent = raw.read_key() else {
+                Process.exit(0x1)
+                continue
+            }
+            self.check_interrupt(pressed)
+            event = pressed
+            return
+        }
+    }
+
+    /// Whether Ctrl+C is a key `key` and `wait_key` hand over (`true`),
+    /// or ends the program (`false`, at first).
+    set_interrupt_is_key: function (self, is_key: Bool) nothing {
+        self.interrupt_is_key = is_key
+    }
+
+    /// Gives the terminal back: the main screen, the cursor and its
+    /// input mode as they were.
+    @on_drop: function (self) nothing {
+        if self.raw.is_some() {
+            show_cursor()
+            leave_alternate_screen()
+            Io.print(RESET)
+        }
+    }
+
+    private {
+        /// Whether (`x`, `y`) is a cell of the canvas.
+        contains: function (self, x: Int, y: Int) Bool => x >= 0 and y >= 0 and x < self.width and y < self.height
+
+        /// Where the cell at (`x`, `y`) is in `cells`.
+        index_of: function (self, x: Int, y: Int) Int => y * self.width + x
+
+        /// Draws `character`, `columns` (1 or 2) wide, at (`x`, `y`) in
+        /// the canvas's style, if it fits.
+        draw: function (self, x: Int, y: Int, character: Character, columns: Int) nothing {
+            if y < 0 or y >= self.height or x < 0 or x + columns > self.width {
+                return
+            }
+            if columns > 1 {
+                self.split(x + 1, y)
+            }
+            self.place(x, y, Cell { character = character, style = self.style, continued = false, is_pixel = false })
+            if columns > 1 {
+                self.cells.get(self.index_of(x + 1, y)) = Cell { character = space(), style = self.style, continued = true, is_pixel = false }
+            }
+        }
+
+        /// Puts `cell` at (`x`, `y`), a cell of the canvas, blanking the
+        /// other half of a wide character it covers half of.
+        place: function (self, x: Int, y: Int, cell: Cell) nothing {
+            self.split(x, y)
+            self.cells.get(self.index_of(x, y)) = cell
+        }
+
+        /// Blanks the other half of the wide character the cell at (`x`,
+        /// `y`) is half of, if it is.
+        split: function (self, x: Int, y: Int) nothing {
+            at: Int = self.index_of(x, y)
+            if self.cells.get(at).continued {
+                self.blank(at - 1)
+            } else if x + 1 < self.width and self.cells.get(at + 1).continued {
+                self.blank(at + 1)
+            }
+        }
+
+        /// Makes the cell at `at` a space, keeping its style.
+        blank: function (self, at: Int) nothing {
+            cell: ref Cell = self.cells.get(at)
+            cell.character = space()
+            cell.continued = false
+            cell.is_pixel = false
+        }
+
+        /// Takes the size `columns` by `rows`, keeping the cells that fit
+        /// from the top left, and draws it all at the next `show`.
+        resize: function (self, columns: Int, rows: Int) nothing {
+            cells: List[Cell] = blank_cells(columns * rows)
+            kept_columns: Int = columns.min(self.width)
+            row: Int = 0
+            loop if row < rows.min(self.height) {
+                column: Int = 0
+                loop if column < kept_columns {
+                    cells.get(row * columns + column) = self.cells.get(self.index_of(column, row))
+                    column += 1
+                }
+                // A wide character cut in half at the new edge goes.
+                if kept_columns > 0 and kept_columns < self.width and self.cells.get(self.index_of(kept_columns, row)).continued {
+                    edge: ref Cell = cells.get(row * columns + kept_columns - 1)
+                    edge.character = space()
+                }
+                row += 1
+            }
+            self.cells = cells
+            self.shown = blank_cells(columns * rows)
+            self.width = columns
+            self.height = rows
+            self.redraw = true
+        }
+
+        /// Writes the cells that differ from `shown` into `out`, as
+        /// `out` shows them, and makes `shown` the cells. After a
+        /// redraw's `Screen.CLEAR`, every cell but a blank one differs.
+        render: function (self, out: ref Formatter) nothing {
+            support: TerminalSupport = out.terminal_support()
+            out.write(SYNC_ON)
+            if self.redraw {
+                out.write(Screen.CLEAR)
+                index: Int = 0
+                loop if index < self.shown.get_count() {
+                    self.shown.get(index) = blank_cell()
+                    index += 1
+                }
+            }
+            current: Style = Style.new()
+            // Where the cursor is: after the last cell written.
+            cursor_x: Int = -1
+            cursor_y: Int = -1
+            row: Int = 0
+            loop if row < self.height {
+                column: Int = 0
+                loop if column < self.width {
+                    at: Int = self.index_of(column, row)
+                    if same_cell(self.cells.get(at), self.shown.get(at)) {
+                        column += 1
+                        continue
+                    }
+                    self.shown.get(at) = self.cells.get(at)
+                    cell: ref Cell = self.cells.get(at)
+                    if cell.continued {
+                        column += 1
+                        continue
+                    }
+                    if column != cursor_x or row != cursor_y {
+                        out.write(Cursor.to(row + 1, column + 1))
+                    }
+                    look: Style = shown_style(cell)
+                    if look != current {
+                        if support.colors != .None {
+                            out.write_bytes("\x1B[0m")
+                            write_sequence(out, ref look, support.colors)
+                        }
+                        current = look
+                    }
+                    write_glyph(out, cell)
+                    cursor_x = column + 1
+                    if column + 1 < self.width and self.cells.get(at + 1).continued {
+                        cursor_x = column + 2
+                    }
+                    cursor_y = row
+                    column += 1
+                }
+                row += 1
+            }
+            if not current.is_plain() and support.colors != .None {
+                out.write_bytes("\x1B[0m")
+            }
+            out.write(SYNC_OFF)
+            self.redraw = false
+        }
+
+        /// Ends the program on Ctrl+C, unless it is a key.
+        check_interrupt: function (self, event: KeyEvent) nothing {
+            if not self.interrupt_is_key and is_interrupt(event) {
+                Process.exit(0x82)
+            }
+        }
+    }
+}
+
+/// One cell of a `Canvas`: its character, its style, whether it is the
+/// right half of a wide character to its left, and whether it is two
+/// pixels.
+Cell: structure {
+    /// What it shows; a space for the right half of a wide character.
+    character: Character
+    /// How it shows.
+    style: Style
+    /// Whether it is the right half of the wide character to its left.
+    continued: Bool
+    /// Whether it is two pixels (`Canvas.set_pixel`): the style's
+    /// foreground is the top one's color, its background the bottom
+    /// one's.
+    is_pixel: Bool
+}
+
+/// Keeps a loop at an even number of frames a second, as
+/// `Canvas.next_frame` does: each call says how long to sleep to reach
+/// the next frame's time.
+FramePacer: structure {
+    private {
+        /// When the last frame was due, in `Os.monotonic_nanos`.
+        last: @bit64
+        started: Bool
+    }
+
+    /// A pacer before its first frame.
+    new: function () FramePacer => FramePacer { last = 0x0, started = false }
+
+    /// How many nanoseconds to sleep at `now` (`Os.monotonic_nanos`) to
+    /// reach the next of `fps` frames a second since the last call. Nothing
+    /// at the first call or for `fps <= 0`; nothing too when the frame ran
+    /// past its time, and the count starts again from `now`, so a slow
+    /// frame never makes the next ones rush.
+    delay: function (self, fps: Int, now: Uint64) wait: Uint64 {
+        wait = 0 as Uint64
+        if not self.started or fps <= 0 {
+            self.started = true
+            self.last = now.data
+            return
+        }
+        period: @bit64 = @i_div_u_64(0x3B9ACA00, @extend_zero(fps as @bit_native))
+        due: @bit64 = @i_add_64(self.last, period)
+        if @i_less_than_u_64(now.data, due) {
+            wait = Uint64 { data = @i_sub_64(due, now.data) }
+            self.last = due
+        } else {
+            self.last = now.data
+        }
+    }
+}
+
+/// Pauses the program for `millis` milliseconds (none for a negative
+/// one).
+sleep: function (millis: Int) nothing {
+    wait: Int = millis.max(0)
+    Os.sleep(@i_mul_64(@extend_zero(wait as @bit_native), 0xF4240))
+}
+
+private {
+    /// The top half block, which draws a cell's two pixels: the top one
+    /// as its color, the bottom one as its background.
+    UPPER_HALF: @byte_buffer => "▀"
+
+    /// Synchronized output: a terminal that has it shows the frame
+    /// between these at once; others ignore them.
+    SYNC_ON: Control => Control.mode(2026, "h")
+    SYNC_OFF: Control => Control.mode(2026, "l")
+
+    /// A space.
+    space: function () Character => Character { text = String.new(" ") }
+
+    /// A space in the default style.
+    blank_cell: function () Cell => Cell { character = space(), style = Style.new(), continued = false, is_pixel = false }
+
+    /// `count` blank cells.
+    blank_cells: function (count: Int) cells: List[Cell] {
+        cells = List[Cell].new()
+        cells.reserve(count)
+        loop if cells.get_count() < count {
+            cells.add(blank_cell())
+        }
+    }
+
+    /// Whether two cells look the same.
+    same_cell: function (a: ref Cell, b: ref Cell) Bool =>
+        a.continued == b.continued and a.is_pixel == b.is_pixel and a.style == b.style and Memory.equal_bytes(a.character.text.byte_slice(), b.character.text.byte_slice())
+
+    /// The style a cell is written in: its own, or for pixels, the colors
+    /// of the half block `write_glyph` writes.
+    shown_style: function (cell: ref Cell) style: Style {
+        style = cell.style
+        if not cell.is_pixel {
+            return
+        }
+        top: Color = cell.style.foreground
+        bottom: Color = cell.style.background
+        if top == .Default {
+            // The lower half block in the bottom color, or a space.
+            style = Style.new().color(bottom)
+        } else {
+            style = Style.new().color(top).on(bottom)
+        }
+    }
+
+    /// Writes a cell's character; for pixels, the half block that shows
+    /// them (`▀`, `▄` when only the bottom one has a color, a space when
+    /// neither has).
+    write_glyph: function (out: ref Formatter, cell: ref Cell) nothing {
+        if not cell.is_pixel {
+            out.write(cell.character)
+            return
+        }
+        if cell.style.foreground != .Default {
+            out.write_bytes(UPPER_HALF)
+        } else if cell.style.background != .Default {
+            out.write_bytes("▄")
+        } else {
+            out.write_bytes(" ")
+        }
+    }
+
+    /// Whether `event` is Ctrl+C.
+    is_interrupt: function (event: KeyEvent) is: Bool {
+        is = false
+        if not event.control or event.alt {
+            return
+        }
+        match event.key {
+            .Character -> scalar: Scalar => is = scalar == 'c'
+        } else {
+        }
+    }
+
+    /// The sink `show` writes a frame into a string with.
+    add_output: function (target: ref String, bytes: UnsafeSlice[Byte]) nothing {
+        target.append_raw(bytes)
+    }
+}

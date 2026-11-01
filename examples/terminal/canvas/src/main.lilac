@@ -1,0 +1,144 @@
+using Standard
+using Standard.Io
+using Standard.Collections
+using Standard.Terminal
+
+main: function () nothing {
+    canvas: Canvas = Canvas.open() else -> why: Error {
+        print_error_line($"the canvas needs a terminal: {why}")
+        return
+    }
+    scene: Int = 1
+    ball: Ball = Ball { x = 1, y = 1, dx = 1, dy = 1 }
+    life: Life = Life.new(0, 0)
+    time: Float64 = 0.0
+    loop {
+        if canvas.key() -> event: KeyEvent {
+            if event.key == .Escape {
+                break
+            }
+            if event.is_character('1') { scene = 1 }
+            if event.is_character('2') { scene = 2 }
+            if event.is_character('3') {
+                scene = 3
+                life = Life.new(0, 0)
+            }
+            if event.is_character('p') {
+                @panic("a panic mid-frame, as asked")
+            }
+        }
+
+        canvas.clear()
+        if scene == 1 as Int {
+            ball.step(ref canvas)
+            canvas.set_style(Style.new().yellow().bold())
+            canvas.write(ball.x, ball.y, "O")
+        } else if scene == 2 as Int {
+            plasma(ref canvas, time)
+        } else {
+            life.step(ref canvas)
+        }
+        canvas.reset_style()
+        canvas.set_style(Style.new().inverse())
+        canvas.write(0, canvas.get_height() - 1, $" 1 ball  2 plasma  3 life  p panic  Esc quit  {canvas.get_width()}x{canvas.get_height()} ")
+        canvas.reset_style()
+        canvas.box(0, 0, canvas.get_width(), canvas.get_height() - 1)
+        canvas.show()
+        canvas.next_frame(30)
+        time += 0.05
+    }
+}
+
+Ball: structure {
+    x: Int
+    y: Int
+    dx: Int
+    dy: Int
+
+    step: function (self, canvas: ref Canvas) nothing {
+        self.x += self.dx
+        self.y += self.dy
+        if self.x <= 1 or self.x >= canvas.get_width() - 2 { self.dx = 0 - self.dx }
+        if self.y <= 1 or self.y >= canvas.get_height() - 3 { self.dy = 0 - self.dy }
+    }
+}
+
+// A plasma: each pixel a color from sines of where it is and the time.
+plasma: function (canvas: ref Canvas, time: Float64) nothing {
+    y: Int = 0
+    loop if y < canvas.get_pixel_height() {
+        x: Int = 0
+        loop if x < canvas.get_pixel_width() {
+            fx: Float64 = x.to_float64_rounded() * 0.1
+            fy: Float64 = y.to_float64_rounded() * 0.1
+            value: Float64 = (fx + time).sin() + (fy - time).cos() + (fx + fy + time).sin()
+            canvas.set_pixel(x, y, Color.rgb(level(value), level(value + 2.0), level(value + 4.0)))
+            x += 1
+        }
+        y += 1
+    }
+}
+
+// 0 to 255 from a sine of `value`.
+level: function (value: Float64) Uint8 => ((value.sin() + 1.0) * 127.5).to_uint8_truncated()
+
+// The Game of Life in pixels, one cell a pixel.
+Life: structure {
+    width: Int
+    height: Int
+    cells: List[Bool]
+    seed: Int
+
+    new: function (width: Int, height: Int) life: Life {
+        life = Life { width = width, height = height, cells = List[Bool].new(), seed = 12345 }
+        index: Int = 0
+        loop if index < width * height {
+            life.cells.add(life.random())
+            index += 1
+        }
+    }
+
+    step: function (self, canvas: ref Canvas) nothing {
+        if self.width != canvas.get_pixel_width() or self.height != canvas.get_pixel_height() {
+            self = Life.new(canvas.get_pixel_width(), canvas.get_pixel_height())
+        }
+        next: List[Bool] = List[Bool].new()
+        y: Int = 0
+        loop if y < self.height {
+            x: Int = 0
+            loop if x < self.width {
+                around: Int = self.neighbors(x, y)
+                alive: Bool = self.alive(x, y)
+                next.add(around == 3 as Int or alive and around == 2 as Int)
+                if alive {
+                    canvas.set_pixel(x, y, .BrightGreen)
+                }
+                x += 1
+            }
+            y += 1
+        }
+        self.cells = next
+    }
+
+    alive: function (self, x: Int, y: Int) Bool => self.cells.get((y + self.height) % self.height * self.width + (x + self.width) % self.width)
+
+    neighbors: function (self, x: Int, y: Int) count: Int {
+        count = 0
+        dy: Int = -1
+        loop if dy <= 1 {
+            dx: Int = -1
+            loop if dx <= 1 {
+                if (dx != 0 as Int or dy != 0 as Int) and self.alive(x + dx, y + dy) {
+                    count += 1
+                }
+                dx += 1
+            }
+            dy += 1
+        }
+    }
+
+    random: function (self) alive: Bool {
+        self.seed = (self.seed * 1103515245 + 12345) % 2147483648
+        alive = self.seed % 3 == 0 as Int
+    }
+}

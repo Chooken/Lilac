@@ -416,7 +416,7 @@
   feed standard input with `// stdin:` (a line, newline added) or
   `// stdin-raw:` (exact bytes, with `\n`, `\r`, `\t`, `\\`, `\xHH`
   escapes); with neither it is empty (`crates/lilac-cli/tests/run.rs`).
-- Terminal output (`docs/terminal-plan.md`, phases 1 to 4): a `Formatter`
+- Terminal output (`docs/terminal-plan.md`, phases 1 to 5): a `Formatter`
   carries the `TerminalSupport` (`format.lilac`: `ColorDepth` and whether
   cursor control works) of its destination, set by `over_terminal` and
   read by `terminal_support()`; `over` is `TerminalSupport.PLAIN`, so
@@ -478,10 +478,25 @@
   `ESC` sequences, so styled text measures as plain), and `pad`/
   `truncate` return the scoped `PaddedText`/`TruncatedText`;
   `truncate` measures, then writes again through `Cutter`, which drops
-  text bytes past the cut and passes every escape. Tests:
-  `tests/standard/src/Terminal` (`keys.lilac`: the decoder; `width`),
-  `Io/exit_hooks`, `tests/terminal_link.rs` (cross-links Terminal for
-  the six native targets), and by hand `examples/terminal/keys`.
+  text bytes past the cut and passes every escape. The canvas (phase
+  5, `canvas.lilac`): `Canvas` is a `List[Cell]` (a `Character`, a
+  `Style`, `continued` for a wide character's right half, `is_pixel`)
+  plus the frame last shown; drawing clips, and a wide character
+  overdrawn by half is blanked. `open` is `RawMode.enter` (its
+  `Optional[RawMode]` field), the alternate screen and a hidden cursor
+  (its `@on_drop` undoes them; `new` makes one with no terminal);
+  `show_to` renders the cells that differ into its `output` string
+  through `over_terminal` with the writer's support (synchronized
+  output, `Cursor.to` only on a jump, `ESC [ 0m` and the style's
+  sequence on a change), then writes it once, and `show` first follows
+  a resize. Pixels are half blocks whose colors are the cell's style.
+  `key` is `read_key_timeout(0)` (a 0 ms timeout still polls once);
+  Ctrl+C exits 130 unless `set_interrupt_is_key`. `FramePacer` is
+  `next_frame`'s arithmetic. Tests:
+  `tests/standard/src/Terminal` (`keys.lilac`: the decoder; `width`;
+  `canvas`), `Io/exit_hooks`, `tests/terminal_link.rs` (cross-links
+  Terminal for the six native targets), and by hand
+  `examples/terminal/keys` and `examples/terminal/canvas`.
 - `Standard.Sync` locks (`docs/mutex-plan.md`): `RawMutex` is the
   futex mutex over one zeroed `@bit32` (unlocked, locked, contended:
   Drepper's three states, after Rust's), plus an `owner` thread id

@@ -601,8 +601,9 @@ Canvas: structure {
     /// one takes two). Stops at the right edge; a line break moves to
     /// `x` on the next row.
     write: function (self, x: Int, y: Int, text: Format) nothing
-    /// `character` in every cell of the rectangle.
-    fill: function (self, x: Int, y: Int, width: Int, height: Int, character: Character) nothing
+    /// The first character of `text` in every cell of the rectangle
+    /// (`canvas.fill(0, 0, 10, 3, "#")`: a literal is no `Character`).
+    fill: function (self, x: Int, y: Int, width: Int, height: Int, text: Format) nothing
     /// A line-drawing border (`┌─┐│└┘`) around the rectangle.
     box: function (self, x: Int, y: Int, width: Int, height: Int) nothing
     /// What a cell holds, for tests and for games that read the board.
@@ -610,33 +611,41 @@ Canvas: structure {
 
     /// Sends what changed and flushes.
     show: function (self) nothing
+    /// The same into any writer, as it shows escape sequences: what the
+    /// tests read.
+    show_to: function (self, writer: Io.Writer) nothing else error: Io.Error
     /// Sleeps until the next of `fps` frames a second since the last
     /// call, so a loop runs at an even speed however long a frame took.
     next_frame: function (self, fps: Int) nothing
 
-    /// The key pressed since the last call, or `.None` at once.
-    key: function (self) Optional[KeyEvent]
-    /// Waits for a key.
+    /// The key pressed since the last call, failing at once when there
+    /// is none, so `if canvas.key() -> event: KeyEvent` reads it.
+    key: function (self) event: KeyEvent else nothing
+    /// Waits for a key. Exits with 1 when standard input ends; panics on
+    /// a canvas from `new`.
     wait_key: function (self) KeyEvent
+    set_interrupt_is_key: function (self, is_key: Bool) nothing
 
     @on_drop: function (self) nothing
 }
 
-/// One cell: its character, its style, and whether it is the right half
-/// of a wide character to its left.
-Cell: structure { character: Character, style: Style, continued: Bool }
+/// One cell: its character, its style, whether it is the right half
+/// of a wide character to its left, and whether it is two pixels.
+Cell: structure { character: Character, style: Style, continued: Bool, is_pixel: Bool }
 ```
 
 - **The buffer** is a `List[Cell]`, `width * height`, from the default
-  allocator, plus the last shown frame to diff against. Cells hold a
-  `Character` (almost always inline), so a cluster draws as one cell.
+  allocator, plus the last shown frame to diff against (`show` updates
+  it cell by cell as it writes, so a frame allocates nothing past the
+  first). Cells hold a `Character` (almost always inline), so a cluster
+  draws as one cell, and compare by their bytes, not canonically.
 - **Clipping, never panicking.** Any `Int` coordinate is fine, negative
   ones too: a call draws only what lands inside. A beginner's ball that
   overshoots the edge disappears instead of crashing the program.
 - **Wide characters** (`Character.width() == 2`) take the cell and the
   one to its right (`continued`); one that would not fit at the right
   edge is not drawn. Drawing over either half of a wide character
-  blanks the other. Zero-width characters are dropped, so `write`
+  blanks the other (a space, keeping its style). Zero-width characters are dropped, so `write`
   never desynchronizes columns.
 - **Styles are cell data.** `write` formats `text` plain (the canvas's
   formatter is `TerminalSupport.PLAIN`, so a `Styled` inside it gives
@@ -644,12 +653,15 @@ Cell: structure { character: Character, style: Style, continued: Bool }
   A beginner changes color with `set_style`, not escape codes.
 - **`show`** walks the cells against the last frame and writes one
   print: a `Cursor.to` only when the next changed cell is not the one
-  after the last written, an SGR sequence only when the style changes,
-  a reset at the end. The frame is wrapped in synchronized output
+  after the last written, an SGR sequence (`ESC [ 0m` and the new
+  style's) only when the style changes, a reset at the end when the
+  last style was not plain. It renders into a `String` kept by the
+  canvas through a formatter with the writer's support, then hands the
+  writer that one buffer (done this way). The frame is wrapped in synchronized output
   (`ESC [ ?2026h` … `ESC [ ?2026l`; terminals that lack it ignore it),
   and it is one locked write, so another thread's print never lands
   inside it. The first `show`, and the first after a resize, redraws
-  everything after `Screen.CLEAR`.
+  everything after `Screen.CLEAR`, skipping cells that are blank.
 - **Resizes:** `show` checks `Terminal.size()`; when it changed, the
   canvas takes the new size, keeps what fits (top left), and redraws.
   A program that reads `get_width()`/`get_height()` each frame follows
@@ -659,9 +671,13 @@ Cell: structure { character: Character, style: Style, continued: Bool }
   characters still draw.
 - **Ctrl+C quits.** Raw mode hands Ctrl+C over as a key (phase 3); a
   beginner who never handles it could not stop their program. So `key`
-  and `wait_key` exit the process with code 130 on Ctrl+C, which
-  restores the terminal through `Io.at_exit`.
+  and `wait_key` exit the process with code 130 on Ctrl+C
+  (`Process.exit`), which restores the terminal through `Io.at_exit`.
   `canvas.set_interrupt_is_key(true)` delivers it as a key instead.
+- **`key` never blocks** but on a lone Escape: it is
+  `RawMode.read_key_timeout(0)`, which now looks at the input once
+  before its deadline ends the read (it used to fail first), and an
+  `ESC` byte with nothing after it still waits the decoder's 50 ms.
 - **Giving the terminal back** is the terminal state's job (Restoring
   the terminal, above): `open` records raw mode, the alternate screen
   and the hidden cursor there, so a drop, an exit and a panic all undo
@@ -686,7 +702,10 @@ for plasma, fractals, sprites and Life:
 
 - Pixel `(x, y)` is the top (even `y`) or bottom (odd `y`) half of cell
   `(x, y / 2)`, drawn as `▀` (U+2580) with the top pixel as foreground
-  and the bottom as background. Setting one half keeps the other's
+  and the bottom as background; `.Default` is the terminal's
+  background, so a cell with only a bottom color draws `▄` (U+2584) in
+  it, and one with neither a space. The cell keeps the two colors as its
+  style (`is_pixel`), and `show` picks the block. Setting one half keeps the other's
   color; setting a pixel in a cell that held text turns the cell into a
   pixel cell with the other half `.Default`.
 - Text and pixels mix freely: `write` over pixels replaces those cells.
@@ -698,9 +717,11 @@ for plasma, fractals, sprites and Life:
 and `Os.sleep`s until `last + 1 / fps`; when the frame ran long it
 sleeps nothing and starts counting from now, so a slow frame never makes
 the next ones rush. `fps <= 0` sleeps nothing. `Terminal.sleep(millis)`
-is the same sleep for programs without a canvas.
+is the same sleep for programs without a canvas. The arithmetic is the
+public `FramePacer` (`delay(fps, now) Uint64`, the nanoseconds to
+sleep), so a test hands it the times.
 
-### Tests (`tests/standard/src/Terminal/canvas/`)
+### Tests (`tests/standard/src/Terminal/canvas.lilac`)
 
 - A `Canvas.new(10, 4)`: `write`, `fill` and `box` cell by cell through
   `get`, clipping at every edge and at negative coordinates, a line
@@ -716,8 +737,8 @@ is the same sleep for programs without a canvas.
   sleeps nothing.
 - `Canvas.open()` fails under `lilac test` (not a terminal).
 - By hand: `examples/terminal/canvas` (the bouncing ball, a plasma in
-  pixels, Life), checking resize, Ctrl+C, a panic mid-frame, and Escape
-  in the same terminals as phase 3.
+  pixels, Life; keys 1 to 3, `p` panics), checking resize, Ctrl+C, a
+  panic mid-frame, and Escape in the same terminals as phase 3.
 
 ## Cross-linking
 
@@ -735,7 +756,7 @@ wrong declaration fails the link.
 | 2. Cursor and screen | phase 1 | control values, `Os.terminal_size`, the terminal state and `Io.at_exit` |
 | 3. Raw mode and keys | phase 2, I/O phase 4 | `Os` mode functions, `RawMode`, the key parser, events |
 | 4. Display width | phase 1, `Character` | width table, `width`, `pad`, `truncate`, `Character.width` |
-| 5. The canvas | phases 2–4 | `Canvas`, `Cell`, pixels, `next_frame`, `Terminal.sleep` |
+| 5. The canvas | phases 2–4 | `Canvas`, `Cell`, pixels, `FramePacer`, `next_frame`, `Terminal.sleep` |
 
 Phases 1 and 2 are useful alone (colored output, progress bars, redrawn
 status lines); 3 makes interactive programs possible; 4 makes their

@@ -1,0 +1,15 @@
+# A hand-run check of Standard.Terminal's canvas: a bouncing ball, a
+# plasma in pixels and the Game of Life. Keys 1 to 3 switch between them,
+# p panics mid-frame (the terminal must come back with the message on the
+# main screen), and Escape or Ctrl+C quits. Resize the window to see the
+# canvas follow it.
+
+[project]
+name = "canvas_demo"
+root = "src"
+
+[build]
+target = "host"
+
+[libraries]
+Standard = "../../../lib/Standard"

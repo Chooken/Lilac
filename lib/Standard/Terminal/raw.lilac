@@ -167,17 +167,21 @@ RawMode: structure {
                 // A sequence begun waits 50 ms for the rest (a lone
                 // Escape key sends nothing more), whatever the deadline;
                 // otherwise wait until the next look at the size.
+                // A deadline closer than that waits only until it, and an
+                // empty wait to it (even of 0 ms, which still looks at the
+                // input) ends the read.
                 waiting: Bool = self.decoder.is_waiting()
                 wait: @bit32 = if waiting then 0x32 else 0x64
+                last: Bool = false
                 if timed and not waiting {
                     now: @bit64 = Os.monotonic_nanos()
-                    if not @i_less_than_u_64(now, deadline) {
-                        error = .None
-                        fail
+                    left: @bit64 = 0x0
+                    if @i_less_than_u_64(now, deadline) {
+                        left = @i_div_u_64(@i_sub_64(deadline, now), 0xF4240)
                     }
-                    left: @bit64 = @i_div_u_64(@i_sub_64(deadline, now), 0xF4240)
-                    if @i_less_than_u_64(left, @extend_zero(wait)) {
+                    if not @i_greater_than_u_64(left, @extend_zero(wait)) {
                         wait = @truncate(left)
+                        last = true
                     }
                 }
                 if not Io.standard_input().has_buffered() and not Os.wait_readable(Os.standard_input(), wait) {
@@ -186,6 +190,10 @@ RawMode: structure {
                             event = decoded
                             return
                         }
+                    }
+                    if last {
+                        error = .None
+                        fail
                     }
                     continue
                 }

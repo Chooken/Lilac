@@ -1,0 +1,261 @@
+using Standard
+using Standard.Testing
+using Standard.Io
+using Standard.Terminal
+
+// The canvas, drawn on with `Canvas.new` and shown into a `Sink`
+// (`style.lilac`).
+
+// Row `y` of `canvas` as text: each cell's character, a wide one once.
+row: function (canvas: ref Canvas, y: Int) text: String {
+    text = $""
+    x: Int = 0
+    loop if x < canvas.get_width() {
+        cell: Cell = canvas.get(x, y)
+        if not cell.continued {
+            text.add(cell.character)
+        }
+        x += 1
+    }
+}
+
+// What `canvas.show_to` sends to a terminal showing `colors`.
+frame: function (canvas: ref Canvas, colors: ColorDepth) written: String {
+    written = $""
+    sink: Sink = Sink { out = StringWriter.over(ref written), support = TerminalSupport { colors = colors, control = true } }
+    canvas.show_to(Writer.over[Sink](ref sink, ref sink_table)) else -> error: Error {
+        expect_with(false, $"show failed: {error}")
+        return
+    }
+}
+
+test "write puts a character in each cell" {
+    canvas: Canvas = Canvas.new(10, 4)
+    expect_equal[Int](canvas.get_width(), 10)
+    expect_equal[Int](canvas.get_height(), 4)
+    canvas.write(1, 1, $"hi {42}")
+    expect_text(row(ref canvas, 0), "          ")
+    expect_text(row(ref canvas, 1), " hi 42    ")
+    expect(canvas.get(1, 1).character == "h")
+    expect(canvas.get(1, 1).style.is_plain())
+    canvas.clear()
+    expect_text(row(ref canvas, 1), "          ")
+}
+
+test "drawing is clipped at every edge" {
+    canvas: Canvas = Canvas.new(10, 4)
+    canvas.write(-2, 0, "abcd")
+    canvas.write(8, 1, "xyz")
+    canvas.write(0, -1, "above")
+    canvas.write(0, 4, "below")
+    canvas.write(-100, 2, "gone")
+    expect_text(row(ref canvas, 0), "cd        ")
+    expect_text(row(ref canvas, 1), "        xy")
+    expect_text(row(ref canvas, 2), "          ")
+    expect_text(row(ref canvas, 3), "          ")
+    expect(canvas.get(-1, 0).character == " ")
+    expect(canvas.get(10, 0).character == " ")
+}
+
+test "a line break goes on at x on the next row" {
+    canvas: Canvas = Canvas.new(10, 4)
+    canvas.write(2, 2, "ab\ncd\nef")
+    expect_text(row(ref canvas, 2), "  ab      ")
+    expect_text(row(ref canvas, 3), "  cd      ")
+}
+
+test "a wide character takes two cells" {
+    canvas: Canvas = Canvas.new(10, 4)
+    canvas.write(0, 0, "日本x")
+    expect_text(row(ref canvas, 0), "日本x     ")
+    expect(canvas.get(1, 0).continued)
+    expect(not canvas.get(2, 0).continued)
+    // One that would not fit at the right edge is left out.
+    canvas.write(8, 1, "日本")
+    expect_text(row(ref canvas, 1), "        日")
+    canvas.write(9, 2, "日")
+    expect_text(row(ref canvas, 2), "          ")
+    // Characters that take no column are dropped.
+    canvas.write(0, 3, "a\x09b\xCC\x81")
+    expect_text(row(ref canvas, 3), "ab\xCC\x81        ")
+}
+
+test "drawing over half a wide character blanks the other half" {
+    canvas: Canvas = Canvas.new(10, 4)
+    canvas.write(0, 0, "日本")
+    canvas.write(1, 0, "x")
+    expect_text(row(ref canvas, 0), " x本      ")
+    canvas.write(2, 0, "y")
+    expect_text(row(ref canvas, 0), " xy       ")
+    expect(not canvas.get(3, 0).continued)
+    canvas.write(4, 1, "日")
+    canvas.write(3, 1, "日")
+    expect_text(row(ref canvas, 1), "   日     ")
+}
+
+test "styles inside written text are left out" {
+    canvas: Canvas = Canvas.new(10, 4)
+    canvas.write(0, 0, $"{red("hi")}!")
+    expect_text(row(ref canvas, 0), "hi!       ")
+    expect(canvas.get(0, 0).style.is_plain())
+    canvas.set_style(Style.new().bold().green())
+    canvas.write(0, 1, "b")
+    canvas.reset_style()
+    canvas.write(1, 1, "c")
+    expect(canvas.get(0, 1).style.is_bold)
+    expect(canvas.get(0, 1).style.foreground == .Green)
+    expect(canvas.get(1, 1).style.is_plain())
+}
+
+test "fill and box" {
+    canvas: Canvas = Canvas.new(10, 4)
+    canvas.fill(-1, 1, 4, 10, "#ignored")
+    expect_text(row(ref canvas, 0), "          ")
+    expect_text(row(ref canvas, 1), "###       ")
+    expect_text(row(ref canvas, 3), "###       ")
+    canvas.fill(4, 0, 5, 1, "日")
+    expect_text(row(ref canvas, 0), "    日日  ")
+    canvas.fill(0, 0, 10, 4, "")
+    canvas.clear()
+    canvas.box(0, 0, 10, 4)
+    expect_text(row(ref canvas, 0), "┌────────┐")
+    expect_text(row(ref canvas, 1), "│        │")
+    expect_text(row(ref canvas, 2), "│        │")
+    expect_text(row(ref canvas, 3), "└────────┘")
+    canvas.clear()
+    canvas.box(-1, -1, 4, 3)
+    expect_text(row(ref canvas, 0), "  │       ")
+    expect_text(row(ref canvas, 1), "──┘       ")
+}
+
+test "the first frame clears and draws what is not blank" {
+    canvas: Canvas = Canvas.new(4, 2)
+    canvas.write(0, 0, "hi")
+    canvas.write(1, 1, "x")
+    expect_text(frame(ref canvas, .Basic), "\x1B[?2026h\x1B[2J\x1B[1;1Hhi\x1B[2;2Hx\x1B[?2026l")
+}
+
+test "a frame sends only what changed" {
+    canvas: Canvas = Canvas.new(4, 2)
+    canvas.write(0, 0, "hi")
+    frame(ref canvas, .Basic)
+    expect_text(frame(ref canvas, .Basic), "\x1B[?2026h\x1B[?2026l")
+    canvas.write(3, 1, "x")
+    expect_text(frame(ref canvas, .Basic), "\x1B[?2026h\x1B[2;4Hx\x1B[?2026l")
+    canvas.write(1, 0, "o")
+    canvas.write(3, 1, " ")
+    expect_text(frame(ref canvas, .Basic), "\x1B[?2026h\x1B[1;2Ho\x1B[2;4H \x1B[?2026l")
+}
+
+test "a frame writes a style once for its run" {
+    canvas: Canvas = Canvas.new(4, 2)
+    frame(ref canvas, .Basic)
+    canvas.set_style(Style.new().red())
+    canvas.write(0, 1, "ab")
+    canvas.reset_style()
+    canvas.write(2, 1, "c")
+    expect_text(frame(ref canvas, .Basic), "\x1B[?2026h\x1B[2;1H\x1B[0m\x1B[31mab\x1B[0mc\x1B[?2026l")
+    canvas.write(3, 1, $"{red("d")}")
+    canvas.set_style(Style.new().bold())
+    canvas.write(0, 0, "e")
+    expect_text(frame(ref canvas, .Basic), "\x1B[?2026h\x1B[1;1H\x1B[0m\x1B[1me\x1B[2;4H\x1B[0md\x1B[?2026l")
+}
+
+test "a frame's colors are what the terminal shows" {
+    canvas: Canvas = Canvas.new(2, 1)
+    canvas.set_style(Style.new().rgb(255, 0, 0))
+    canvas.write(0, 0, "r")
+    expect_text(frame(ref canvas, .Rgb), "\x1B[?2026h\x1B[2J\x1B[1;1H\x1B[0m\x1B[38;2;255;0;0mr\x1B[0m\x1B[?2026l")
+    canvas.write(0, 0, "s")
+    expect_text(frame(ref canvas, .Palette), "\x1B[?2026h\x1B[1;1H\x1B[0m\x1B[38;5;196ms\x1B[0m\x1B[?2026l")
+    canvas.write(0, 0, "t")
+    expect_text(frame(ref canvas, .Basic), "\x1B[?2026h\x1B[1;1H\x1B[0m\x1B[91mt\x1B[0m\x1B[?2026l")
+    canvas.write(0, 0, "u")
+    expect_text(frame(ref canvas, .None), "\x1B[?2026h\x1B[1;1Hu\x1B[?2026l")
+}
+
+test "a wide character moves the cursor two columns" {
+    canvas: Canvas = Canvas.new(4, 1)
+    canvas.write(0, 0, "日x")
+    expect_text(frame(ref canvas, .Basic), "\x1B[?2026h\x1B[2J\x1B[1;1H日x\x1B[?2026l")
+}
+
+test "a cell is two pixels" {
+    canvas: Canvas = Canvas.new(2, 2)
+    expect_equal[Int](canvas.get_pixel_width(), 2)
+    expect_equal[Int](canvas.get_pixel_height(), 4)
+    canvas.set_pixel(0, 0, .Red)
+    expect(canvas.get_pixel(0, 0) == .Red)
+    expect(canvas.get_pixel(0, 1) == .Default)
+    expect(canvas.get(0, 0).is_pixel)
+    expect(canvas.get(0, 0).character == "▀")
+    canvas.set_pixel(0, 1, .Blue)
+    canvas.set_pixel(0, 0, Color.rgb(1, 2, 3))
+    expect(canvas.get_pixel(0, 0) == Color.rgb(1, 2, 3))
+    expect(canvas.get_pixel(0, 1) == .Blue)
+    canvas.set_pixel(1, 3, .Green)
+    expect(canvas.get_pixel(1, 2) == .Default)
+    expect(canvas.get_pixel(1, 3) == .Green)
+    // Outside, nothing is drawn and every pixel is `.Default`.
+    canvas.set_pixel(-1, 0, .Red)
+    canvas.set_pixel(0, -1, .Red)
+    canvas.set_pixel(0, 4, .Red)
+    canvas.set_pixel(2, 0, .Red)
+    expect(canvas.get_pixel(0, -1) == .Default)
+    expect(canvas.get_pixel(0, 4) == .Default)
+    expect(canvas.get_pixel(5, 5) == .Default)
+}
+
+test "text and pixels replace each other" {
+    canvas: Canvas = Canvas.new(2, 1)
+    canvas.set_pixel(0, 0, .Red)
+    canvas.write(0, 0, "a")
+    expect(not canvas.get(0, 0).is_pixel)
+    expect(canvas.get_pixel(0, 0) == .Default)
+    canvas.write(1, 0, "b")
+    canvas.set_pixel(1, 1, .Red)
+    expect(canvas.get_pixel(1, 0) == .Default)
+    expect(canvas.get_pixel(1, 1) == .Red)
+    expect(canvas.get(1, 0).character == "▀")
+}
+
+test "pixels are half blocks" {
+    canvas: Canvas = Canvas.new(3, 1)
+    canvas.set_pixel(0, 0, .Red)
+    canvas.set_pixel(0, 1, .Blue)
+    canvas.set_pixel(1, 1, .Blue)
+    canvas.set_pixel(2, 0, .Default)
+    expect_text(frame(ref canvas, .Basic), "\x1B[?2026h\x1B[2J\x1B[1;1H\x1B[0m\x1B[31;44m▀\x1B[0m\x1B[34m▄\x1B[0m \x1B[?2026l")
+}
+
+test "a canvas with no terminal keeps the frame it shows" {
+    canvas: Canvas = Canvas.new(2, 1)
+    canvas.write(0, 0, "a")
+    canvas.show()
+    canvas.write(1, 0, "b")
+    expect_text(frame(ref canvas, .Basic), "\x1B[?2026h\x1B[1;2Hb\x1B[?2026l")
+    if canvas.key() -> event: KeyEvent {
+        expect_with(false, $"a canvas from `new` read {event}")
+    }
+}
+
+test "frames are paced to their time" {
+    pacer: FramePacer = FramePacer.new()
+    start: Uint64 = 1000000000 as Uint64
+    // The first frame waits for nothing.
+    expect_equal[Uint64](pacer.delay(50, start), 0 as Uint64)
+    // A fast frame sleeps the rest of its 20 ms.
+    expect_equal[Uint64](pacer.delay(50, start + 5000000 as Uint64), 15000000 as Uint64)
+    // A slow one sleeps nothing, and counting starts again from it.
+    expect_equal[Uint64](pacer.delay(50, start + 70000000 as Uint64), 0 as Uint64)
+    expect_equal[Uint64](pacer.delay(50, start + 80000000 as Uint64), 10000000 as Uint64)
+    expect_equal[Uint64](pacer.delay(0, start + 90000000 as Uint64), 0 as Uint64)
+}
+
+test "a canvas needs a terminal" {
+    Canvas.open() else -> why: Error {
+        expect(why == .Unsupported)
+        return
+    }
+    expect_with(false, "a canvas opened on output that is not a terminal")
+}

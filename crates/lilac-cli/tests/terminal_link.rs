@@ -5,7 +5,8 @@
 //! control, raw mode and its keys (`PeekConsoleInputW`,
 //! `ReadConsoleInputW`, `tcgetattr`, `tcsetattr`, `poll`, Linux's
 //! `ppoll`), display widths (`width`, `pad`, `truncate`, over the
-//! generated width table), and the exit hook that restores the
+//! generated width table), the canvas (`Canvas`, its pixels and its
+//! frame pacing over `Os.sleep`), and the exit hook that restores the
 //! terminal. A missing stub or a wrong declaration shows up as a failed
 //! link.
 //!
@@ -73,6 +74,24 @@ main: function () nothing {
             print_line($\"{pressed}\")
         }
     }
+    if Canvas.open() -> canvas: Canvas {
+        canvas.set_style(Style.new().green())
+        canvas.write(1, 1, \"hello\")
+        canvas.fill(0, 2, 4, 1, \"#\")
+        canvas.box(0, 0, canvas.get_width(), canvas.get_height())
+        canvas.set_pixel(0, 6, .Red)
+        if canvas.get_pixel(0, 6) == .Red and canvas.get(1, 1).continued {
+            canvas.reset_style()
+        }
+        canvas.show()
+        canvas.next_frame(30)
+        if canvas.key() -> pressed: KeyEvent {
+            print_line($\"{pressed}\")
+        }
+        canvas.set_interrupt_is_key(true)
+        print_line($\"{canvas.wait_key()}\")
+    }
+    sleep(1)
     restore()
 }
 ";
