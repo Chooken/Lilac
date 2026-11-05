@@ -1,0 +1,471 @@
+# 3. Common programming concepts
+
+This chapter covers the pieces almost every program uses: variables,
+types, functions, comments and control flow. If you know another language,
+much of it will look familiar; the differences are in the details.
+
+All the examples start with the same two lines:
+
+```lilac
+using Standard
+using Standard.Io
+```
+
+## Variables
+
+A variable is declared with its name, a colon, its type, `=` and a value:
+
+```lilac
+using Standard
+using Standard.Io
+
+main: function () nothing {
+    apples: Int = 5
+    print_line($"I have {apples} apples")
+
+    apples = 6
+    print_line($"Now I have {apples} apples")
+
+    apples += 1
+    print_line($"And now {apples}")
+}
+```
+
+```text
+I have 5 apples
+Now I have 6 apples
+And now 7
+```
+
+After it is declared, `apples = 6` gives the variable a new value, and
+`apples += 1` is short for `apples = apples + 1` (there are also `-=`,
+`*=`, `/=` and `%=`).
+
+Every variable needs its type written out. Lilac doesn't guess the type of
+a variable from its value; the upside is that you can always see what a
+variable is by looking at its declaration.
+
+### Scopes and shadowing
+
+A block `{ ... }` starts a new scope. A variable lives until the end of the
+block it was declared in. Inside a nested block you may declare a new
+variable with the same name as an outer one; it **shadows** the outer one
+until the block ends:
+
+```lilac
+using Standard
+using Standard.Io
+
+main: function () nothing {
+    x: Int = 5
+    {
+        x: Int = 6
+        print_line($"inside: {x}")
+    }
+    print_line($"outside: {x}")
+}
+```
+
+```text
+inside: 6
+outside: 5
+```
+
+Declaring `x` twice in the same block is an error (`E020`); the compiler
+suggests using a nested block or another name.
+
+### Constants and globals
+
+A **constant** is declared at the top level with `=>` instead of `=`. Its
+value is worked out when the program is compiled, and it never changes:
+
+```lilac
+SECONDS_PER_HOUR: Int => 60 * 60
+```
+
+A **global variable** is declared at the top level with `=`. Every function
+can see it and change it:
+
+```lilac
+using Standard
+using Standard.Io
+
+SECONDS_PER_HOUR: Int => 60 * 60
+visits: Int = 0
+
+main: function () nothing {
+    visits += 1
+    print_line($"{SECONDS_PER_HOUR} seconds in an hour, visit number {visits}")
+}
+```
+
+```text
+3600 seconds in an hour, visit number 1
+```
+
+By convention constants are `UPPER_CASE` and everything else is
+`snake_case`, except types, which are `PascalCase`.
+
+## Data types
+
+Here are the types you'll use most. They all come from `Standard`.
+
+### Whole numbers
+
+| Type | Holds |
+| --- | --- |
+| `Int` | a whole number; 64 bits on a 64-bit computer |
+| `Int8`, `Int16`, `Int32`, `Int64` | whole numbers of a fixed size |
+| `Uint`, `Uint8`, `Uint16`, `Uint32`, `Uint64` | whole numbers that are never negative |
+
+Use `Int` unless you have a reason not to. Long numbers can use `_` to
+group digits: `1_000_000`. Arithmetic is `+`, `-`, `*`, `/` (which rounds
+toward zero, so `7 / 2` is `3`) and `%` (the remainder, so `7 % 2` is `1`).
+
+When a calculation is too big for its type, the program stops with an
+error message ("attempt to add with overflow") instead of quietly giving a
+wrong answer. Chapter 14 shows how release builds treat this.
+
+### Floating-point numbers
+
+`Float64` (and the smaller `Float32` and `Float16`) hold numbers with a
+fractional part, like `2.5`. A float literal always has a `.`: write
+`2.0`, not `2`. Floats come with many maths functions as methods:
+
+```lilac
+using Standard
+using Standard.Io
+
+main: function () nothing {
+    radius: Float64 = 2.5
+    area: Float64 = Float64.PI * radius * radius
+    print_line($"area {area}, square root of the radius: {radius.sqrt()}")
+}
+```
+
+```text
+area 19.634954084936208, square root of the radius: 1.5811388300841898
+```
+
+### Booleans
+
+`Bool` is `true` or `false`. Comparisons (`<`, `>`, `<=`, `>=`, `==`,
+`!=`) give a `Bool`, and you combine them with `and`, `or` and `not`:
+
+```lilac
+using Standard
+using Standard.Io
+
+main: function () nothing {
+    age: Int = 20
+    has_ticket: Bool = true
+    can_enter: Bool = age >= 18 and has_ticket
+    is_child: Bool = not (age >= 18)
+    print_line($"can enter: {can_enter}, is a child: {is_child}")
+}
+```
+
+```text
+can enter: true, is a child: false
+```
+
+Store the result of `not`, `and`, `or` or `!=` in a `Bool` variable before
+printing it: written straight into a format string, today it prints as `1`
+or `0` instead of `true` or `false`.
+
+### Text
+
+`String` holds text of any length. A string literal is written in double
+quotes: `"hello"`. A format string, `$"..."`, fills in `{values}`:
+
+```lilac
+using Standard
+using Standard.Io
+
+main: function () nothing {
+    name: String = "Ferris"
+    greeting: String = $"Hello, {name}! You have {2 + 3} messages."
+    print_line(greeting)
+    print_line($"That greeting has {greeting.get_count()} characters.")
+}
+```
+
+```text
+Hello, Ferris! You have 5 messages.
+That greeting has 35 characters.
+```
+
+To put a `{` in a format string, write `{{`; for `}`, write `}}`.
+Strings get a full chapter of their own (chapter 8).
+
+### Converting between number types
+
+`as` converts a value to another type, but only when no information can be
+lost:
+
+```lilac
+using Standard
+using Standard.Io
+
+main: function () nothing {
+    small: Int8 = 100
+    bigger: Int64 = small as Int64
+    print_line($"{bigger}")
+}
+```
+
+Converting the other way could lose information, since an `Int64` can hold
+numbers an `Int8` can't. Those conversions are methods with a name that
+says what happens when the number doesn't fit:
+
+- `to_int8()` fails (see chapter 9),
+- `to_int8_wrapping()` keeps the low bits,
+- and for floats, `to_int_truncated()` drops the fraction.
+
+If you try an `as` that isn't allowed, the error lists the methods you can
+use instead.
+
+### Comparing with a number
+
+There is one surprise when comparing an `Int` with a number literal using
+`==` or `!=`:
+
+```lilac
+// does not compile
+using Standard
+using Standard.Io
+
+main: function () nothing {
+    x: Int = 5
+    if x == 5 {
+        print_line("five")
+    }
+}
+```
+
+```text
+error[E010]: mismatched types: `==` needs identical types, found Standard.Int and @bit_native
+```
+
+`<` and `>` accept a bare number, but `==` and `!=` don't yet. Say which
+type the number is with `as`:
+
+```lilac
+using Standard
+using Standard.Io
+
+main: function () nothing {
+    x: Int = 5
+    if x == 5 as Int {
+        print_line("five")
+    }
+}
+```
+
+This is a known rough edge that will go away.
+
+## Functions
+
+You've already seen `main`. Here is a function with parameters and a
+result:
+
+```lilac
+using Standard
+using Standard.Io
+
+add: function (a: Int, b: Int) sum: Int {
+    sum = a + b
+}
+
+main: function () nothing {
+    print_line($"2 + 3 = {add(2, 3)}")
+}
+```
+
+`add` takes two parameters, `a` and `b`, both `Int`. After the parameters
+come the function's **outs**, what it gives back. Here there is one out,
+named `sum`. The body sets `sum`, and when the function ends, the caller
+gets its value.
+
+`return` leaves a function early. It takes no value; set the outs first:
+
+```lilac
+using Standard
+using Standard.Io
+
+describe: function (n: Int) label: String {
+    if n < 0 {
+        label = "negative"
+        return
+    }
+    label = "not negative"
+}
+
+main: function () nothing {
+    print_line(describe(-4))
+}
+```
+
+### One-line functions
+
+When a function's body is a single expression, write `=>` and the
+expression. The out doesn't need a name then:
+
+```lilac
+using Standard
+using Standard.Io
+
+double: function (n: Int) Int => n * 2
+celsius_of: function (fahrenheit: Float64) Float64 => (fahrenheit - 32.0) * 5.0 / 9.0
+
+main: function () nothing {
+    print_line($"{double(21)} {celsius_of(212.0)}")
+}
+```
+
+```text
+42 100
+```
+
+### Several outs
+
+A function may give back more than one value. The caller declares a
+variable for each:
+
+```lilac
+using Standard
+using Standard.Io
+
+divide: function (a: Int, b: Int) quotient: Int, remainder: Int {
+    quotient = a / b
+    remainder = a % b
+}
+
+main: function () nothing {
+    q: Int, r: Int = divide(17, 5)
+    print_line($"17 / 5 = {q} remainder {r}")
+}
+```
+
+```text
+17 / 5 = 3 remainder 2
+```
+
+A function that gives back nothing says `nothing`, like `main`.
+
+## Comments
+
+`//` starts a comment that runs to the end of the line. `///` is a
+**documentation comment**: put it right above a declaration, and editors
+show it when you hover over the name.
+
+```lilac
+/// How many points a player scores for `stars` stars.
+score_of: function (stars: Int) Int => stars * 10 // ten each
+```
+
+## Control flow
+
+### `if`
+
+```lilac
+using Standard
+using Standard.Io
+
+main: function () nothing {
+    number: Int = 7
+    if number < 5 {
+        print_line("small")
+    } else if number < 10 {
+        print_line("medium")
+    } else {
+        print_line("large")
+    }
+}
+```
+
+The condition must be a `Bool`; there are no "truthy" numbers.
+
+`if` can also be a value. This form uses `then`:
+
+```lilac
+using Standard
+using Standard.Io
+
+main: function () nothing {
+    number: Int = 7
+    size: String = if number < 5 then "small" else "big"
+    print_line(size)
+}
+```
+
+### `loop`
+
+`loop` repeats its block forever, until a `break`. `continue` skips to the
+next round:
+
+```lilac
+using Standard
+using Standard.Io
+
+main: function () nothing {
+    total: Int = 0
+    n: Int = 0
+    loop {
+        n += 1
+        if n % 2 == 0 as Int {
+            continue
+        }
+        if n > 9 {
+            break
+        }
+        total += n
+    }
+    print_line($"the odd numbers below 10 add up to {total}")
+}
+```
+
+```text
+the odd numbers below 10 add up to 25
+```
+
+### `loop if`
+
+`loop if` repeats while its condition is true, like `while` in other
+languages:
+
+```lilac
+using Standard
+using Standard.Io
+
+main: function () nothing {
+    countdown: Int = 3
+    loop if countdown > 0 {
+        print_line($"{countdown}!")
+        countdown -= 1
+    }
+    print_line("Liftoff!")
+}
+```
+
+```text
+3!
+2!
+1!
+Liftoff!
+```
+
+Lilac has no `for` loop. To count, use a variable and `loop if`, as above.
+Chapter 8 shows how to walk through a list.
+
+## Summary
+
+- Variables: `name: Type = value`. Constants: `NAME: Type => value`.
+- Numbers are `Int` (and friends) or `Float64` (and friends); convert
+  safely with `as` and otherwise with `to_...` methods.
+- Functions declare their parameters and named outs; `=>` for one-liners.
+- `if`/`else if`/`else`, `if ... then ... else ...` as a value, `loop` and
+  `loop if`, with `break` and `continue`.
+
+The next chapter is about the idea that makes Lilac different from most
+languages: what happens to values when you pass them around.

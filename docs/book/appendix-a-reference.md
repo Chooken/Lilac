@@ -1,0 +1,147 @@
+# Appendix A: Keywords, operators and hooks
+
+A quick reference to the words and symbols of the language, with the
+chapter that explains each.
+
+## Keywords
+
+| Keyword | Meaning | Chapter |
+| --- | --- | --- |
+| `function` | declares a function, or a function type | 3, 13 |
+| `structure` | declares a structure | 5 |
+| `scoped` | before `structure`: a structure that borrows, like a view | 15 |
+| `either` | declares an either: one of several variants | 6 |
+| `alias` | another name for a type: `Name: alias Type` | 10 |
+| `using` | makes a namespace's names visible; `using A as B` names it | 1, 7 |
+| `private` | a block of declarations only the namespace (or type) reaches | 7 |
+| `test` | `test "name" { ... }`, a test | 11 |
+| `nothing` | a function with no outs, or no failure outs | 3, 9 |
+| `self` | the value a method was called on | 5 |
+| `ref` | a reference: `ref T` the type, `ref x` the value | 4 |
+| `unknown` | `ref unknown`, a reference whose type is forgotten | 16, 18 |
+| `if`, `else` | a branch | 3 |
+| `then` | an `if` value: `if c then a else b` | 3 |
+| `match` | picks an arm by an either's variant | 6 |
+| `loop` | repeats; `loop if c` repeats while `c` holds | 3 |
+| `break`, `continue` | leave a loop, or start its next round | 3 |
+| `return` | leave the function; its outs are as last set | 3 |
+| `fail` | leave a function that can fail, through its failure outs | 9 |
+| `and`, `or`, `not` | combine conditions, left to right, stopping early | 3 |
+| `as` | converts a value with a `@conversion` hook | 10 |
+| `extern` | a function written in C: `extern function` | 18 |
+| `export` | a Lilac function C can call: `export function` | 18 |
+
+`true` and `false` aren't keywords: they're constants in `Standard`.
+
+## Declarations at a glance
+
+```lilac
+Name: structure { field: Type ... }             // a structure
+Name: scoped structure { ... }                  // a structure that borrows
+Name: either { Plain  WithValue: Type ... }     // an either
+Name: alias Type                                // another name for a type
+name: function (a: A, b: ref B) out: C { ... }  // a function, outs named
+name: function (a: A) C => expression           // a one-expression function
+name: function (a: A) out: C else error: E      // a function that can fail
+name[T]: function (value: T) T => value         // a generic function
+Name[T]: structure { value: T }                 // a generic structure
+NAME: Type => value                             // a constant
+name: Type = value                              // a global variable
+test "what it checks" { ... }                   // a test
+```
+
+Inside a function:
+
+```lilac
+x: Type = value                     // a local variable
+x: Type { field = value }           // the same, for a structure literal
+x = value                           // assignment
+x += 1                              // also -=, *=, /=, %=
+x: Type = f() else { ... }          // a guard: handle a failure, then leave
+if f() -> v: T { ... } else { ... } // a capture: use the value if f works
+loop if view.next() -> item: T { }  // loop while something is found
+```
+
+## Operators
+
+| Operator | Meaning | Hook |
+| --- | --- | --- |
+| `a + b` | add | `@add` |
+| `a - b` | subtract | `@sub` |
+| `a * b` | multiply | `@mul` |
+| `a / b` | divide | `@div` |
+| `a % b` | remainder | `@mod` |
+| `-a` | negate | `@negate` |
+| `a < b` | less than | `@less_than` |
+| `a > b` | greater than | `@greater_than` |
+| `a <= b` | less than or equal | `@less_than_or_equal` |
+| `a >= b` | greater than or equal | `@greater_than_or_equal` |
+| `a == b` | equal | `@eql`, else compares the contents |
+| `a != b` | not equal | `not (a == b)` |
+| `a and b`, `a or b`, `not a` | conditions | none |
+| `a as T` | convert | `@conversion` |
+| `x += e` (and `-=`, `*=`, `/=`, `%=`) | `x = x + e` | the operator's |
+| `a.b` | a field, method, variant or namespace member | |
+| `.Name` | an either's variant, when the type is known | |
+| `f(x)` | a call | |
+| `T[A]` | a generic with its type arguments | |
+| `$"... {x} ..."` | a format string, each hole with `@format` | |
+
+An operator finds its hook by the exact types on both sides: `Int + Int`
+and `Int + Int8` are different hooks. There are no bit operators (`&`,
+`|`, `<<`). The integer types have bit methods (`count_ones`,
+`rotate_left`, `swap_bytes`, ...), but and, or, xor and shifts are
+only intrinsics today: `@bit_and_64(x as @bit64, y as @bit64)` (chapter
+18).
+
+## Literals
+
+| Literal | Example |
+| --- | --- |
+| integer | `42`, `1_000_000`, `0xFF` (hexadecimal), `0b1010` (binary) |
+| float | `3.14`, `1.5e10` |
+| string | `"hello"`, with `\n`, `\"`, `\\` and `\xHH` escapes |
+| format string | `$"x is {x}"`; `{{` and `}}` for literal braces |
+| scalar | `'a'`, a single Unicode scalar |
+
+## Hooks
+
+A hook is a function with an `@` name that the language calls for you.
+Define it inside a structure or either (or at the top level for a pair of
+types you don't own).
+
+| Hook | Called when | Chapter |
+| --- | --- | --- |
+| `@format: function (self, out: ref Formatter) nothing` | the value is in a format string's hole | 10 |
+| `@conversion: function (from: A) B` | `a as B` | 10 |
+| `@eql: function (a: ref T, b: ref T) Bool` | `a == b` | 10 |
+| `@add`, `@sub`, ... | the operators above | 10 |
+| `@on_drop: function (self) nothing` | the value goes away | 15 |
+| `@on_copy: function (self) copy: T` | the value is copied | 15 |
+| `@on_override: function (old: ref T, new: ref T) nothing` | a value is assigned over an old one | 15 |
+
+And the platform hooks, which `Standard.Runtime` defines so you don't have
+to: `@entry` (the program starts), `@exit` (it ends), `@compiler_print`
+(a panic message is written) and `@test_entry` (a test build starts).
+
+## Intrinsics you may meet
+
+| Intrinsic | Meaning | Chapter |
+| --- | --- | --- |
+| `@panic(message)` | stop the program with a message | 9 |
+| `@size_of(T)`, `@align_of(T)` | a type's size and alignment in bytes | 18 |
+| `@array(T, N)`, `@array_at`, `@array_len` | fixed-size arrays | 18 |
+| `@move(x)` | move `x` out on purpose | 4 |
+| `@builtin.Target.os`, `.arch`, `@builtin.Build.mode` | the build | 14, 18 |
+| `@has_method(T, name, type)` and friends | ask about a type | 18 |
+
+## Commands
+
+| Command | Does |
+| --- | --- |
+| `lilac init [folder]` | starts a new project |
+| `lilac build` | builds the project (`--release`, `--target=...`) |
+| `lilac test` | builds and runs the tests (`--filter=TEXT`) |
+| `lilac check` | checks the project without building |
+| `lilac explain E063` | explains an error code |
+| `lilac help` | lists everything |

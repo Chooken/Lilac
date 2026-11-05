@@ -1,0 +1,366 @@
+# 8. Collections: lists, strings, maps and sets
+
+A **collection** holds any number of values, and can grow and shrink while
+the program runs. This chapter covers the four you'll use most:
+
+- `List[T]`: values in order, reached by position.
+- `String`: text.
+- `Map[K, V]`: values looked up by a key.
+- `Set[K]`: a group of values with no repeats.
+
+`List`, `Map` and `Set` live in `Standard.Collections`; `String` is in
+`Standard`.
+
+## Lists
+
+```lilac
+using Standard
+using Standard.Io
+using Standard.Collections
+
+main: function () nothing {
+    numbers: List[Int] = List[Int].new()
+    numbers.add(1)
+    numbers.add(2)
+    numbers.add(3)
+    print_line($"{numbers.get_count()} numbers, the first is {numbers.get(0)}")
+}
+```
+
+```text
+3 numbers, the first is 1
+```
+
+`List[Int]` is a list of `Int`s; the type in brackets says what the list
+holds, and every item has that type. `List[Int].new()` makes an empty one.
+
+Positions start at 0. `numbers.get(0)` is the first item. Asking for a
+position that isn't there stops the program with a message saying what
+went wrong:
+
+```text
+panic: Tried to get index 5 when the list only has 3
+  at Standard.Collections.List[Standard.Int].get (Standard/Collections/list.lilac:46:13)
+  at main (main.lilac:10:19)
+```
+
+This is a **panic**: the program stops at once, and the lines starting
+with `at` show which functions it was in, newest first. Chapter 9 says
+more about panics.
+
+### Changing a list
+
+`get` gives you the item in place (it's a reference), so you can assign
+through it:
+
+```lilac
+using Standard
+using Standard.Io
+using Standard.Collections
+
+main: function () nothing {
+    scores: List[Int] = List[Int].new()
+    scores.add(10)
+    scores.add(20)
+    scores.add(30)
+
+    scores.get(0) = 15     // change an item
+    scores.get(1) += 5     // change it with an operator
+    scores.insert(0, 1)    // add an item at a position, moving the rest along
+    scores.remove(3)       // remove the item at a position
+
+    i: Int = 0
+    loop if i < scores.get_count() {
+        print_line($"score {i}: {scores.get(i)}")
+        i += 1
+    }
+}
+```
+
+```text
+score 0: 1
+score 1: 15
+score 2: 25
+```
+
+`pop` removes the last item and gives it back. The list might be empty, so
+it returns an `Optional`:
+
+```lilac
+    last: Optional[Int] = scores.pop()
+```
+
+### Walking through a list
+
+Counting with an index works, but the usual way to visit every item is a
+**view**:
+
+```lilac
+using Standard
+using Standard.Io
+using Standard.Collections
+using Standard.Memory
+
+main: function () nothing {
+    names: List[String] = List[String].new()
+    names.add("Ada")
+    names.add("Grace")
+    names.add("Barbara")
+
+    view: MemoryView[String] = names.view()
+    loop if view.next() -> name: String {
+        print_line($"Hello, {name}!")
+    }
+}
+```
+
+```text
+Hello, Ada!
+Hello, Grace!
+Hello, Barbara!
+```
+
+A view looks at the list's items without owning them. `view.next()` hands
+out the next item, and fails when there are none left, which ends the
+`loop if`. It's the same failing-call-with-capture you saw with
+`Optional.get()`.
+
+`MemoryView` lives in `Standard.Memory`, hence the extra `using`. Views
+also check the list on every step: if the list shrinks while you're
+walking it, you get a clear panic, not garbage.
+
+### Lists copy
+
+Like `String`, a list copies when you assign it: the copy has its own
+items.
+
+```lilac
+using Standard
+using Standard.Io
+using Standard.Collections
+
+main: function () nothing {
+    first: List[Int] = List[Int].new()
+    first.add(1)
+    second: List[Int] = first
+    second.add(2)
+    print_line($"first has {first.get_count()}, second has {second.get_count()}")
+}
+```
+
+```text
+first has 1, second has 2
+```
+
+To share one list instead, pass `ref first` (chapter 4).
+
+## Strings
+
+You've used `String` since chapter 2. Here's more of what it can do.
+
+### Building strings
+
+```lilac
+using Standard
+using Standard.Io
+
+main: function () nothing {
+    hello: String = "Hello"
+    world: String = "world"
+
+    joined: String = hello + ", " + world    // `+` joins strings
+    print_line(joined)
+
+    message: String = String.new($"{hello} there")   // from a format string
+    message.add(" friend")                          // add to the end
+    message.add($", {2 + 2} times!")                // add a format string
+    print_line(message)
+}
+```
+
+```text
+Hello, world
+Hello there friend, 4 times!
+```
+
+### Searching and changing
+
+```lilac
+using Standard
+using Standard.Io
+
+main: function () nothing {
+    text: String = "one two two three"
+    print_line($"has two: {text.contains("two")}, starts with one: {text.starts_with("one")}")
+
+    count: Int = text.replace("two", "2")
+    print_line($"{text} ({count} replaced)")
+
+    padded: String = "   tidy   "
+    padded.trim()
+    print_line($"[{padded}]")
+}
+```
+
+```text
+has two: true, starts with one: true
+one 2 2 three (2 replaced)
+[tidy]
+```
+
+Methods that change the string, like `replace` and `trim`, change it in
+place. Most have a partner that leaves it alone and gives back a new
+string instead: `replacing`, `trimmed`.
+
+### Splitting
+
+`split`, `lines` and `words` cut a string into a `List[String]`:
+
+```lilac
+using Standard
+using Standard.Io
+using Standard.Collections
+
+main: function () nothing {
+    csv: String = "red,green,blue"
+    colors: List[String] = csv.split(",")
+    print_line($"{colors.get_count()} colors, the last is {colors.get(2)}")
+
+    sentence: String = "the quick  brown fox"
+    words: List[String] = sentence.words()
+    print_line($"{words.get_count()} words")
+
+    print_line(String.join(ref colors, " and "))
+}
+```
+
+```text
+3 colors, the last is blue
+4 words
+red and green and blue
+```
+
+### Characters
+
+Text is more complicated than it looks. Consider `"héllo"`: is the `é`
+one letter? To a reader, yes. But stored as bytes it may be two or three,
+and some letters (like many emoji, or letters with several accents) are
+made of several Unicode "scalars".
+
+Lilac's `String` counts what a reader would count. Its unit is the
+`Character`: one user-perceived letter, however many bytes it takes.
+
+```lilac
+using Standard
+using Standard.Io
+
+main: function () nothing {
+    greeting: String = "Здравствуйте"
+    print_line($"{greeting.get_count()} characters")
+
+    word: String = "héllo"
+    letters: StringCharacterView = word.characters()
+    loop if letters.next() -> letter: Character {
+        print($"[{letter}]")
+    }
+    print_line("")
+    print_line($"the second letter is {word.character_at(1)}")
+}
+```
+
+```text
+12 characters
+[h][é][l][l][o]
+the second letter is é
+```
+
+`get_count()` counts characters. `characters()` is a view over them, used
+just like a list's view. When you do need the raw pieces, `bytes()` and
+`scalars()` are views over the UTF-8 bytes and the Unicode scalars.
+
+Strings also compare the way a reader would: two strings are `==` when
+they show the same text, even if one spells `é` as one scalar and the
+other as `e` plus an accent.
+
+## Maps
+
+A `Map[K, V]` stores values of type `V`, each under a key of type `K`.
+Here is a program that counts how often each word appears:
+
+```lilac
+using Standard
+using Standard.Io
+using Standard.Collections
+using Standard.Memory
+
+main: function () nothing {
+    text: String = "the cat saw the dog and the bird"
+    counts: Map[String, Int] = Map[String, Int].new()
+
+    words: List[String] = text.words()
+    view: MemoryView[String] = words.view()
+    loop if view.next() -> word: String {
+        if counts.get(word) -> count: ref Int {
+            count += 1
+        } else {
+            counts.add(word, 1)
+        }
+    }
+
+    the: ref Int = counts.get("the") else {
+        return
+    }
+    print_line($"`the` appears {the} times, and there are {counts.get_count()} different words")
+}
+```
+
+```text
+`the` appears 3 times, and there are 6 different words
+```
+
+- `add(key, value)` stores a value (replacing any already under that key).
+- `get(key)` fails when the key isn't there; when it works, it gives a
+  reference to the value, so `count += 1` changes the value inside the
+  map.
+- `contains(key)`, `remove(key)`, `clear()` and `get_count()` do what
+  their names say.
+
+Two limits to know about today:
+
+- A map can't be walked through: there's no view of its keys or values.
+  If you need to list them, keep the keys in a `List` as you add them.
+- The key type needs a `hash` method. `String` has one; `Int` doesn't yet,
+  so `Map[Int, V]` doesn't compile.
+
+## Sets
+
+A `Set[K]` is a map with keys only: it remembers which values it holds,
+each at most once.
+
+```lilac
+using Standard
+using Standard.Io
+using Standard.Collections
+
+main: function () nothing {
+    visited: Set[String] = Set[String].new()
+    visited.add("Paris")
+    visited.add("Tokyo")
+    visited.add("Paris")
+    print_line($"been to Paris: {visited.contains("Paris")}, Lima: {visited.contains("Lima")}")
+}
+```
+
+```text
+been to Paris: true, Lima: false
+```
+
+## Summary
+
+- `List[T]`: `add`, `get(i)`, `insert`, `remove`, `pop`, `get_count`;
+  walk it with `view()` and `loop if view.next() -> item: T`.
+- `String`: `+`, `add`, `contains`, `replace`, `trim`, `split`, `words`,
+  and `characters()` for letters as people see them.
+- `Map[K, V]`: `add`, `get` (fails when missing, gives a reference),
+  `contains`, `remove`.
+- `Set[K]`: `add`, `contains`, `remove`.

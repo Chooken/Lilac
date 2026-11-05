@@ -1,0 +1,193 @@
+# 11. Writing tests
+
+A program is correct when it does what you meant. The compiler checks a
+lot (types, ownership, that failures are handled), but it can't know what
+you meant. Tests can: a test runs part of your program and checks that
+the result is what you expect.
+
+## A first test
+
+Make a project with `lilac init shapes`, and add a folder `src/Shapes`
+with this file, `src/Shapes/rectangle.lilac`:
+
+```lilac
+using Standard
+using Standard.Testing
+
+Rectangle: structure {
+    width: Int
+    height: Int
+
+    area: function (self) Int => self.width * self.height
+    can_hold: function (self, other: ref Rectangle) Bool => self.width > other.width and self.height > other.height
+}
+
+test "area multiplies the sides" {
+    box: Rectangle { width = 3, height = 4 }
+    expect_equal[Int](box.area(), 12)
+}
+
+test "a larger rectangle holds a smaller one" {
+    larger: Rectangle { width = 8, height = 7 }
+    smaller: Rectangle { width = 5, height = 1 }
+    expect(larger.can_hold(ref smaller))
+    expect(not smaller.can_hold(ref larger))
+}
+```
+
+A test is written `test "name" { ... }`, at the top level of any file.
+Its body is ordinary code. The `expect` functions, from
+`Standard.Testing`, check things:
+
+| Function | Checks |
+| --- | --- |
+| `expect(condition)` | that `condition` is true |
+| `expect_with(condition, message)` | the same, with your message when it isn't |
+| `expect_equal[T](actual, expected)` | that the two are `==`; shows both if not |
+| `expect_text(format, "text")` | that a format string writes exactly `"text"` |
+
+Run the tests with `lilac test`:
+
+```text
+$ lilac test
+   Compiling shapes-test (.) [debug, x86_64-pc-windows-msvc]
+    ...
+     Running 2 tests (...\build\debug\shapes-test.exe)
+Shapes test "area multiplies the sides" ... ok
+Shapes test "a larger rectangle holds a smaller one" ... ok
+
+test result: ok. 2 passed; 0 failed; 0 filtered out
+```
+
+`lilac test` builds a separate program, `shapes-test`, that holds your
+tests instead of `main`, and runs each test. Each line names the test with
+its namespace (`Shapes`).
+
+## When a test fails
+
+Let's add a test that's wrong:
+
+```lilac
+test "a wrong expectation" {
+    box: Rectangle { width = 3, height = 4 }
+    expect_equal[Int](box.area(), 13)
+}
+```
+
+```text
+Shapes test "area multiplies the sides" ... ok
+Shapes test "a larger rectangle holds a smaller one" ... ok
+Shapes test "a wrong expectation" ... FAILED
+
+failures:
+
+---- Shapes test "a wrong expectation" at Shapes/rectangle.lilac:24:6 ----
+panic: expected 13, found 12
+  at Standard.Testing.expect_equal[Standard.Int] (Standard/Testing/testing.lilac:56:9)
+  at Shapes.test "a wrong expectation" (Shapes/rectangle.lilac:26:5)
+  at Standard.Testing.run (Standard/Testing/testing.lilac:23:13)
+(exit code 101)
+
+test result: FAILED. 2 passed; 1 failed; 0 filtered out
+```
+
+A failed `expect` panics, which ends that test. The report shows the
+message (`expected 13, found 12`: put the value you computed first, the
+value you expect second) and the stack trace, with the line of your test
+that failed. `lilac test` then exits with code 1, so scripts and CI
+systems can tell.
+
+Each test runs as its own process, so one test that fails, panics or even
+crashes doesn't stop the others, and tests run in parallel.
+
+`expect_equal[T]` shows the two values, so `T` needs an `@format`. For your
+own types, either write one (chapter 10) or compare a field.
+
+## Choosing tests to run
+
+`--filter` runs only the tests whose name or namespace contains its text:
+
+```text
+$ lilac test --filter=area
+Shapes test "area multiplies the sides" ... ok
+
+test result: ok. 1 passed; 0 failed; 2 filtered out
+```
+
+Give `--filter` more than once to run tests matching any of them.
+
+## Testing private code
+
+A test belongs to the namespace of its file, so it can use that
+namespace's `private` items, which no code outside can:
+
+```lilac
+private {
+    double: function (n: Int) Int => n * 2
+}
+
+test "private helpers can be tested" {
+    expect_equal[Int](double(21), 42)
+}
+```
+
+## Where to put tests
+
+Lilac doesn't separate tests from code. Two common layouts:
+
+- **Next to the code**: tests at the bottom of the file they test. Easy
+  to keep in step with the code; good for small functions.
+- **A test folder**: a namespace such as `src/Tests` with files of tests
+  that use your other namespaces like any caller would. Good for testing
+  how pieces work together.
+
+Tests cost nothing in the real program: `lilac build` leaves them out.
+Tests in libraries you use (`Standard`, say) aren't run by your
+`lilac test`, only your own.
+
+## Testing failures and output
+
+A test that calls a failing function must handle the failure like any
+other code. When the failure means the test failed, say so:
+
+```lilac
+test "the width setting parses" {
+    width: Int = Int.parse("80") else {
+        expect_with(false, "80 should parse")
+        return
+    }
+    expect_equal[Int](width, 80)
+}
+```
+
+And when failing is what you expect:
+
+```lilac
+test "words are not numbers" {
+    if Int.parse("eighty") -> width: Int {
+        expect_with(false, $"`eighty` parsed as {width}")
+    }
+}
+```
+
+To check what a type prints, use `expect_text` with a format string. It
+compares as the text is written, so it doesn't build a `String`:
+
+```lilac
+test "points print in brackets" {
+    p: Point { x = 1.0, y = 2.5 }
+    expect_text($"{p}", "(1, 2.5)")
+}
+```
+
+There's no way yet to say "this test should panic". To test that a
+function panics, keep that check out of `lilac test` for now.
+
+## Summary
+
+- `test "name" { ... }` declares a test; `Standard.Testing`'s `expect`,
+  `expect_with`, `expect_equal[T]` and `expect_text` check results.
+- `lilac test` builds and runs every test of your project, each on its
+  own; `--filter` picks some.
+- Tests can use their namespace's private items, and never end up in the
+  built program.

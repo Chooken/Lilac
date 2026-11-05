@@ -1,0 +1,245 @@
+# 4. Ownership: copies, moves and references
+
+Lilac has no garbage collector. Instead, every value has exactly one
+**owner**: the variable (or field, or list slot) that holds it. When the
+owner goes away, the value is cleaned up right then, and any memory it used
+is given back. This chapter is about the three things that can happen when
+you hand a value to someone else: it can be **copied**, **moved**, or
+**lent** through a reference.
+
+The rules are few, and the compiler checks all of them, so you can't get
+them wrong by accident; at worst you'll get an error that tells you what to
+write instead.
+
+## Scope and dropping
+
+A variable owns its value from its declaration to the end of its block.
+At the closing `}` the value is **dropped**: if it holds memory (a
+`String`'s text, a list's items), that memory is freed.
+
+```lilac
+using Standard
+using Standard.Io
+
+main: function () nothing {
+    {
+        greeting: String = "hello"
+        print_line(greeting)
+    } // `greeting` is dropped here, and its memory freed
+    print_line("done")
+}
+```
+
+You never call "free" yourself. You also never forget to: every exit from
+a block, including `return`, `break` and `continue`, drops what that block
+owned.
+
+## Copies
+
+Most types **copy** when you assign them or pass them to a function. The
+copy is a complete, independent value:
+
+```lilac
+using Standard
+using Standard.Io
+
+main: function () nothing {
+    a: String = "hello"
+    b: String = a
+    b.add(", world")
+    print_line($"a = {a}")
+    print_line($"b = {b}")
+}
+```
+
+```text
+a = hello
+b = hello, world
+```
+
+Changing `b` didn't change `a`. That's true for numbers, `Bool`, `String`,
+lists and almost everything in `Standard`: a copy behaves as if you had
+built the value again from scratch.
+
+Copying a long string or a big list takes time, though, so Lilac avoids
+copies when it can see they don't matter. If you pass a variable somewhere
+and never use it again, the value is **moved** there instead of copied:
+nothing can tell the difference, and no time is spent copying.
+
+## Moves
+
+Some types can't be copied at all. A `Box[Int]` (a number stored on the
+heap, see chapter 15) is one: a box has exactly one owner, ever. Assigning
+it or passing it to a function **moves** it, and the old variable is left
+empty:
+
+```lilac
+// does not compile
+using Standard
+using Standard.Io
+
+main: function () nothing {
+    first: Box[Int] = Box[Int].new(1)
+    second: Box[Int] = first
+    third: Box[Int] = first
+}
+```
+
+```text
+error[E063]: `first` is used after it was moved
+ --> main.lilac:8:23
+  |
+7 |     second: Box[Int] = first
+  |                        ----- moved here: `Standard.Box[Standard.Int]` cannot be copied
+8 |     third: Box[Int] = first
+  |                       ^^^^^ used here while empty
+  |
+  = note: `Standard.Box[Standard.Int]` has an `@on_drop` and no `@on_copy`, so a use by value moves it
+```
+
+After `second: Box[Int] = first`, the box belongs to `second`. Using
+`first` again is an error, because there is nothing in it any more. The
+compiler tracks this through `if`s and loops too: a variable that *might*
+have been moved can't be used either.
+
+You can give an empty variable a new value, and then use it again:
+
+```lilac
+using Standard
+using Standard.Io
+
+main: function () nothing {
+    first: Box[Int] = Box[Int].new(1)
+    second: Box[Int] = first
+    first = Box[Int].new(2)
+    print_line($"{first.into_inner()} {second.into_inner()}")
+}
+```
+
+```text
+2 1
+```
+
+### Moving on purpose
+
+To move a copyable value instead of copying it, write `@move(...)`:
+
+```lilac
+using Standard
+using Standard.Io
+
+main: function () nothing {
+    long_text: String = String.repeating("la", 1000)
+    kept: String = @move(long_text)
+    print_line($"{kept.get_count()} characters")
+}
+```
+
+After the `@move`, `long_text` is empty, just as if it were a box. Names
+that start with `@` are built into the compiler; you'll meet a few more.
+
+## References
+
+Often you want a function to look at a value, or change it, without
+taking it. For that, pass a **reference** with `ref`:
+
+```lilac
+using Standard
+using Standard.Io
+
+length_of: function (text: ref String) Int => text.get_count()
+
+shout: function (text: ref String) nothing {
+    text.add("!")
+}
+
+main: function () nothing {
+    message: String = "hello"
+    print_line($"{length_of(ref message)} characters")
+    shout(ref message)
+    print_line(message)
+}
+```
+
+```text
+5 characters
+hello!
+```
+
+`text: ref String` means "a reference to a `String` that lives somewhere
+else". The caller writes `ref message` to pass one. Nothing is copied or
+moved: `length_of` reads `message` where it is, and `shout` changes it in
+place, so the caller sees the `!`.
+
+Inside the function you use a reference just like the value itself:
+`text.get_count()`, `text.add("!")`. Lilac follows the reference for you.
+
+Methods do this automatically. When you write `message.add("!")`, the
+method receives a reference to `message`, so you never write `ref` for the
+value before the dot.
+
+### References keep values in place
+
+While a reference to a variable exists, Lilac won't move that variable
+behind your back, since the reference would be left pointing at nothing:
+
+```lilac
+// does not compile
+using Standard
+using Standard.Io
+
+keep: function (b: Box[Int]) nothing {
+    print_line("kept")
+}
+
+main: function () nothing {
+    b: Box[Int] = Box[Int].new(1)
+    r: ref Box[Int] = ref b
+    keep(b)
+}
+```
+
+```text
+error[E079]: cannot move `b` implicitly: a reference to `b` was taken
+  --> main.lilac:12:10
+   |
+11 |     r: ref Box[Int] = ref b
+   |                       ----- a reference to `b` is taken here
+12 |     keep(b)
+   |          ^ `Standard.Box[Standard.Int]` cannot be copied, so this would move `b`
+   |
+   = help: write `@move(b)` if no reference to `b` is used after this
+```
+
+If you know the reference isn't used any more, `@move(b)` says so.
+
+### A word of warning
+
+Lilac checks that you never use a moved value, but it does not (yet) check
+that a reference outlives the value it points to. This function compiles,
+and is a bug:
+
+```lilac
+// Don't do this: `text` is dropped when the function returns, so the
+// reference it gives back points at nothing.
+broken: function () result: ref String {
+    text: String = "temporary"
+    result = ref text
+}
+```
+
+The rule to follow: **a function may give back a reference only to
+something its caller gave it** (a `ref` parameter, or something inside
+one). Never return a reference to a local variable.
+
+## Summary
+
+- Each value has one owner, and is dropped at the end of the owner's
+  scope.
+- Most values copy; a value used for the last time moves instead.
+- Some types (like `Box`) never copy; using them by value moves them, and
+  using a moved variable is an error.
+- `ref` lends a value without copying or moving it; methods borrow their
+  receiver automatically.
+
+With ownership in hand, we can build our own types.

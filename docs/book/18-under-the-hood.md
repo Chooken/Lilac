@@ -1,0 +1,397 @@
+# 18. Under the hood
+
+This last chapter is about the layer under `Standard`: the raw machine
+types, the compiler's built-in operations, fixed-size arrays, talking to
+C, and code that changes with the target. Most programs never need any of
+it. It's here for when you're curious how `Standard` works, want the last
+bit of control, or need to call a library written in C.
+
+The code in this chapter gives up some of the checks the rest of the book
+relied on, and says so where it does.
+
+## What an `Int` really is
+
+`Int`, `Bool`, `Float64` and the rest aren't built into Lilac. They're
+ordinary structures, written in Lilac, in `Standard`. Here's the start of
+`Int` (from `lib/Standard/int.lilac`):
+
+```lilac
+Int: structure {
+    private {
+        data: @bit_native
+    }
+
+    @add: function (lhs: Int, rhs: Int) Int =>
+        Int { data = if @builtin.Build.mode == .Debug and @i_add_overflows_native(lhs.data, rhs.data) then @panic("attempt to add with overflow") else @i_add_native(lhs.data, rhs.data) }
+    ...
+}
+```
+
+An `Int` holds one field of type `@bit_native`, and `+` is an `@add` hook,
+just like the hooks you wrote in chapter 10. Names that start with `@` are
+the compiler's own:
+
+- **Bit types**: `@bit8`, `@bit16`, `@bit32`, `@bit64`, `@bit128` and
+  `@bit_native` (the size of an address: 64 bits on a 64-bit computer) are
+  just that many bits. They have no sign, no operators and no methods.
+  `Int32` gives a `@bit32` its meaning as a signed number; `Uint32` gives
+  the same bits the meaning of an unsigned one. The float bits are
+  `@fbit16` to `@fbit128`.
+- **Intrinsics** are the compiler's built-in operations on them:
+  `@i_add_32` adds two `@bit32`s, `@i_less_than_u_64` compares two
+  `@bit64`s as unsigned numbers, and so on. Each becomes one or a few
+  machine instructions.
+- **Literals** without a type are bits too. `0x7` (hexadecimal) is a
+  `@bit` of whatever width it's used at. A number like `5` is checked
+  against the type it's used as, and `Int`'s hooks take `@bit_native`
+  operands so that `n + 1` works.
+
+You can use the raw types directly:
+
+```lilac
+using Standard
+using Standard.Io
+
+main: function () nothing {
+    a: @bit32 = 0x7
+    b: @bit32 = 0x5
+    sum: @bit32 = @i_add_32(a, b)
+    bigger: Bool = @i_greater_than_32(a, b)
+    print_line($"{sum as Int32} {bigger}")
+    print_line($"Int is {@size_of(Int) as Int} bytes, Bool is {@size_of(Bool) as Int}")
+}
+```
+
+```text
+12 true
+Int is 8 bytes, Bool is 1
+```
+
+A `@bit32` can't be printed (printing is an `@format` hook, and raw types
+have none), so we convert it with `as Int32` first. `@size_of(T)` is how
+many bytes a `T` takes; it's a `@bit_native`.
+
+Since `Int` is a structure around one field, it costs nothing over the raw
+bits: the compiler sees straight through it. The point of the wrapper is
+the meaning (signed, overflow-checked in debug builds) and the methods.
+
+`Standard` itself was written this way, and reading it is the best way to
+learn this layer. Start with `lib/Standard/bool.lilac`: it's short.
+
+## Fixed-size arrays
+
+A `List` grows. Sometimes you know the size up front and want the items
+right there inside a structure, with no heap memory at all: a 3-by-3
+board, a color's four channels. That's an **array**, `@array(T, N)`:
+
+```lilac
+using Standard
+using Standard.Io
+
+Board: structure {
+    cells: @array(Int, 9)
+}
+
+main: function () nothing {
+    board: Board { cells = @array(Int, 9) {} }
+    @array_at(ref board.cells, 4) = 1
+    @array_at(ref board.cells, 0) = 2
+    i: Int = 0
+    loop if i < @array_len(board.cells) {
+        print($"{@array_at(ref board.cells, i)} ")
+        i += 1
+    }
+    print_line("")
+    print_line($"a board is {@size_of(Board) as Int} bytes")
+}
+```
+
+```text
+2 0 0 0 1 0 0 0 0
+a board is 72 bytes
+```
+
+- `@array(Int, 9) {}` is an array of nine zeros.
+- `@array_at(ref array, index)` is a reference to one item, so you can
+  read it or assign through it.
+- `@array_len(array)` is its length, known while compiling.
+- Copying a `Board` copies all nine numbers; there's nothing on the heap.
+
+Indexes are checked. One known while compiling is checked while
+compiling:
+
+```lilac
+// does not compile
+using Standard
+using Standard.Io
+
+main: function () nothing {
+    cells: @array(Int, 3) = @array(Int, 3) {}
+    print_line($"{@array_at(ref cells, 3)}")
+}
+```
+
+```text
+error[E037]: index 3 is out of bounds for an array of length 3
+ --> main.lilac:7:40
+  |
+7 |     print_line($"{@array_at(ref cells, 3)}")
+  |                                        ^ the last index is 2
+  |
+  = note: reached from:
+            at main (main.lilac:7:40)
+```
+
+and any other index is checked while running, with a panic, `index out of
+bounds`, like a list's.
+
+An array's items can't have hooks (no `@on_drop` or `@on_copy`), so
+`@array(String, 4)` isn't allowed: a `String` must free its memory, and
+an array never runs code when it's copied or dropped. Use a `List` for
+those.
+
+## Memory as bytes: `ref unknown`
+
+You met `ref unknown` in chapter 16: a reference whose type has been
+forgotten. Functions that work on plain bytes, whatever they hold, take
+one, along with a size in bytes. `Standard.Os.fill_random` is one: it fills
+memory with random bytes from the operating system.
+
+```lilac
+using Standard
+using Standard.Io
+using Standard.Os as Os
+
+roll_die: function () roll: Int {
+    seed: Uint64 = 0
+    Os.fill_random(ref seed as ref unknown, @size_of(Uint64))
+    face: Int = (seed % 6 + 1).to_int() else {
+        @panic("a die roll fits in an Int")
+    }
+    roll = face
+}
+
+main: function () nothing {
+    print_line($"you rolled {roll_die()} and {roll_die()}")
+}
+```
+
+```text
+you rolled 4 and 3
+```
+
+`ref seed as ref unknown` forgets `seed`'s type, and `@size_of(Uint64)`
+says how many bytes to fill. Nothing checks that the size matches what
+the reference points at: pass 16 here and `fill_random` writes past the
+end of `seed`, over whatever is next to it. That's why `Standard` keeps
+code like this inside small functions with ordinary types on the outside,
+like `roll_die`, and why you should too.
+
+Other byte-level intrinsics work the same way: `@memcpy`, `@memset` and
+`@memcmp` copy, fill and compare bytes; `@read`, `@write` and `@drop` move
+values in and out of memory by hand. `Standard.Collections.List` is
+written with them, and is worth reading once you're comfortable.
+
+## Calling C
+
+A huge amount of useful code is written in C, and Lilac can call it
+directly. Here's a C file, `maths.c`:
+
+```c
+#include <stdint.h>
+
+int64_t lilac_score(int64_t points);
+
+int64_t triple(int64_t value) {
+    return value * 3;
+}
+
+int64_t total_score(int64_t a, int64_t b) {
+    return lilac_score(a) + lilac_score(b);
+}
+```
+
+`triple` is plain C. `total_score` calls back into a function,
+`lilac_score`, that we'll write in Lilac.
+
+```lilac
+using Standard
+using Standard.Io
+
+triple: extern function (value: Int64) result: Int64
+total_score: extern function (a: Int64, b: Int64) result: Int64
+
+lilac_score: export function (points: Int64) score: Int64 {
+    score = points * 100
+}
+
+main: function () nothing {
+    print_line($"C says 14 tripled is {triple(14)}")
+    print_line($"and the total score is {total_score(1, 2)}")
+}
+```
+
+- `extern function` declares a function written elsewhere: just its
+  signature, no body. The types must match the C ones: `Int64` for
+  `int64_t`, `Int32` for `int`, `ref T` for a pointer.
+- `export function` is a Lilac function that C can call, by its plain
+  name.
+
+Compile the C file with any C compiler, then hand the result to the
+linker with `--link-arg`:
+
+```text
+$ clang -c maths.c -o maths.obj
+$ lilac build --link-arg=maths.obj
+$ build/debug/calling_c
+C says 14 tripled is 42
+and the total score is 300
+```
+
+(On Linux and macOS the file is `maths.o`.) For a project, put it in
+`lilac.toml` instead: `args = ["maths.obj"]` under `[link]`. A library
+already built (a `.lib`, `.a` or `.so`) is linked the same way.
+
+A few things to know:
+
+- **C can't check your declarations.** If the `extern` says `Int64` and
+  the C function takes an `int`, the program compiles and goes wrong.
+  Copy signatures carefully.
+- Structures and eithers can be passed to C by value: a Lilac structure
+  has exactly the layout of the C struct with the same fields in the same
+  order. Functions with more than one out, and arrays by value, can't be
+  (C has no such thing), and Lilac tells you so (`E028`).
+- Memory a C library allocates must be freed by that library's own free
+  function, not by Lilac.
+- Some C libraries expect the C standard library around them. Build with
+  `--libc` for those (chapter 14).
+
+`Standard.Os` is built on exactly this: on Windows and macOS its lowest
+layer is `extern` declarations of the operating system's own functions.
+
+## Code that depends on the target
+
+Chapter 14 showed `@builtin.Build.mode` in an `if`. The `@builtin`
+namespaces describe the build:
+
+- `@builtin.Target.os`: `.Windows`, `.Linux`, `.MacOs`, or `.None` (no
+  operating system).
+- `@builtin.Target.arch`: `.X86_64`, `.Aarch64`, `.X86`, `.Arm`, ...
+- `@builtin.Target.pointer_size`, `page_size` and `libc`.
+- `@builtin.Build.mode`: `.Debug`, `.Release`, `.ReleaseSmall`.
+
+They're constants, so an `if` or `match` on them keeps only the arm that
+applies. That works at the top level too, around whole declarations:
+
+```lilac
+using Standard
+using Standard.Io
+
+if @builtin.Target.os == .Windows {
+    system_name: function () String => "Windows"
+} else {
+    system_name: function () String => "something else"
+}
+
+main: function () nothing {
+    print_line($"built for {system_name()}")
+    match @builtin.Target.arch {
+        .X86_64 => print_line("on a 64-bit Intel or AMD processor")
+        .Aarch64 => print_line("on a 64-bit Arm processor")
+    }
+}
+```
+
+```text
+built for Windows
+on a 64-bit Intel or AMD processor
+```
+
+Only one `system_name` exists in any build, so there's no clash. Build
+with `--target=aarch64-unknown-linux-gnu` and the program says something
+else. `Standard` uses this all through `Standard.Os` to pick each
+operating system's code, and in `Standard.C` to give `CLong` its size.
+
+Inside a function, Lilac still checks the arms that aren't built (they
+must make sense too), so a typo in the `.Aarch64` arm above shows up on an
+Intel computer. Declarations in a top-level arm that isn't built are left
+out before checking, though, so build for each target you support to
+check those.
+
+## Asking about types: reflection
+
+A generic function sometimes wants to do one thing for types that have
+some method and another for types that don't. The **reflection** tests
+ask while compiling:
+
+```lilac
+using Standard
+using Standard.Io
+
+Dog: structure {
+    name: String
+    speak: function (self) String => "woof"
+}
+
+Rock: structure {
+    weight: Int
+}
+
+describe[T]: function (thing: ref T) String =>
+    if @has_method(T, speak, function (ref T) String) then thing.speak() else "..."
+
+main: function () nothing {
+    dog: Dog { name = "Rex" }
+    rock: Rock { weight = 3 }
+    print_line($"the dog says {describe[Dog](ref dog)}")
+    print_line($"the rock says {describe[Rock](ref rock)}")
+}
+```
+
+```text
+the dog says woof
+the rock says ...
+```
+
+`@has_method(T, speak, function (ref T) String)` is true when `T` has a
+method `speak` of exactly that type (the receiver `self` is a `ref T`).
+Inside the `then`, Lilac lets you call `thing.speak()`, trusting the
+stated type; for `Rock` that arm is left out of the program.
+
+The others are `@has_field`, `@has_function`, `@has_constant`,
+`@has_variant`, `@has_hook`, `@is_copyable(T)` and `@is_same(T, U)`.
+Use them sparingly: a generic function that does something different for
+every type is harder to understand than two functions.
+
+## Where to go from here
+
+You've now seen all of Lilac, from `print_line` down to the bits. Some
+places to go next:
+
+- **Read `lib/Standard`.** Every type you've used is ordinary Lilac code
+  there, documented with `///` comments. `Collections/list.lilac`,
+  `string.lilac` and `Io/` are good places to start.
+- **`lilac explain <code>`** prints the full page for any error code,
+  like `lilac explain E063`.
+- **The examples** in `examples/`: a key reader and a canvas demo for the
+  terminal, and SDL3 programs that open a window, which use everything in
+  this chapter.
+- **The design documents** in `docs/` explain why Lilac is the way it is,
+  and what's planned.
+
+Happy hacking!
+
+## Summary
+
+- `Int`, `Bool` and friends are structures in `Standard` around raw bit
+  types; the `@` intrinsics are the compiler's operations on them.
+- `@array(T, N)` is a fixed-size array stored in place; its indexes are
+  checked.
+- `ref unknown` and byte sizes are how code works with raw memory, with no
+  checks; keep it in small functions.
+- `extern function` declares C code, `export function` offers Lilac code
+  to C, and `--link-arg` links the compiled C in.
+- `@builtin.Target` and `@builtin.Build` choose code per target and mode,
+  even whole declarations.
+- `@has_method` and the other reflection tests ask about a type while
+  compiling.
