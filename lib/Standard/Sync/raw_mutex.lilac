@@ -76,7 +76,7 @@ RawMutex: structure {
 
     /// Whether some thread holds the lock right now. Only a hint: it may
     /// change before the caller looks at the answer.
-    is_locked: function (self) locked: Bool {
+    is_locked: function (self: readonly RawMutex) locked: Bool {
         locked = @atomic_load_relaxed_32(ref self.state) != unlocked
     }
 
@@ -136,7 +136,7 @@ RawMutex: structure {
         /// Spins while the lock is held with nobody waiting (its holder is
         /// likely about to give it up), at most `spin_limit` times, and
         /// returns the state it last read.
-        spin: function (self) state: @bit32 {
+        spin: function (self: readonly RawMutex) state: @bit32 {
             count: @bit32 = 0x0
             loop {
                 state = @atomic_load_relaxed_32(ref self.state)
@@ -150,7 +150,7 @@ RawMutex: structure {
 
         /// Debug only: panics when the calling thread already holds the
         /// lock, and returns its id (`0` in Release).
-        check_not_owner: function (self) me: @bit32 {
+        check_not_owner: function (self: readonly RawMutex) me: @bit32 {
             me = 0x0
             if @builtin.Build.mode == .Debug {
                 me = thread_id()

@@ -8,7 +8,7 @@ Bool: structure {
     @conversion: function (from: @bit8) to: Bool => Bool { data = from }
 
     /// `true` or `false`.
-    @format: function (self, out: ref Formatter) nothing {
+    @format: function (self: readonly Bool, out: ref Formatter) nothing {
         if self.data == 0x0 {
             out.write_bytes("false")
         } else {

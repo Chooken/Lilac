@@ -790,7 +790,7 @@ Float32: structure {
     }
 
     /// Shortest decimal string that reads back to the same `Float32` bits.
-    @format: function (self, out: ref Formatter) nothing {
+    @format: function (self: readonly Float32, out: ref Formatter) nothing {
         write_float_shortest(out, @extend_zero(@fbit_to_bits_32(self.data)), 32)
     }
 

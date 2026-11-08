@@ -141,7 +141,7 @@ File: structure {
     }
 
     /// The file's size in bytes.
-    size: function (self) size: Uint64 else error: Error {
+    size: function (self: readonly File) size: Uint64 else error: Error {
         bytes: @bit64 = Os.size(self.handle).get() else -> size_error: Error {
             error = size_error
             fail
@@ -157,7 +157,7 @@ File: structure {
     /// so keep the file where it lies while the writer is in use.
     writer: function (self) Writer => Writer.from[File](self)
 
-    is_terminal: function (self) Bool => Os.is_terminal(self.handle)
+    is_terminal: function (self: readonly File) Bool => Os.is_terminal(self.handle)
 
     /// Closes the file now and reports the error, which can be a write's
     /// that the system held back (a full disk, a network file). Dropping

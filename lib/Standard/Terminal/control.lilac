@@ -26,7 +26,7 @@ Control: structure {
         empty: Bool
     }
 
-    @format: function (self, out: ref Formatter) nothing {
+    @format: function (self: readonly Control, out: ref Formatter) nothing {
         if self.empty or not out.terminal_support().control {
             return
         }

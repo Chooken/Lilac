@@ -16,10 +16,10 @@
 //! folder below the root and each library whose name is an identifier is
 //! reached too, so code is checked (and an editor sees it in the project)
 //! even where nothing `using`s it. `using` itself is visibility only. Below
-//! the root, the build folder (`build`, unless the load names another), a
-//! folder holding its own
-//! `lilac.toml` (another project) and a library's mount name are skipped,
-//! and in any tree the folder of a library mounted inside it (a vendored
+//! the root, the build folder (`build`, unless the load names another) and
+//! a library's mount name are skipped, and in any tree a folder holding
+//! its own `lilac.toml` (another project, such as a library's tests) and
+//! the folder of a library mounted inside it (a vendored
 //! library loads once, under its mount name); a root with no `*.lilac` file of its own (a repository holding
 //! several projects) loads only what its `using`s reach.
 //!
@@ -665,9 +665,9 @@ impl Loader<'_> {
 
     /// Reaches every identifier-named folder below the (reached) namespace
     /// at `path`, `""` being the project root. In the project's own tree,
-    /// the build folder ([`Self::is_build_folder`]), a folder with its own
-    /// `lilac.toml` and a library's mount name are skipped, and in any tree
-    /// a folder of a library mounted inside it ([`Self::mounted_at`]).
+    /// the build folder ([`Self::is_build_folder`]) and a library's mount
+    /// name are skipped, and in any tree a folder with its own `lilac.toml`
+    /// and a folder of a library mounted inside it ([`Self::mounted_at`]).
     fn reach_children(&mut self, path: &str, fs: &mut dyn Fs, diags: &mut Diags) {
         let ns = self.ns_by_path[path];
         let in_project = path.is_empty() || !self.is_library(path);
@@ -690,7 +690,7 @@ impl Loader<'_> {
             if in_project && self.is_build_folder(&child_path, fs) {
                 continue;
             }
-            if in_project && self.is_other_project(&child_path, fs) {
+            if self.is_other_project(&child_path, fs) {
                 continue;
             }
             // A library mounted inside this tree loads under its mount
@@ -1387,7 +1387,8 @@ mod tests {
     }
 
     /// A mounted library loads whole: folders no `using` names are read,
-    /// and folders whose names are not identifiers are skipped.
+    /// and folders whose names are not identifiers, or that hold their own
+    /// `lilac.toml` (the library's tests), are skipped.
     #[test]
     fn a_mounted_library_loads_every_folder() {
         let root = PathBuf::from("proj");
@@ -1409,6 +1410,18 @@ mod tests {
             &lib,
             "Io/Raw/raw.lilac",
             "raw: function () nothing {}
+",
+        );
+        fs.add(
+            &lib,
+            "tests/lilac.toml",
+            "{}
+",
+        );
+        fs.add(
+            &lib,
+            "tests/src/main.lilac",
+            "main: function () nothing {}
 ",
         );
         fs.add(

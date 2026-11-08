@@ -15,18 +15,18 @@ using Standard.Io
 using Standard.Collections
 using Standard.Memory
 
-keep[T]: function (items: ref List[T], test: ref function (ref T) Bool) kept: List[T] {
+keep[T]: function (items: readonly List[T], test: ref function (readonly T) Bool) kept: List[T] {
     kept = List[T].new()
     view: MemoryView[T] = items.view()
     loop if view.next() -> item: T {
-        if test(ref item) {
+        if test(item) {
             kept.add(item)
         }
     }
 }
 
-is_even: function (n: ref Int) Bool => n % 2 == 0 as Int
-is_big: function (n: ref Int) Bool => n > 100
+is_even: function (n: readonly Int) Bool => n % 2 == 0 as Int
+is_big: function (n: readonly Int) Bool => n > 100
 
 main: function () nothing {
     numbers: List[Int] = List[Int].new()
@@ -36,8 +36,8 @@ main: function () nothing {
     numbers.add(3)
     numbers.add(204)
 
-    evens: List[Int] = keep[Int](ref numbers, ref is_even)
-    big: List[Int] = keep[Int](ref numbers, ref is_big)
+    evens: List[Int] = keep[Int](numbers, ref is_even)
+    big: List[Int] = keep[Int](numbers, ref is_big)
     print_line($"{evens.get_count()} even numbers, {big.get_count()} big ones")
 }
 ```
@@ -46,9 +46,9 @@ main: function () nothing {
 3 even numbers, 2 big ones
 ```
 
-The parameter's type, `ref function (ref T) Bool`, reads: "a reference to
-a function that takes a `ref T` and gives back a `Bool`". You call it like
-any function: `test(ref item)`.
+The parameter's type, `ref function (readonly T) Bool`, reads: "a
+reference to a function that takes a `readonly T` and gives back a
+`Bool`". You call it like any function: `test(item)`.
 
 To pass a function, write `ref` before its name: `ref is_even`. A function
 value *is* a reference to the function's code, and the `ref` says so.
@@ -56,10 +56,10 @@ Leave it out and Lilac tells you:
 
 ```text
 error[E077]: `is_even` is a function, a value only behind `ref`
-  --> main.lilac:27:47
+  --> main.lilac:27:43
    |
-27 |     evens: List[Int] = keep[Int](ref numbers, is_even)
-   |                                               ^^^^^^^ write `ref` before it
+27 |     evens: List[Int] = keep[Int](numbers, is_even)
+   |                                           ^^^^^^^ write `ref` before it
    |
    = help: a function value is a reference to its code: add `ref`
 ```
@@ -78,7 +78,7 @@ using Standard
 using Standard.Io
 using Standard.Collections
 
-sort_by[T]: function (items: ref List[T], less: ref function (ref T, ref T) Bool) nothing {
+sort_by[T]: function (items: ref List[T], less: ref function (readonly T, readonly T) Bool) nothing {
     i: Int = 1
     loop if i < items.get_count() {
         j: Int = i
@@ -92,18 +92,18 @@ sort_by[T]: function (items: ref List[T], less: ref function (ref T, ref T) Bool
     }
 }
 
-shorter: function (a: ref String, b: ref String) Bool => a.get_count() < b.get_count()
-alphabetical: function (a: ref String, b: ref String) Bool => a < b
+shorter: function (a: readonly String, b: readonly String) Bool => a.get_count() < b.get_count()
+alphabetical: function (a: readonly String, b: readonly String) Bool => a < b
 
 main: function () nothing {
     sentence: String = "the quick brown fox jumps over a lazy dog"
     words: List[String] = sentence.words()
 
     sort_by[String](ref words, ref shorter)
-    print_line(String.join(ref words, " "))
+    print_line(String.join(words, " "))
 
     sort_by[String](ref words, ref alphabetical)
-    print_line(String.join(ref words, " "))
+    print_line(String.join(words, " "))
 }
 ```
 
@@ -184,24 +184,24 @@ using Standard.Io
 using Standard.Collections
 using Standard.Memory
 
-keep_with[T, C]: function (items: ref List[T], context: ref C, test: ref function (ref T, ref C) Bool) kept: List[T] {
+keep_with[T, C]: function (items: readonly List[T], context: readonly C, test: ref function (readonly T, readonly C) Bool) kept: List[T] {
     kept = List[T].new()
     view: MemoryView[T] = items.view()
     loop if view.next() -> item: T {
-        if test(ref item, context) {
+        if test(item, context) {
             kept.add(item)
         }
     }
 }
 
-longer_than: function (word: ref String, limit: ref Int) Bool => word.get_count() > limit
+longer_than: function (word: readonly String, limit: readonly Int) Bool => word.get_count() > limit
 
 main: function () nothing {
     sentence: String = "the quick brown fox jumps over a lazy dog"
     words: List[String] = sentence.words()
     limit: Int = 4
-    long: List[String] = keep_with[String, Int](ref words, ref limit, ref longer_than)
-    print_line(String.join(ref long, ", "))
+    long: List[String] = keep_with[String, Int](words, limit, ref longer_than)
+    print_line(String.join(long, ", "))
 }
 ```
 
@@ -243,7 +243,7 @@ main: function () nothing {
 ## Summary
 
 - `ref name` is a function value; its type is `ref function (types) outs`.
-- Call one like a function: `test(ref item)`, `op.apply(3, 4)`.
+- Call one like a function: `test(item)`, `op.apply(3, 4)`.
 - Function values can be stored in variables, fields and lists, and
   compared with `==`.
 - There are no closures; pass extra values as a context parameter.

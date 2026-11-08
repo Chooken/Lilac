@@ -37,7 +37,7 @@ Optional[T]: either {
     /// A reference to the `Some` value, left in place; fails on `None`.
     /// Writes through it change the optional's value. For an
     /// `Optional[ref X]` it is the stored reference itself.
-    get_ref: function (self) value: ref T else nothing {
+    get_ref: function (self: readonly Optional[T]) value: ref T else nothing {
         match self {
             .Some -> some_value: ref T {
                 value = some_value
@@ -51,7 +51,7 @@ Optional[T]: either {
     /// tag: on `None` it points at garbage. Debug builds panic instead.
     /// For an `Optional[ref X]` it is the stored reference itself, as
     /// `get_ref` gives.
-    get_ref_unchecked: function (self) value: ref T {
+    get_ref_unchecked: function (self: readonly Optional[T]) value: ref T {
         if @builtin.Build.mode == .Debug {
             if self.is_none() {
                 @panic("get_ref_unchecked on a None")
@@ -71,7 +71,7 @@ Optional[T]: either {
         /// Where the payload lies: an either is a C tagged union, a
         /// `@bit8` tag (two variants) and then the payload at its own
         /// alignment, which is past the tag.
-        payload_address: function (self) ref unknown => @ptr_add(self as ref unknown, @align_of(T))
+        payload_address: function (self: readonly Optional[T]) ref unknown => @ptr_add(self as ref unknown, @align_of(T))
     }
 
     unwrap_or: function(self: Optional[T], default: T) value: T {
@@ -106,7 +106,7 @@ Optional[T]: either {
     }
 
     /// Whether this is a `Some`.
-    is_some: function (self) result: Bool {
+    is_some: function (self: readonly Optional[T]) result: Bool {
         result = false
         match self {
             .Some => result = true
@@ -114,7 +114,7 @@ Optional[T]: either {
     }
 
     /// Whether this is a `None`.
-    is_none: function (self) result: Bool {
+    is_none: function (self: readonly Optional[T]) result: Bool {
         result = false
         match self {
             .None => result = true
@@ -123,7 +123,7 @@ Optional[T]: either {
 
     /// `Some(value)` or `None`; usable when `T` copies and has a `@format`
     /// (checked where it is used).
-    @format: function (self, out: ref Formatter) nothing {
+    @format: function (self: readonly Optional[T], out: ref Formatter) nothing {
         match self {
             .Some -> some_value: T {
                 out.write($"Some({some_value})")

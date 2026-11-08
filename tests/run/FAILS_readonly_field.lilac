@@ -1,0 +1,12 @@
+// expect-error: E082
+// expect-stderr: error[E082]: `readonly` is written only on a parameter's type
+// A field holds a plain `ref`: `readonly` is written only on a parameter.
+
+using Standard
+
+Holder: structure {
+    value: readonly Int
+}
+
+main: function () nothing {
+}

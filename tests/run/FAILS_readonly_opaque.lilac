@@ -1,0 +1,12 @@
+// expect-error: E082
+// expect-stderr: error[E082]: `ref unknown` cannot be readonly
+// An opaque reference has nothing to read through it, so it is never
+// readonly.
+
+using Standard
+
+peek: function (address: readonly unknown) nothing {
+}
+
+main: function () nothing {
+}

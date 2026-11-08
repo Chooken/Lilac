@@ -41,7 +41,7 @@ PaddedText: scoped structure {
     text: Format
     width: Int
 
-    @format: function (self, out: ref Formatter) nothing {
+    @format: function (self: readonly PaddedText, out: ref Formatter) nothing {
         spaces: Int = self.width - width(self.text)
         out.write(self.text)
         loop if spaces > 0 {

@@ -17,7 +17,7 @@ use clang::diagnostic::Severity;
 use clang::{Clang, Entity, EntityKind, Index, TranslationUnit};
 use lilac_target::Target;
 
-use crate::config::Config;
+use crate::config::{Config, Language};
 use crate::docs;
 use crate::merge::Unit;
 use crate::stubs::Scratch;
@@ -140,6 +140,12 @@ pub fn extract(
     let unit = parse(&index, &main, &arguments, target)?;
     errors(&unit, target)?;
     let mut extractor = Extractor::new(config, target);
+    for used in all_uses(config) {
+        let mut other = Extractor::new(used, target);
+        let entities = other.entities(&unit);
+        other.name_all(&entities);
+        extractor.adopt(other);
+    }
     let entities = extractor.entities(&unit);
     extractor.name_all(&entities);
     let names = extractor.probed_macros(&entities);
@@ -148,6 +154,20 @@ pub fn extract(
     let probes = macros::probes(&probe_unit, &names);
     extractor.emit_all(&entities, &probes);
     Ok(extractor.finish())
+}
+
+/// Every configuration `config` uses, through the ones it uses too, each
+/// once.
+fn all_uses(config: &Config) -> Vec<&Config> {
+    let mut all: Vec<&Config> = Vec::new();
+    for used in &config.uses {
+        for config in all_uses(used).into_iter().chain([used]) {
+            if !all.iter().any(|seen| seen.dir == config.dir) {
+                all.push(config);
+            }
+        }
+    }
+    all
 }
 
 /// An `#include <…>` line per header.
@@ -162,16 +182,20 @@ pub fn include_lines(headers: &[String]) -> String {
 /// libclang's arguments: no installed C library (the stubs stand in),
 /// the include folders, the target and the configuration's own.
 fn arguments(config: &Config, target: Target, scratch: &Scratch) -> Vec<String> {
-    let mut arguments = vec![
-        "-xc".to_owned(),
+    let language: &[&str] = match config.language {
+        Language::C => &["-xc"],
+        Language::Cpp => &["-xc++", "-std=c++17"],
+    };
+    let mut arguments: Vec<String> = language.iter().map(|&flag| flag.to_owned()).collect();
+    arguments.extend([
         "-nostdinc".to_owned(),
         format!("-isystem{}", scratch.include().display()),
         format!("--target={}", target.to_triple()),
         "-ferror-limit=0".to_owned(),
-    ];
+    ]);
     arguments.extend(
         config
-            .include
+            .search_dirs()
             .iter()
             .map(|dir| format!("-I{}", dir.display())),
     );
@@ -216,6 +240,29 @@ fn errors(unit: &TranslationUnit, target: Target) -> Result<(), String> {
         target.to_triple(),
         errors.join("\n")
     ))
+}
+
+/// The declarations at the top level of `unit`, those in an `extern "C"`
+/// block (C++) in its place, and the structures and unions of namespaces
+/// (C++), which a top-level typedef may name (Slang's `SlangSession` is
+/// `slang::IGlobalSession`).
+fn top_level(unit: Entity) -> Vec<Entity> {
+    let mut entities = Vec::new();
+    for entity in unit.get_children() {
+        match entity.get_kind() {
+            EntityKind::LinkageSpec => entities.extend(top_level(entity)),
+            EntityKind::Namespace => {
+                entities.extend(top_level(entity).into_iter().filter(|inner| {
+                    matches!(
+                        inner.get_kind(),
+                        EntityKind::StructDecl | EntityKind::UnionDecl
+                    )
+                }));
+            }
+            _ => entities.push(entity),
+        }
+    }
+    entities
 }
 
 /// One target's walk over the headers.
@@ -288,7 +335,7 @@ impl<'a> Extractor<'a> {
     fn entities<'tu>(&mut self, unit: &'tu TranslationUnit<'tu>) -> Vec<(String, Entity<'tu>)> {
         let mut ranks: HashMap<String, usize> = HashMap::new();
         let mut entities = Vec::new();
-        for entity in unit.get_entity().get_children() {
+        for entity in top_level(unit.get_entity()) {
             if matches!(
                 entity.get_kind(),
                 EntityKind::MacroExpansion | EntityKind::InclusionDirective
@@ -307,6 +354,24 @@ impl<'a> Extractor<'a> {
             .into_iter()
             .map(|(_, _, header, entity)| (header, entity))
             .collect()
+    }
+
+    /// Takes the names `used` gave the types of the bindings it is for, so
+    /// a use of one here is written by that name (through the namespace's
+    /// `using`) and nothing of them is written again.
+    fn adopt(&mut self, used: Extractor) {
+        for (name, usage) in &used.typedefs {
+            if let Use::Type(lilac) | Use::FunctionPointer(lilac) = usage {
+                self.links.insert(name.clone(), lilac.clone());
+            }
+        }
+        for (lilac, name) in &used.c_names {
+            self.links.insert(name.clone(), lilac.clone());
+        }
+        self.typedefs.extend(used.typedefs);
+        self.tags.extend(used.tags);
+        self.same_named.extend(used.same_named);
+        self.flag_widths.extend(used.flag_widths);
     }
 
     /// The header and offset of `entity`, when it is in one of ours.

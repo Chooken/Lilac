@@ -41,7 +41,7 @@ KeyEvent: structure {
     plain: function (key: Key) KeyEvent => KeyEvent { key = key, control = false, alt = false, shift = false }
 
     /// Whether this is the character `scalar` with no modifier keys.
-    is_character: function (self, scalar: Scalar) is: Bool {
+    is_character: function (self: readonly KeyEvent, scalar: Scalar) is: Bool {
         is = false
         if self.control or self.alt {
             return
@@ -166,7 +166,7 @@ KeyDecoder: structure {
 
     /// Whether the bytes so far may be a key or its start: when nothing
     /// more comes soon (50 ms is usual), `timeout` says what they were.
-    is_waiting: function (self) waiting: Bool {
+    is_waiting: function (self: readonly KeyDecoder) waiting: Bool {
         waiting = true
         match self.state {
             .Ground => waiting = false

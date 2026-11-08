@@ -1,0 +1,18 @@
+// expect-error: E010
+// expect-stderr: error[E010]: mismatched types: expected ref function (readonly Standard.Int) Standard.Bool, found ref function (ref Standard.Int) Standard.Bool
+// A function that may change its parameter does not stand where one that
+// only reads it is stated: `ref` does not fit `readonly`.
+
+using Standard
+
+bump: function (count: ref Int) yes: Bool {
+    count += 1
+    yes = count > 1
+}
+
+check: function (test: ref function (readonly Int) Bool) nothing {
+}
+
+main: function () nothing {
+    check(ref bump)
+}

@@ -1,0 +1,23 @@
+// expect-error: E082
+// expect-stderr: error[E082]: `@format` takes this value as `ref`, which may change it
+// A `@format` whose `self` is the bare `self` formats only values it may
+// change: declare `self: readonly T` to format readonly ones.
+
+using Standard
+using Standard.Io
+
+Name: structure {
+    text: String
+
+    @format: function (self, out: ref Formatter) nothing {
+        out.write(self.text)
+    }
+}
+
+greet: function (name: readonly Name) nothing {
+    print_line($"hello, {name}")
+}
+
+main: function () nothing {
+    greet(Name { text = "Ada" })
+}

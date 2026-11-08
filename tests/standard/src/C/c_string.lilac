@@ -1,0 +1,20 @@
+using Standard
+using Standard.C
+using Standard.Testing
+
+test "a C string counts the bytes before its zero" {
+    expect_equal[Int](CString.literal("SDL\x00").count(), 3)
+    expect_equal[Int](CString.literal("\x00").count(), 0)
+}
+
+test "a C string formats as its bytes" {
+    expect_text($"[{CString.literal("caf\xC3\xA9\x00")}]", "[café]")
+}
+
+test "a null C string is empty" {
+    null: CString = CString { data = @address_to_ptr(0x0) as ref CChar }
+    expect(null.is_null())
+    expect(not CString.literal("x\x00").is_null())
+    expect_equal[Int](null.count(), 0)
+    expect_text($"[{null}]", "[]")
+}

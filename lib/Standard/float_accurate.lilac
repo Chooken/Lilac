@@ -11,7 +11,7 @@ private {
     SERIES_BITS: Int => 400
 
     /// Whether `term` no longer changes `sum`.
-    negligible: function (term: ref Mp, sum: ref Mp) Bool =>
+    negligible: function (term: readonly Mp, sum: readonly Mp) Bool =>
         mp_is_zero(term) or term.exponent < sum.exponent - SERIES_BITS
 
     /// `e^t - 1` for `|t| < 1`: the Taylor series at `t 2^-10`, then

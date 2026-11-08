@@ -1,0 +1,17 @@
+// expect-error: E082
+// expect-stderr: error[E082]: cannot change a readonly value
+// A `ref` a call hands back is readonly when an argument was: `get` of a
+// readonly list gives a readonly element.
+
+using Standard
+using Standard.Collections
+
+clear_first: function (items: readonly List[Int]) nothing {
+    items.get(0) = 0
+}
+
+main: function () nothing {
+    items: List[Int] = List[Int].new()
+    items.add(1)
+    clear_first(items)
+}

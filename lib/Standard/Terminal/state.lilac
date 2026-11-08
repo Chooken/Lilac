@@ -80,7 +80,7 @@ private {
     /// Resets colors and attributes: `ESC [ 0m`, where the destination
     /// shows colors.
     Reset: structure {
-        @format: function (self, out: ref Formatter) nothing {
+        @format: function (self: readonly Reset, out: ref Formatter) nothing {
             if out.terminal_support().colors != .None {
                 out.write_bytes("\x1B[0m")
             }

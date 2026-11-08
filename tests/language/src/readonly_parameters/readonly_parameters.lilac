@@ -1,0 +1,154 @@
+// Readonly parameters: a `readonly T` takes its argument with no `ref`
+// (a place where it is, any other value in a temporary) and never copies
+// it: `Loud`'s `@on_copy` prints `+`, and nothing here prints one. A `ref`
+// a call hands back is readonly only when what it was given was, reading
+// methods and hooks opt in with `readonly`, and a function that reads its
+// parameter stands where a `ref` one is stated.
+
+using Standard
+using Standard.Collections
+using Standard.Memory
+using Transcript
+
+Loud: structure {
+    name: String
+    size: Int
+
+    @on_copy: function (self) copy: Loud {
+        print("+")
+        copy = Loud { name = self.name, size = self.size }
+    }
+
+    describe: function (self: readonly Loud) text: String {
+        text = $"{self.name}:{self.size}"
+    }
+
+    grow: function (self) nothing {
+        self.size += 1
+    }
+
+    @format: function (self: readonly Loud, out: ref Formatter) nothing {
+        out.write($"<{self.name}>")
+    }
+}
+
+@eql: function (a: readonly Loud, b: readonly Loud) Bool => a.size == b.size
+
+Pair: structure {
+    left: Loud
+    right: Loud
+}
+
+make: function (name: String, size: Int) Loud => Loud { name = name, size = size }
+
+size_of: function (loud: readonly Loud) Int => loud.size
+
+total: function (pair: readonly Pair) Int => size_of(pair.left) + pair.right.size
+
+length_of: function (text: readonly String) Int => text.get_count()
+
+/// Hands back a `ref` into what it reads: readonly for a readonly
+/// argument, writable for a writable one.
+first_of: function (items: readonly List[Loud]) value: ref Loud {
+    value = items.get(0)
+}
+
+/// A view of a readonly list is an ordinary view (its `next` would copy,
+/// so this reads in place).
+sum_sizes: function (items: readonly List[Loud]) sum: Int {
+    sum = 0
+    view: MemoryView[Loud] = items.view()
+    index: Int = 0
+    loop if index < view.get_count() {
+        sum += size_of(view.get(index))
+        index += 1
+    }
+}
+
+/// A `ref` local given a readonly reference is readonly, and may be
+/// rebound to another.
+larger: function (a: readonly Loud, b: readonly Loud) name: String {
+    pick: ref Loud = a
+    if b.size > a.size {
+        pick = b
+    }
+    name = pick.name
+}
+
+is_big: function (loud: readonly Loud) Bool => loud.size > 2
+
+/// `is_big` reads its parameter, so it stands for a `ref` one.
+count_if: function (items: ref List[Loud], test: ref function (ref Loud) Bool) count: Int {
+    count = 0
+    index: Int = 0
+    loop if index < items.get_count() {
+        if test(items.get(index)) {
+            count += 1
+        }
+        index += 1
+    }
+}
+
+/// `items.get` of a readonly list is a readonly `ref`, passed on as it is.
+count_readonly: function (items: readonly List[Loud], test: ref function (readonly Loud) Bool) count: Int {
+    count = 0
+    index: Int = 0
+    loop if index < items.get_count() {
+        item: ref Loud = items.get(index)
+        if test(item) {
+            count += 1
+        }
+        index += 1
+    }
+}
+
+/// A stated `ref T` receiver fits a readonly one.
+describe_ref[T]: function (thing: ref T) text: String {
+    text = if @has_method(T, describe, function (ref T) String) then thing.describe() else "?"
+}
+
+/// A stated readonly receiver fits only a readonly one: `grow`'s is not.
+reads[T]: function (thing: readonly T) text: String {
+    text = if @has_method(T, describe, function (readonly T) String) then thing.describe() else "?"
+    if @has_method(T, grow, function (readonly T) nothing) {
+        text = "grows"
+    }
+}
+
+program: function () nothing {
+    a: Loud = make("a", 1)
+    b: Loud = make("b", 3)
+    five: Int = 5
+
+    // A place, a temporary and a literal, each with no `ref`.
+    print($"{size_of(a)} {size_of(make("t", 7))} {length_of("héllo")}\n")
+
+    // A static call reads a literal.
+    words: List[String] = String.words("the quick  fox")
+    print($"{words.get_count()} {String.join(words, "-")}\n")
+
+    // Fields of a readonly structure, and readonly receivers and hooks.
+    pair: Pair = Pair { left = make("a", 1), right = make("b", 3) }
+    print($"{total(pair)} {pair.left.describe()} {a} {a == make("x", 1)}\n")
+
+    // A readonly `ref` local rebound.
+    print($"{larger(a, b)} {larger(b, a)}\n")
+
+    // A `ref` handed back is writable when the list passed was.
+    items: List[Loud] = List[Loud].new()
+    items.add(make("a", 1))
+    items.add(make("b", 3))
+    first_of(items).grow()
+    print($"{first_of(items).size} {sum_sizes(items)}\n")
+
+    // A function that reads its parameter, as a value.
+    print($"{count_if(ref items, ref is_big)} {count_readonly(items, ref is_big)}\n")
+
+    // Reflection: a readonly method fits a stated `ref` receiver.
+    print($"{describe_ref[Loud](ref a)} {describe_ref[Int](ref five)} {reads[Loud](a)} {reads[Int](five)}\n")
+}
+
+test "readonly_parameters" {
+    program()
+    Transcript.expect_printed("1 7 5\n3 the-quick-fox\n4 a:1 <a> true\nb b\n2 5\n1 1\na:1 ? a:1 ?\n")
+}

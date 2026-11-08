@@ -14,7 +14,7 @@ StringByteView: scoped structure {
 
         /// The string's bytes up to the view's back; panics when the
         /// string no longer reaches it.
-        bytes: function (self) slice: UnsafeSlice[Byte] {
+        bytes: function (self: readonly StringByteView) slice: UnsafeSlice[Byte] {
             whole: UnsafeSlice[Byte] = self.string.byte_slice()
             if self.back > whole.get_count() {
                 @panic($"The string changed while a view read it: the view reaches byte {self.back} but only {whole.get_count()} are left.")
@@ -24,7 +24,7 @@ StringByteView: scoped structure {
     }
 
     /// The view of every byte of `string`.
-    of: function (string: ref String) view: StringByteView {
+    of: function (string: readonly String) view: StringByteView {
         view = StringByteView {
             string = string
             front = 0
@@ -33,13 +33,13 @@ StringByteView: scoped structure {
     }
 
     /// How many bytes the view has left.
-    get_count: function (self) Int => self.back - self.front
+    get_count: function (self: readonly StringByteView) Int => self.back - self.front
 
     /// Whether the view has no bytes left.
-    is_empty: function (self) Bool => self.front >= self.back
+    is_empty: function (self: readonly StringByteView) Bool => self.front >= self.back
 
     /// Byte `index` of the view; panics unless `0 <= index < count`.
-    get: function (self, index: Int) value: Byte {
+    get: function (self: readonly StringByteView, index: Int) value: Byte {
 
         if index < 0 or index >= self.get_count() {
             @panic($"Tried to get byte {index} when the view only has {self.get_count()}.")
@@ -50,7 +50,7 @@ StringByteView: scoped structure {
 
     /// The view of this view's bytes `range` covers; panics unless it lies
     /// inside this one. The bytes need not be whole scalars.
-    view: function (self, range: Range) view: StringByteView {
+    view: function (self: readonly StringByteView, range: Range) view: StringByteView {
 
         if range.min() < 0 or range.max() > self.get_count() {
             @panic($"Tried to view {range} when the view only has {self.get_count()} bytes.")
@@ -88,7 +88,7 @@ StringByteView: scoped structure {
     }
 
     /// The first byte; fails when the view is empty.
-    first: function (self) value: Byte else nothing {
+    first: function (self: readonly StringByteView) value: Byte else nothing {
 
         if self.front >= self.back {
             fail
@@ -98,7 +98,7 @@ StringByteView: scoped structure {
     }
 
     /// The last byte; fails when the view is empty.
-    last: function (self) value: Byte else nothing {
+    last: function (self: readonly StringByteView) value: Byte else nothing {
 
         if self.front >= self.back {
             fail
@@ -110,7 +110,7 @@ StringByteView: scoped structure {
     /// The raw bytes the view covers, for code that needs an address and
     /// a count. It is checked now and never again: it dangles once the
     /// string is edited.
-    unsafe_slice: function (self) slice: UnsafeSlice[Byte] {
+    unsafe_slice: function (self: readonly StringByteView) slice: UnsafeSlice[Byte] {
         slice = self.bytes().slice(Range.of(self.front, self.back))
     }
 
@@ -119,7 +119,7 @@ StringByteView: scoped structure {
     @eql: function (lhs: StringByteView, rhs: StringByteView) Bool =>
         Memory.equal_bytes(lhs.unsafe_slice(), rhs.unsafe_slice())
 
-    @format: function (self, out: ref Formatter) nothing {
+    @format: function (self: readonly StringByteView, out: ref Formatter) nothing {
         out.write_bytes("[")
 
         index: Int = 0
@@ -153,7 +153,7 @@ StringScalarView: scoped structure {
 
         /// The string's bytes up to the view's back; panics when the
         /// string no longer reaches it.
-        bytes: function (self) slice: UnsafeSlice[Byte] {
+        bytes: function (self: readonly StringScalarView) slice: UnsafeSlice[Byte] {
             whole: UnsafeSlice[Byte] = self.string.byte_slice()
             if self.back > whole.get_count() {
                 @panic($"The string changed while a view read it: the view reaches byte {self.back} but only {whole.get_count()} are left.")
@@ -181,7 +181,7 @@ StringScalarView: scoped structure {
         /// Where the last scalar starts: `back` stepped back over at most
         /// three continuation bytes, never past `front`. One that does not
         /// end at `back` panics.
-        start_before: function (self, bytes: UnsafeSlice[Byte]) start: Int {
+        start_before: function (self: readonly StringScalarView, bytes: UnsafeSlice[Byte]) start: Int {
             start = self.back - 1
             loop if start > self.front and self.back - start < 4 and is_continuation(bytes.get(start)) {
                 start -= 1
@@ -194,7 +194,7 @@ StringScalarView: scoped structure {
     }
 
     /// The view of every scalar of `string`.
-    of: function (string: ref String) view: StringScalarView {
+    of: function (string: readonly String) view: StringScalarView {
         view = StringScalarView {
             string = string
             front = 0
@@ -203,7 +203,7 @@ StringScalarView: scoped structure {
     }
 
     /// How many scalars the view has left; O(n) in its bytes.
-    get_count: function (self) count: Int {
+    get_count: function (self: readonly StringScalarView) count: Int {
         bytes: UnsafeSlice[Byte] = self.bytes()
         count = 0
         at: Int = self.front
@@ -216,7 +216,7 @@ StringScalarView: scoped structure {
     }
 
     /// Whether the view has no scalars left.
-    is_empty: function (self) Bool => self.front >= self.back
+    is_empty: function (self: readonly StringScalarView) Bool => self.front >= self.back
 
     /// The first scalar, which the view then leaves behind; fails when the
     /// view is empty.
@@ -247,7 +247,7 @@ StringScalarView: scoped structure {
     }
 
     /// The first scalar; fails when the view is empty.
-    first: function (self) value: Scalar else nothing {
+    first: function (self: readonly StringScalarView) value: Scalar else nothing {
 
         if self.front >= self.back {
             fail
@@ -258,7 +258,7 @@ StringScalarView: scoped structure {
     }
 
     /// The last scalar; fails when the view is empty.
-    last: function (self) value: Scalar else nothing {
+    last: function (self: readonly StringScalarView) value: Scalar else nothing {
 
         if self.front >= self.back {
             fail
@@ -270,12 +270,12 @@ StringScalarView: scoped structure {
     }
 
     /// The bytes the view has left, as a byte view.
-    byte_view: function (self) view: StringByteView {
+    byte_view: function (self: readonly StringScalarView) view: StringByteView {
         view = StringByteView.of(self.string).view(Range.of(self.front, self.back))
     }
 
     /// The text the view has left.
-    @format: function (self, out: ref Formatter) nothing {
+    @format: function (self: readonly StringScalarView, out: ref Formatter) nothing {
         out.write_bytes(self.bytes().slice(Range.of(self.front, self.back)))
     }
 }
@@ -294,7 +294,7 @@ StringCharacterView: scoped structure {
 
         /// The string's bytes up to the view's back; panics when the
         /// string no longer reaches it or its ends fall inside a scalar.
-        bytes: function (self) slice: UnsafeSlice[Byte] {
+        bytes: function (self: readonly StringCharacterView) slice: UnsafeSlice[Byte] {
             whole: UnsafeSlice[Byte] = self.string.byte_slice()
             if self.back > whole.get_count() {
                 @panic($"The string changed while a view read it: the view reaches byte {self.back} but only {whole.get_count()} are left.")
@@ -312,7 +312,7 @@ StringCharacterView: scoped structure {
         is_continuation: function (byte: Byte) Bool => byte >= 0x80 and byte < 0xC0
 
         /// Where the last character starts, never before `front`.
-        start_before: function (self, bytes: UnsafeSlice[Byte]) start: Int {
+        start_before: function (self: readonly StringCharacterView, bytes: UnsafeSlice[Byte]) start: Int {
             start = Unicode.previous_grapheme_boundary(bytes, self.back).max(self.front)
         }
 
@@ -322,7 +322,7 @@ StringCharacterView: scoped structure {
     }
 
     /// The view of every character of `string`.
-    of: function (string: ref String) view: StringCharacterView {
+    of: function (string: readonly String) view: StringCharacterView {
         view = StringCharacterView {
             string = string
             front = 0
@@ -331,13 +331,13 @@ StringCharacterView: scoped structure {
     }
 
     /// How many characters the view has left; O(n) in its bytes.
-    get_count: function (self) count: Int {
+    get_count: function (self: readonly StringCharacterView) count: Int {
         bytes: UnsafeSlice[Byte] = self.bytes()
         count = Unicode.count_graphemes(bytes.slice(Range.of(self.front, self.back)))
     }
 
     /// Whether the view has no characters left.
-    is_empty: function (self) Bool => self.front >= self.back
+    is_empty: function (self: readonly StringCharacterView) Bool => self.front >= self.back
 
     /// The first character, which the view then leaves behind; fails when
     /// the view is empty.
@@ -368,7 +368,7 @@ StringCharacterView: scoped structure {
     }
 
     /// The first character; fails when the view is empty.
-    first: function (self) value: Character else nothing {
+    first: function (self: readonly StringCharacterView) value: Character else nothing {
 
         if self.front >= self.back {
             fail
@@ -379,7 +379,7 @@ StringCharacterView: scoped structure {
     }
 
     /// The last character; fails when the view is empty.
-    last: function (self) value: Character else nothing {
+    last: function (self: readonly StringCharacterView) value: Character else nothing {
 
         if self.front >= self.back {
             fail
@@ -390,12 +390,12 @@ StringCharacterView: scoped structure {
     }
 
     /// The bytes the view has left, as a byte view.
-    byte_view: function (self) view: StringByteView {
+    byte_view: function (self: readonly StringCharacterView) view: StringByteView {
         view = StringByteView.of(self.string).view(Range.of(self.front, self.back))
     }
 
     /// The text the view has left.
-    @format: function (self, out: ref Formatter) nothing {
+    @format: function (self: readonly StringCharacterView, out: ref Formatter) nothing {
         out.write_bytes(self.bytes().slice(Range.of(self.front, self.back)))
     }
 }

@@ -61,11 +61,11 @@ Rectangle: structure {
     height: Int
 }
 
-area: function (rectangle: ref Rectangle) Int => rectangle.width * rectangle.height
+area: function (rectangle: readonly Rectangle) Int => rectangle.width * rectangle.height
 
 main: function () nothing {
     rectangle: Rectangle { width = 30, height = 50 }
-    print_line($"The area of the rectangle is {area(ref rectangle)} square pixels.")
+    print_line($"The area of the rectangle is {area(rectangle)} square pixels.")
 }
 ```
 
@@ -73,8 +73,8 @@ main: function () nothing {
 The area of the rectangle is 1500 square pixels.
 ```
 
-`area` borrows the rectangle (`ref Rectangle`) since it only needs to read
-it.
+`area` borrows the rectangle (`readonly Rectangle`) since it only needs to
+read it.
 
 ## Methods
 
@@ -90,9 +90,9 @@ Rectangle: structure {
     width: Int
     height: Int
 
-    area: function (self) Int => self.width * self.height
+    area: function (self: readonly Rectangle) Int => self.width * self.height
 
-    can_hold: function (self, other: ref Rectangle) Bool => self.width > other.width and self.height > other.height
+    can_hold: function (self: readonly Rectangle, other: readonly Rectangle) Bool => self.width > other.width and self.height > other.height
 
     grow: function (self, by: Int) nothing {
         self.width += by
@@ -104,11 +104,11 @@ main: function () nothing {
     big: Rectangle { width = 30, height = 50 }
     small: Rectangle { width = 10, height = 40 }
     print_line($"The area of big is {big.area()} square pixels.")
-    if big.can_hold(ref small) {
+    if big.can_hold(small) {
         print_line("big can hold small")
     }
     small.grow(25)
-    if not big.can_hold(ref small) {
+    if not big.can_hold(small) {
         print_line("after growing, big can't hold small")
     }
 }
@@ -123,6 +123,12 @@ after growing, big can't hold small
 Call a method with a dot: `big.area()`. A plain `self` is a reference to
 the value (a `ref Rectangle`), so a method like `grow` can change the
 fields, and the change is seen by the caller.
+
+A method that only reads says so with `self: readonly Rectangle`, as
+`area` and `can_hold` do. It is still a reference, so nothing is copied,
+and it can be called on a value that is itself `readonly`, like the
+`other` that `can_hold` is given. Calling `grow` on `other` would not
+compile.
 
 A method can also take `self: Rectangle`, by value. Then it gets its own
 copy (or the value moves into it, for a type that can't copy). You'll see
@@ -145,7 +151,7 @@ Rectangle: structure {
 
     square: function (size: Int) Rectangle => Rectangle { width = size, height = size }
 
-    area: function (self) Int => self.width * self.height
+    area: function (self: readonly Rectangle) Int => self.width * self.height
 }
 
 main: function () nothing {
@@ -199,7 +205,7 @@ error[E071]: `Rectangle` cannot be formatted into `Standard.Formatter`
 12 |     print_line($"rectangle is {rectangle}")
    |                                ^^^^^^^^^ no `@format` for `Rectangle`
    |
-   = help: add `@format: function (self, out: ref Standard.Formatter) nothing` to `Rectangle`
+   = help: add `@format: function (self: readonly Rectangle, out: ref Standard.Formatter) nothing` to `Rectangle`
 ```
 
 Lilac doesn't know how you want a rectangle to look. The help tells you
@@ -214,7 +220,7 @@ Rectangle: structure {
     width: Int
     height: Int
 
-    @format: function (self, out: ref Formatter) nothing {
+    @format: function (self: readonly Rectangle, out: ref Formatter) nothing {
         out.write($"{self.width}x{self.height}")
     }
 }

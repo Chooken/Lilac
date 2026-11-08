@@ -22,6 +22,7 @@ use crate::body::{local_expr, FnCx};
 use crate::calls::Called;
 use crate::literals::is_foldable_literal;
 use crate::paths::{path_expr, path_tail, shadowed_alias_note};
+use crate::readonly::is_readonly_place;
 use crate::reflect::{stand_in_field, Assumption};
 use crate::sigs::{BINARY_HOOKS, EQL_HOOK, NEGATE_HOOK};
 use crate::{Checker, Env, Requirement};
@@ -217,9 +218,25 @@ impl Checker<'_> {
         if expr.ty.is_error() || want.is_error() {
             return expr;
         }
+        if want.is_readonly {
+            return self.readonly_arg(expr, want, want_span);
+        }
         if want.is_ref {
             if expr.ty.is_ref && expr.ty.id == want.id {
+                if expr.ty.is_readonly {
+                    self.readonly_as_ref(None, &expr, want_span);
+                    return HirExpr::poison(expr.span);
+                }
                 return expr;
+            }
+            // A function that reads a parameter (`readonly T`) takes
+            // whatever one of `ref T` does, the same pointer.
+            if expr.ty.is_ref && !expr.ty.is_readonly && self.function_fits(expr.ty, want) {
+                return HirExpr {
+                    ty: want,
+                    span: expr.span,
+                    kind: HirExprKind::Retype(Box::new(expr)),
+                };
             }
             let span = expr.span;
             self.mismatch(want, expr.ty, want_span, span);
@@ -765,8 +782,12 @@ impl Checker<'_> {
         shadowed: Option<(String, Span)>,
     ) -> HirExpr {
         let base = self.auto_deref(base);
+        // A `ref` read from a field of a readonly value is readonly too.
+        let readonly = is_readonly_place(&base);
         if let Some(assumed) = fcx.assumed_field(&base, field) {
-            return stand_in_field(assumed, base, span);
+            let mut value = stand_in_field(assumed, base, span);
+            value.ty = value.ty.with_readonly(readonly);
+            return value;
         }
         let receiver = MemberReceiver::Value(base.ty);
         if self.record_member(span, field, Some(receiver)).is_err() {
@@ -784,7 +805,7 @@ impl Checker<'_> {
                     }
                 }
                 return HirExpr {
-                    ty: fields[index].1,
+                    ty: fields[index].1.with_readonly(readonly),
                     span,
                     kind: HirExprKind::Field {
                         base: Box::new(base),
@@ -1199,7 +1220,7 @@ impl Checker<'_> {
             return HirExpr::poison(span);
         }
         HirExpr {
-            ty: TypeRef::reference(place.ty.id),
+            ty: TypeRef::reference_of(place.ty.id, is_readonly_place(&place)),
             span,
             kind: HirExprKind::RefOf(Box::new(place)),
         }
@@ -1414,8 +1435,15 @@ impl Checker<'_> {
             if value.ty.is_ref
                 && (value.ty.id == unknown || target.id == unknown || value.ty.id == target.id)
             {
+                // A cast to its own type stays readonly; through `ref
+                // unknown` is the explicit way out (refs are sharp).
+                let ty = if value.ty.id == target.id {
+                    target.with_readonly(value.ty.is_readonly)
+                } else {
+                    target
+                };
                 return HirExpr {
-                    ty: target,
+                    ty,
                     span,
                     kind: HirExprKind::Retype(Box::new(value)),
                 };
@@ -1537,14 +1565,26 @@ impl Checker<'_> {
         let Some((callee, sig)) = found else {
             return Err(operands);
         };
-        let args = sig
+        let args: Vec<HirExpr> = sig
             .params
             .iter()
             .zip(operands)
             .map(|(param, operand)| operand_arg(*param, operand))
             .collect();
+        // A `ref` operand may be changed: a readonly one needs a hook that
+        // declares it `readonly` (hooks opt in).
+        let changed = sig
+            .params
+            .iter()
+            .zip(&args)
+            .find(|(param, arg)| param.is_ref && !param.is_readonly && arg.ty.is_readonly);
+        if let Some((_, operand)) = changed {
+            self.readonly_operand(operand, hook, "operand", span);
+            return Ok(HirExpr::poison(span));
+        }
+        let readonly = args.iter().any(|arg| arg.ty.is_readonly);
         Ok(HirExpr {
-            ty: sig.returns[0],
+            ty: sig.returns[0].with_readonly(readonly),
             span,
             kind: HirExprKind::Call {
                 callee,
@@ -2029,6 +2069,13 @@ impl Checker<'_> {
             }
             let want = layout[index].1;
             let value = self.check_expr(fcx, &field.value, Some(want.id));
+            // A view of a readonly value is an ordinary view: a scoped
+            // structure's `ref` field takes a readonly one.
+            let want = if self.is_scoped(object.id) {
+                want.with_readonly(value.ty.is_readonly)
+            } else {
+                want
+            };
             let value = self.coerce(value, want, field.span);
             failed |= value.ty.is_error();
             values[index] = Some(value);
@@ -2261,11 +2308,7 @@ fn operand_arg(param: TypeRef, operand: HirExpr) -> HirExpr {
     match kind {
         // `auto_deref` read it through a `ref`: pass that on.
         HirExprKind::Deref(inner) => *inner,
-        kind => HirExpr {
-            ty: TypeRef::reference(ty.id),
-            span,
-            kind: HirExprKind::RefOf(Box::new(HirExpr { ty, span, kind })),
-        },
+        kind => crate::readonly::borrow(HirExpr { ty, span, kind }),
     }
 }
 

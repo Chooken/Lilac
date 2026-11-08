@@ -41,9 +41,9 @@ private {
         a = Mp { negative = false, exponent = 0, limbs = @array(@bit64, 6) {} }
     }
 
-    mp_is_zero: function (a: ref Mp) Bool => @array_at(ref a.limbs, 0x0) == 0x0
+    mp_is_zero: function (a: readonly Mp) Bool => @array_at(ref a.limbs, 0x0) == 0x0
 
-    mp_limb: function (a: ref Mp, i: Int) @bit64 => @array_at(ref a.limbs, i as @bit_native)
+    mp_limb: function (a: readonly Mp, i: Int) @bit64 => @array_at(ref a.limbs, i as @bit_native)
 
     /// The constant whose limbs start at `mp_word(first)`, times `2^exponent`.
     mp_constant: function (first: Int, exponent: Int) a: Mp {
@@ -85,7 +85,7 @@ private {
     }
 
     /// Limb `i` of `w`, zero outside it.
-    wide_get: function (w: ref Wide, i: Int) r: @bit64 {
+    wide_get: function (w: readonly Wide, i: Int) r: @bit64 {
         r = 0x0
         if i >= 0 and i < WIDE_LIMBS {
             r = @array_at(w, i as @bit_native)
@@ -115,7 +115,7 @@ private {
     }
 
     /// `w += v`.
-    wide_add: function (w: ref Wide, v: ref Wide) nothing {
+    wide_add: function (w: ref Wide, v: readonly Wide) nothing {
         i: Int = WIDE_LIMBS - 1
         carry: @bit64 = 0x0
         loop {
@@ -135,7 +135,7 @@ private {
     }
 
     /// `w -= v`, for `w >= v`.
-    wide_sub: function (w: ref Wide, v: ref Wide) nothing {
+    wide_sub: function (w: ref Wide, v: readonly Wide) nothing {
         i: Int = WIDE_LIMBS - 1
         borrow: @bit64 = 0x0
         loop {
@@ -203,7 +203,7 @@ private {
     }
 
     /// The leading zero bits of `w` (all of them when it is zero).
-    wide_leading_zeros: function (w: ref Wide) n: Int {
+    wide_leading_zeros: function (w: readonly Wide) n: Int {
         i: Int = 0
         n = WIDE_LIMBS * 64
         loop {
@@ -241,7 +241,7 @@ private {
     }
 
     /// Puts the limbs of `a` in `w` from limb `at`.
-    mp_to_wide: function (a: ref Mp, w: ref Wide, at: Int) nothing {
+    mp_to_wide: function (a: readonly Mp, w: ref Wide, at: Int) nothing {
         i: Int = 0
         loop {
             if i >= MP_LIMBS {
@@ -255,7 +255,7 @@ private {
     // ---- arithmetic ---------------------------------------------------------
 
     /// `|a|` against `|b|`: -1, 0 or 1.
-    mp_compare_abs: function (a: ref Mp, b: ref Mp) c: Int {
+    mp_compare_abs: function (a: readonly Mp, b: readonly Mp) c: Int {
         az: Bool = mp_is_zero(a)
         bz: Bool = mp_is_zero(b)
         c = 0

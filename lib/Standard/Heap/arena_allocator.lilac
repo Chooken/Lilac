@@ -237,7 +237,7 @@ ArenaAllocator: structure {
         /// Whether `size` bytes at `alignment` fit an empty block wherever
         /// its pages are: after the header, the padding is at most
         /// `alignment - 1` bytes.
-        fits_empty_block: function (self, size: Int, alignment: Int) fits: Bool {
+        fits_empty_block: function (self: readonly ArenaAllocator, size: Int, alignment: Int) fits: Bool {
             room: Int = self.block_size - @size_of(ArenaBlock)
             fits = alignment <= room and size <= room - (alignment - 1)
         }

@@ -6,7 +6,7 @@ Result[T, E]: either {
     /// It worked, giving this value.
     Ok: T
 
-    is_ok: function(self) ok: Bool {
+    is_ok: function(self: readonly Result[T, E]) ok: Bool {
         match self {
             .Ok => {
                 ok = true
@@ -54,7 +54,7 @@ Result[T, E]: either {
 
     /// `Ok(value)` or `Error(error)`; usable when `T` and `E` copy and have
     /// a `@format` (checked where it is used).
-    @format: function (self, out: ref Formatter) nothing {
+    @format: function (self: readonly Result[T, E], out: ref Formatter) nothing {
         match self {
             .Ok -> ok_value: T {
                 out.write($"Ok({ok_value})")

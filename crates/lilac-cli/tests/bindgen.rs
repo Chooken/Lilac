@@ -1,8 +1,9 @@
 //! The bindings `lilac-bindgen` generated for its fixtures
-//! (`crates/lilac-bindgen/tests/fixtures`) are Lilac that checks on every
-//! target the fixture names, and each fixture's layout tests pass on the
-//! host: the sizes and alignments Lilac gives the bound structures are the
-//! ones C gave them. `crates/lilac-bindgen/tests/bindgen.rs` checks the
+//! (`crates/lilac-bindgen/tests/fixtures`) and for the libraries under
+//! `libraries/` (SDL with its add-ons, and Slang) are Lilac that checks on every target the
+//! `bindings.toml` names, and each one's layout tests pass on the host:
+//! the sizes and alignments Lilac gives the bound structures are the ones
+//! C gave them. `crates/lilac-bindgen/tests/bindgen.rs` checks the
 //! generator writes those files and that C agrees with them.
 
 mod support;
@@ -10,20 +11,35 @@ mod support;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-/// Each fixture's layout-test project and the targets its
-/// `bindings.toml` names.
-const FIXTURES: &[(&str, &[&str])] = &[(
-    "basic/project",
-    &[
-        "x86_64-pc-windows-msvc",
-        "x86_64-unknown-linux-gnu",
-        "aarch64-apple-darwin",
-    ],
-)];
+/// The six native targets.
+const NATIVE: &[&str] = &[
+    "x86_64-pc-windows-msvc",
+    "aarch64-pc-windows-msvc",
+    "x86_64-unknown-linux-gnu",
+    "aarch64-unknown-linux-gnu",
+    "x86_64-apple-darwin",
+    "aarch64-apple-darwin",
+];
 
-fn fixture(project: &str) -> PathBuf {
+/// Each layout-test project, from the repository root, and the targets
+/// its `bindings.toml` names.
+const PROJECTS: &[(&str, &[&str])] = &[
+    (
+        "crates/lilac-bindgen/tests/fixtures/basic/project",
+        &[
+            "x86_64-pc-windows-msvc",
+            "x86_64-unknown-linux-gnu",
+            "aarch64-apple-darwin",
+        ],
+    ),
+    // SDL's own layout tests and its add-ons' (`src/Image`, ...).
+    ("libraries/SDL/tests", NATIVE),
+    ("libraries/Slang/tests", NATIVE),
+];
+
+fn project_dir(project: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../lilac-bindgen/tests/fixtures")
+        .join("../..")
         .join(project)
 }
 
@@ -33,8 +49,8 @@ fn text(bytes: &[u8]) -> String {
 
 #[test]
 fn bindings_check_on_every_target() {
-    for (project, targets) in FIXTURES {
-        let dir = fixture(project);
+    for (project, targets) in PROJECTS {
+        let dir = project_dir(project);
         for target in *targets {
             let out = Command::new(env!("CARGO_BIN_EXE_lilac"))
                 .current_dir(&dir)
@@ -66,13 +82,13 @@ fn layout_tests_pass_on_the_host() {
     } else {
         None
     };
-    for (project, _) in FIXTURES {
+    for (project, _) in PROJECTS {
         let build = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
             .join("bindgen")
             .join(project);
         let mut command = Command::new(env!("CARGO_BIN_EXE_lilac"));
         command
-            .current_dir(fixture(project))
+            .current_dir(project_dir(project))
             .args(["test", "-q", "."])
             .arg(format!("--build-dir={}", build.display()))
             .env("LILAC_LINKER", &clang);

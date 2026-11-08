@@ -95,10 +95,10 @@ Canvas: structure {
     }
 
     /// How many columns wide it is.
-    get_width: function (self) Int => self.width
+    get_width: function (self: readonly Canvas) Int => self.width
 
     /// How many rows high it is.
-    get_height: function (self) Int => self.height
+    get_height: function (self: readonly Canvas) Int => self.height
 
     /// Makes every cell a space in the default style.
     clear: function (self) nothing {
@@ -200,7 +200,7 @@ Canvas: structure {
 
     /// What the cell at (`x`, `y`) holds; a blank cell outside the
     /// canvas.
-    get: function (self, x: Int, y: Int) cell: Cell {
+    get: function (self: readonly Canvas, x: Int, y: Int) cell: Cell {
         if not self.contains(x, y) {
             cell = blank_cell()
             return
@@ -209,10 +209,10 @@ Canvas: structure {
     }
 
     /// How many pixels wide it is: one a column.
-    get_pixel_width: function (self) Int => self.width
+    get_pixel_width: function (self: readonly Canvas) Int => self.width
 
     /// How many pixels high it is: two a row.
-    get_pixel_height: function (self) Int => self.height * 2
+    get_pixel_height: function (self: readonly Canvas) Int => self.height * 2
 
     /// Colors the pixel at (`x`, `y`): the top half of the cell at (`x`,
     /// `y / 2`) for an even `y`, its bottom half for an odd one. The
@@ -240,7 +240,7 @@ Canvas: structure {
 
     /// The color of the pixel at (`x`, `y`): `.Default` where its cell
     /// holds text, or outside the canvas.
-    get_pixel: function (self, x: Int, y: Int) color: Color {
+    get_pixel: function (self: readonly Canvas, x: Int, y: Int) color: Color {
         color = .Default
         if y < 0 or not self.contains(x, y / 2) {
             return
@@ -355,10 +355,10 @@ Canvas: structure {
 
     private {
         /// Whether (`x`, `y`) is a cell of the canvas.
-        contains: function (self, x: Int, y: Int) Bool => x >= 0 and y >= 0 and x < self.width and y < self.height
+        contains: function (self: readonly Canvas, x: Int, y: Int) Bool => x >= 0 and y >= 0 and x < self.width and y < self.height
 
         /// Where the cell at (`x`, `y`) is in `cells`.
-        index_of: function (self, x: Int, y: Int) Int => y * self.width + x
+        index_of: function (self: readonly Canvas, x: Int, y: Int) Int => y * self.width + x
 
         /// Draws `character`, `columns` (1 or 2) wide, at (`x`, `y`) in
         /// the canvas's style, if it fits.
@@ -489,7 +489,7 @@ Canvas: structure {
         }
 
         /// Ends the program on Ctrl+C, unless it is a key.
-        check_interrupt: function (self, event: KeyEvent) nothing {
+        check_interrupt: function (self: readonly Canvas, event: KeyEvent) nothing {
             if not self.interrupt_is_key and is_interrupt(event) {
                 Process.exit(0x82)
             }
@@ -582,12 +582,12 @@ private {
     }
 
     /// Whether two cells look the same.
-    same_cell: function (a: ref Cell, b: ref Cell) Bool =>
+    same_cell: function (a: readonly Cell, b: readonly Cell) Bool =>
         a.continued == b.continued and a.is_pixel == b.is_pixel and a.style == b.style and Memory.equal_bytes(a.character.text.byte_slice(), b.character.text.byte_slice())
 
     /// The style a cell is written in: its own, or for pixels, the colors
     /// of the half block `write_glyph` writes.
-    shown_style: function (cell: ref Cell) style: Style {
+    shown_style: function (cell: readonly Cell) style: Style {
         style = cell.style
         if not cell.is_pixel {
             return

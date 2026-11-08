@@ -18,7 +18,7 @@ Set[K]: structure {
         self.map.add(key, Empty {})
     }
 
-    contains: function (self, key: K) result: Bool {
+    contains: function (self: readonly Set[K], key: K) result: Bool {
         result = self.map.contains(key)
     }
 

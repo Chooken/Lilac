@@ -1,0 +1,15 @@
+// expect-error: E082
+// expect-stderr: error[E082]: `@write` changes what its `ref` points to, which is readonly here
+// A readonly parameter is a `ref` the function only reads, so `@write`
+// through it is refused.
+
+using Standard
+
+reset: function (count: readonly Int) nothing {
+    @write(count, 0)
+}
+
+main: function () nothing {
+    count: Int = 3
+    reset(count)
+}

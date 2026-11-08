@@ -19,6 +19,7 @@ chapter that explains each.
 | `nothing` | a function with no outs, or no failure outs | 3, 9 |
 | `self` | the value a method was called on | 5 |
 | `ref` | a reference: `ref T` the type, `ref x` the value | 4 |
+| `readonly` | before a parameter's type: a reference the function only reads, passed without `ref` | 4 |
 | `unknown` | `ref unknown`, a reference whose type is forgotten | 16, 18 |
 | `if`, `else` | a branch | 3 |
 | `then` | an `if` value: `if c then a else b` | 3 |
@@ -44,6 +45,7 @@ Name: either(Uint32) { QUIT = 0x100  NEXT }     // an either with C's tag number
 Name: tagless either { a: A  b: B }             // a C union: payloads as fields
 Name: alias Type                                // another name for a type
 name: function (a: A, b: ref B) out: C { ... }  // a function, outs named
+name: function (a: readonly A) nothing { ... }  // a function that only reads `a`
 name: function (a: A) C => expression           // a one-expression function
 name: function (a: A) out: C else error: E      // a function that can fail
 name[T]: function (value: T) T => value         // a generic function
@@ -125,9 +127,9 @@ types you don't own).
 
 | Hook | Called when | Chapter |
 | --- | --- | --- |
-| `@format: function (self, out: ref Formatter) nothing` | the value is in a format string's hole | 10 |
+| `@format: function (self: readonly T, out: ref Formatter) nothing` | the value is in a format string's hole | 10 |
 | `@conversion: function (from: A) B` | `a as B` | 10 |
-| `@eql: function (a: ref T, b: ref T) Bool` | `a == b` | 10 |
+| `@eql: function (a: readonly T, b: readonly T) Bool` | `a == b` | 10 |
 | `@add`, `@sub`, ... | the operators above | 10 |
 | `@on_drop: function (self) nothing` | the value goes away | 15 |
 | `@on_copy: function (self) copy: T` | the value is copied | 15 |

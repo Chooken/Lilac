@@ -8,7 +8,7 @@ Constant[T]: structure {
         constant = Constant[T] { value = value }
     }
 
-    get: function(self) value: T {
+    get: function(self: readonly Constant[T]) value: T {
         value = self.value
     }
 

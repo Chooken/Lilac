@@ -8,7 +8,7 @@ AtomicInt: structure {
 
     new: function (value: Int) AtomicInt => AtomicInt { data = value }
 
-    get: function (self) result: Int {
+    get: function (self: readonly AtomicInt) result: Int {
         result = @atomic_load_native(ref self.data)
     }
 

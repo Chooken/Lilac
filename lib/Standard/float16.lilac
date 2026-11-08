@@ -783,7 +783,7 @@ Float16: structure {
     }
 
     /// Shortest decimal string that reads back to the same `Float16` bits.
-    @format: function (self, out: ref Formatter) nothing {
+    @format: function (self: readonly Float16, out: ref Formatter) nothing {
         write_float_shortest(out, @extend_zero(@fbit_to_bits_16(self.data)), 16)
     }
 

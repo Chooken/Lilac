@@ -2384,3 +2384,60 @@ fn a_test_in_a_type_body_is_e001() {
         "{diags:?}"
     );
 }
+
+#[test]
+fn readonly_parameters_parse() {
+    let src = "show: function (point: readonly Point, self: readonly List[T], test: ref function (readonly Int) Bool) nothing {\n}\n";
+    let (program, diags, _) = parse(src);
+    assert!(!diags.has_errors(), "{diags:?}");
+    let ItemKind::Func(func) = &program.items[0].kind else {
+        panic!("expected a function");
+    };
+    let point = &func.params[0].ty;
+    assert!(point.is_readonly && point.is_ref, "{point:?}");
+    assert_eq!(point.name(), Some("Point"));
+    let list = &func.params[1].ty;
+    assert!(list.is_readonly && list.is_ref, "{list:?}");
+    let test = &func.params[2].ty;
+    assert!(test.is_ref && !test.is_readonly, "{test:?}");
+    let TypeShape::Function(function) = &test.shape else {
+        panic!("expected a function type, got {test:?}");
+    };
+    assert!(function.params[0].ty.is_readonly, "{function:?}");
+}
+
+#[test]
+fn readonly_is_a_contextual_word() {
+    // A type, field or local may still be named `readonly`: the word
+    // starts a readonly type only before a type on the same line.
+    let src = "readonly: structure {\n    readonly: @bit32\n}\n\nshow: function (value: readonly, values: ref List[readonly]) nothing {\n    readonly: readonly = readonly { readonly = 0x1 }\n}\n";
+    let (_, diags, _) = parse(src);
+    assert!(!diags.has_errors(), "{diags:?}");
+}
+
+#[test]
+fn readonly_of_a_reference_or_function_is_e001() {
+    for (src, message) in [
+        (
+            "f: function (x: readonly ref Int) nothing {\n}\n",
+            "already a reference",
+        ),
+        (
+            "f: function (x: readonly readonly Int) nothing {\n}\n",
+            "written once",
+        ),
+        (
+            "f: function (x: readonly function () nothing) nothing {\n}\n",
+            "a function value",
+        ),
+    ] {
+        let (_, diags, _) = parse(src);
+        assert!(
+            diags
+                .diagnostics()
+                .iter()
+                .any(|d| d.code == "E001" && d.msg.contains(message)),
+            "{src}: {diags:?}"
+        );
+    }
+}

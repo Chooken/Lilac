@@ -13,7 +13,7 @@ ParseError: either {
     Trailing
 
     /// `Empty`, `InvalidDigit`, `Overflow` or `Trailing`.
-    @format: function (self, out: ref Formatter) nothing {
+    @format: function (self: readonly ParseError, out: ref Formatter) nothing {
         match self {
             .Empty => out.write_bytes("Empty")
             .InvalidDigit => out.write_bytes("InvalidDigit")
@@ -32,7 +32,7 @@ Fixed: structure {
         precision: @bit32
     }
 
-    @format: function (self, out: ref Formatter) nothing {
+    @format: function (self: readonly Fixed, out: ref Formatter) nothing {
         write_float_fixed(out, self.bits, self.width, self.precision)
     }
 }
@@ -47,21 +47,21 @@ Scientific: structure {
         precision: @bit32
     }
 
-    @format: function (self, out: ref Formatter) nothing {
+    @format: function (self: readonly Scientific, out: ref Formatter) nothing {
         write_float_scientific(out, self.bits, self.width, self.precision)
     }
 }
 
 // The float containers format as shortest round-trip decimal.
-@format: function (value: ref @fbit16, out: ref Formatter) nothing {
+@format: function (value: readonly @fbit16, out: ref Formatter) nothing {
     write_float_shortest(out, @extend_zero(@fbit_to_bits_16(value)), 16)
 }
 
-@format: function (value: ref @fbit32, out: ref Formatter) nothing {
+@format: function (value: readonly @fbit32, out: ref Formatter) nothing {
     write_float_shortest(out, @extend_zero(@fbit_to_bits_32(value)), 32)
 }
 
-@format: function (value: ref @fbit64, out: ref Formatter) nothing {
+@format: function (value: readonly @fbit64, out: ref Formatter) nothing {
     write_float_shortest(out, @fbit_to_bits_64(value), 64)
 }
 
@@ -98,7 +98,7 @@ private {
         }
     }
 
-    big_bit_len: function (b: ref Big) bits: Int32 {
+    big_bit_len: function (b: readonly Big) bits: Int32 {
         if b.len == 0x0 {
             bits = 0
             return
@@ -109,7 +109,7 @@ private {
         bits = (top_idx as Uint).to_int32_wrapping() * 64 + top_bits
     }
 
-    big_cmp: function (a: ref Big, b: ref Big) order: Ordering {
+    big_cmp: function (a: readonly Big, b: readonly Big) order: Ordering {
         if @i_less_than_u_native(a.len, b.len) {
             order = .Less
             return
@@ -281,7 +281,7 @@ private {
         big_trim(b)
     }
 
-    big_add: function (a: ref Big, b: ref Big) out: Big {
+    big_add: function (a: readonly Big, b: readonly Big) out: Big {
         out = big_zero()
         max_len: @bit_native = if @i_greater_than_u_native(a.len, b.len) then a.len else b.len
         carry: @bit8 = 0x0
@@ -349,7 +349,7 @@ private {
         big_trim(b)
     }
 
-    write_big_decimal: function (out: ref Formatter, value: ref Big) nothing {
+    write_big_decimal: function (out: ref Formatter, value: readonly Big) nothing {
         if value.len == 0x0 {
             out.write_bytes("0")
             return
@@ -877,7 +877,7 @@ private {
     lower_ascii: function (ch: @bit8) @bit8 =>
         if @i_greater_than_or_equal_u_8(ch, 0x41) and @i_less_than_or_equal_u_8(ch, 0x5A) then @i_add_8(ch, 0x20) else ch
 
-    matches_word: function (ptr: ref @bit8, at: @bit_native, len: @bit_native, word: @byte_buffer) matched: @bit8 {
+    matches_word: function (ptr: readonly @bit8, at: @bit_native, len: @bit_native, word: @byte_buffer) matched: @bit8 {
         wlen: @bit_native = @byte_buffer_len(word)
         if @i_less_than_u_native(@i_sub_native(len, at), wlen) {
             matched = 0x0
@@ -896,7 +896,7 @@ private {
         matched = 0x1
     }
 
-    scale_pair: function (num: ref Big, den: ref Big, exponent: Int32) (snum: Big, sden: Big) {
+    scale_pair: function (num: readonly Big, den: readonly Big, exponent: Int32) (snum: Big, sden: Big) {
         snum = num
         sden = den
         if exponent >= 0 {

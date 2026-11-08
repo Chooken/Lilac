@@ -108,14 +108,14 @@ using Standard.Collections
 using Standard.Memory
 using Standard.Testing
 
-search: function (query: ref String, contents: ref String) results: List[String] {
+search: function (query: readonly String, contents: readonly String) results: List[String] {
     results = List[String].new()
 }
 
 test "one result" {
     query: String = "duct"
     contents: String = "Rust:\nsafe, fast, productive.\nPick three."
-    found: List[String] = search(ref query, ref contents)
+    found: List[String] = search(query, contents)
     expect_equal[Int](found.get_count(), 1)
     expect_text($"{found.get(0)}", "safe, fast, productive.")
 }
@@ -137,7 +137,7 @@ panic: expected 1, found 0
 Good: the test checks something. Now make it pass:
 
 ```lilac
-search: function (query: ref String, contents: ref String) results: List[String] {
+search: function (query: readonly String, contents: readonly String) results: List[String] {
     results = List[String].new()
     lines: List[String] = contents.lines()
     view: MemoryView[String] = lines.view()
@@ -157,20 +157,21 @@ test result: ok. 1 passed; 0 failed; 0 filtered out
 ```
 
 `lines()` splits the text into lines, and we keep each line that
-`contains` the query. The query is a `ref String`: `search` only reads
-it, so there's no need to copy it.
+`contains` the query. The query and the contents are `readonly String`s:
+`search` only reads them, so they're never copied, and the caller passes
+its strings as they are.
 
 ## Running the search
 
 Still in `search.lilac`, `run` puts the pieces together:
 
 ```lilac
-run: function (config: ref Config) nothing else error: Error {
+run: function (config: readonly Config) nothing else error: Error {
     contents: String = read_file(config.path) else -> why: Error {
         error = why
         fail
     }
-    matches: List[String] = search(ref config.query, ref contents)
+    matches: List[String] = search(config.query, contents)
     view: MemoryView[String] = matches.view()
     loop if view.next() -> line: String {
         print_line(line)
@@ -193,7 +194,7 @@ main: function () nothing {
         Process.exit(0x1)
         return
     }
-    run(ref config) else -> why: Error {
+    run(config) else -> why: Error {
         print_error_line($"couldn't read {config.path}: {why}")
         Process.exit(0x1)
         return
@@ -231,14 +232,14 @@ find both `Rust` and `Trust`.
 test "case sensitive" {
     query: String = "duct"
     contents: String = "Rust:\nsafe, fast, productive.\nPick three.\nDuct tape."
-    found: List[String] = search(ref query, ref contents)
+    found: List[String] = search(query, contents)
     expect_equal[Int](found.get_count(), 1)
 }
 
 test "case insensitive" {
     query: String = "rUsT"
     contents: String = "Rust:\nsafe, fast, productive.\nPick three.\nTrust me."
-    found: List[String] = search_case_insensitive(ref query, ref contents)
+    found: List[String] = search_case_insensitive(query, contents)
     expect_equal[Int](found.get_count(), 2)
     expect_text($"{found.get(1)}", "Trust me.")
 }
@@ -251,20 +252,20 @@ each capital letter down to its lowercase partner, which in Unicode is 32
 places further on:
 
 ```lilac
-search_case_insensitive: function (query: ref String, contents: ref String) results: List[String] {
+search_case_insensitive: function (query: readonly String, contents: readonly String) results: List[String] {
     results = List[String].new()
     lowered: String = lowercase(query)
     lines: List[String] = contents.lines()
     view: MemoryView[String] = lines.view()
     loop if view.next() -> line: String {
-        if lowercase(ref line).contains(lowered) {
+        if lowercase(line).contains(lowered) {
             results.add(line)
         }
     }
 }
 
 private {
-    lowercase: function (text: ref String) result: String {
+    lowercase: function (text: readonly String) result: String {
         result = ""
         scalars: StringScalarView = text.scalars()
         loop if scalars.next() -> scalar: Scalar {
@@ -288,8 +289,8 @@ Finally, `run` picks the search by the setting, with an `if` value:
 
 ```lilac
     matches: List[String] = if config.ignore_case
-        then search_case_insensitive(ref config.query, ref contents)
-        else search(ref config.query, ref contents)
+        then search_case_insensitive(config.query, contents)
+        else search(config.query, contents)
 ```
 
 ```text

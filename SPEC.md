@@ -1113,6 +1113,51 @@ receiver writes `self: T` (`get: function (self: Optional[T]) value: T
 else nothing`), so `found.get()` moves `found` at the call site.
 `@on_drop`, `@on_copy` and the other hooks keep the bare `self`.
 
+### Readonly parameters
+
+A `readonly T` parameter (`length_of: function (text: readonly String)
+Int`) is a reference the function only reads. It is passed by address
+like a `ref T` (the same slot in the IR and the C ABI, and `O` in place
+of `R` in a symbol), but the caller writes no `ref`: a place (a local, a
+field, a `ref` call's referent) is borrowed where it is, and any other
+value (a literal, a call's result, an operator's) is converted to `T`
+if needed and kept in a statement temporary, so `String.words("a b")`
+and `area(rectangle)` copy nothing. A `ref T` value passes as it is. A
+method opts in with `self: readonly T`; the bare `self` stays `ref T`.
+
+`readonly` is written only on a parameter's type, a function's or a
+function type's (`ref function (readonly T) Bool`), and takes a value
+type: on any other slot (a local, a field, an out), or on `ref unknown`
+or a function reference, it is `E082`, and `readonly ref T`, `readonly
+readonly T` and `readonly function (…)` are parse errors (`E001`). It is deep: what a
+readonly reference reaches, through fields and through `ref` fields, is
+readonly too. These values are readonly:
+
+* a readonly parameter, and a local initialized or rebound with a
+  readonly value (rebinding the local itself is allowed);
+* `ref` of a readonly place, and a field or `ref` field read through one;
+* a `ref` a call hands back (an out or a `ref` result) when any argument
+  was readonly, so `items.get(0)` of a readonly `items` is readonly;
+  operator results the same way;
+* a capture from a readonly scrutinee, and a same-type `ref` cast of a
+  readonly value.
+
+Changing a readonly value is `E082`: assigning it or anything inside it;
+passing it to a `ref` parameter, as the receiver of a bare-`self`
+method, or as the operand of a hook whose parameter is a `ref` (hooks
+opt in: `@eql: function (a: readonly T, b: readonly T) Bool`, `@format:
+function (self: readonly T, out: ref W) nothing`); and `@write`,
+`@read`, `@drop` or a non-load atomic through it. Exceptions: a `ref`
+out may be set to a readonly value (the caller receives it readonly
+when what it passed was), a scoped structure's `ref` field takes one, so
+a view built from a readonly value is an ordinary view, and a cast
+through `ref unknown` forgets readonly (the explicit way out).
+
+A function value whose parameter is `readonly T` fits a stated `ref T`
+slot (a `ref function (ref T) Bool` parameter, a reflection test's
+stated type): it takes whatever a `ref` takes. The reverse does not
+hold.
+
 ### References & Auto-Dereferencing
 
 References are denoted by the **`ref`** keyword. In Lilac, `ref` acts as a type modifier flag rather than a wrapper container. Because a type cannot be flagged as a reference twice, double references (e.g., `ref ref @bit32`) are syntactically invalid unless wrapped inside a structure.
@@ -1821,7 +1866,10 @@ to both.
 
 `@format(value: ref T, out: ref W) nothing` says how a `T` is written into a
 writer `W` (§2, "Formatted strings"). Both parameters are `ref`s and it has
-no outs; any other shape is `E022`. It is indexed by its exact signature
+no outs; any other shape is `E022`. The value may be `readonly T`
+(`self: readonly T` in a type's body), which formats readonly values too
+(§5, "Readonly parameters"); a hook whose value is a plain `ref` given a
+readonly one is `E082`. It is indexed by its exact signature
 like every hook, so one type may have a hook per writer, and a writer is
 any type: the compiler never looks inside `W`. A top-level hook may name a
 type the library does not own (`@format(value: ref @bit32, out: ref

@@ -1,0 +1,23 @@
+// expect-error: E082
+// expect-stderr: error[E082]: `add` may change its receiver, which is readonly here
+// A method whose receiver is the bare `self` may change it; a readonly
+// value calls only the methods declared `self: readonly T`.
+
+using Standard
+
+Counter: structure {
+    count: Int
+
+    add: function (self, amount: Int) nothing {
+        self.count += amount
+    }
+}
+
+bump: function (counter: readonly Counter) nothing {
+    counter.add(1)
+}
+
+main: function () nothing {
+    counter: Counter = Counter { count = 0 }
+    bump(counter)
+}

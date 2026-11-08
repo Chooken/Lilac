@@ -51,7 +51,7 @@ Scalar: structure {
     is_ascii: function (self: Scalar) Bool => @i_less_than_u_32(self.bits, 0x80)
 
     /// A hash of the scalar, for `Map` keys.
-    hash: function (self) @bit64 =>
+    hash: function (self: readonly Scalar) @bit64 =>
         Hash.Wyhash.hash(0x0, UnsafeSlice[Byte].new(ref self.bits as ref unknown as ref Byte, 4))
 
     /// How `self` orders against `other`, by value.
@@ -59,7 +59,7 @@ Scalar: structure {
         if @i_less_than_u_32(self.bits, other.bits) then .Less else if self.bits == other.bits then .Equal else .Greater
 
     /// Writes the scalar as UTF-8.
-    @format: function (self, out: ref Formatter) nothing {
+    @format: function (self: readonly Scalar, out: ref Formatter) nothing {
         bytes: @array(Byte, 4) = @array(Byte, 4) {}
         view: UnsafeSlice[Byte] = UnsafeSlice[Byte].new(@array_at(ref bytes, 0x0), 4)
         length: Int = Unicode.encode(self, view)

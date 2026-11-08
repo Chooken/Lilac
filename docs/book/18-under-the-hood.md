@@ -366,21 +366,21 @@ using Standard.Io
 
 Dog: structure {
     name: String
-    speak: function (self) String => "woof"
+    speak: function (self: readonly Dog) String => "woof"
 }
 
 Rock: structure {
     weight: Int
 }
 
-describe[T]: function (thing: ref T) String =>
-    if @has_method(T, speak, function (ref T) String) then thing.speak() else "..."
+describe[T]: function (thing: readonly T) String =>
+    if @has_method(T, speak, function (readonly T) String) then thing.speak() else "..."
 
 main: function () nothing {
     dog: Dog { name = "Rex" }
     rock: Rock { weight = 3 }
-    print_line($"the dog says {describe[Dog](ref dog)}")
-    print_line($"the rock says {describe[Rock](ref rock)}")
+    print_line($"the dog says {describe[Dog](dog)}")
+    print_line($"the rock says {describe[Rock](rock)}")
 }
 ```
 
@@ -389,8 +389,9 @@ the dog says woof
 the rock says ...
 ```
 
-`@has_method(T, speak, function (ref T) String)` is true when `T` has a
-method `speak` of exactly that type (the receiver `self` is a `ref T`).
+`@has_method(T, speak, function (readonly T) String)` is true when `T`
+has a method `speak` of that type: one that only reads its receiver
+(`self: readonly T`) and gives back a `String`.
 Inside the `then`, Lilac lets you call `thing.speak()`, trusting the
 stated type; for `Rock` that arm is left out of the program.
 

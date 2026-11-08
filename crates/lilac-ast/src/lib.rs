@@ -270,8 +270,12 @@ pub struct Type {
     /// Span of the type's name (`function`, `@array`, `self`, or the
     /// path), excluding a leading `ref` and any generic arguments.
     pub name_span: Span,
-    /// `ref T` (a type can never be doubly flagged).
+    /// `ref T` (a type can never be doubly flagged). Also set for
+    /// `readonly T`, which is a reference too.
     pub is_ref: bool,
+    /// `readonly T`: a reference the function only reads, which the
+    /// caller passes without `ref` (only a parameter's type may be one).
+    pub is_readonly: bool,
     /// Whole-type span.
     pub span: Span,
 }

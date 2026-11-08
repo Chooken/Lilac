@@ -1,0 +1,19 @@
+// expect-error: E082
+// expect-stderr: error[E082]: `@add` takes this operand as `ref`, which may change it
+// Hooks opt in: an operator whose parameter is a plain `ref` may change
+// its operand, so a readonly one is not given to it.
+
+using Standard
+
+Meters: structure {
+    value: Int
+}
+
+@add: function (a: ref Meters, b: ref Meters) Meters => Meters { value = a.value + b.value }
+
+double: function (length: readonly Meters) Meters => length + length
+
+main: function () nothing {
+    length: Meters = Meters { value = 2 }
+    twice: Meters = double(length)
+}

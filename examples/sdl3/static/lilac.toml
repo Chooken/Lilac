@@ -10,6 +10,7 @@ target = "host"
 
 [libraries]
 Standard = "../../../lib/Standard"
+SDL = "../../../libraries/SDL"
 
 [link]
 # SDL3-static.lib built with SDL_LIBC=OFF, then the Windows libraries it

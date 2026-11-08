@@ -115,6 +115,10 @@ impl Checker<'_> {
             return Err(self.diags.already_reported());
         }
         if pointer.ty.is_ref && !self.types.is_opaque_ref(pointer.ty) {
+            // Each of them changes what it points to.
+            if pointer.ty.is_readonly {
+                return Err(self.readonly_write(fcx, &pointer, name));
+            }
             return Ok(pointer);
         }
         let found = self.show(pointer.ty);

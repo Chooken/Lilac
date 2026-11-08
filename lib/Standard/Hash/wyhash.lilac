@@ -229,7 +229,7 @@ Wyhash: structure {
             self.b = read8(input, input.get_count() - 8)
         }
 
-        final2: function (self) result: @bit64 {
+        final2: function (self: readonly Wyhash) result: @bit64 {
             low: @bit64, high: @bit64 = mum(
                 @bit_xor_64(self.a, SECRET_1),
                 @bit_xor_64(self.b, @array_at(ref self.state, 0))

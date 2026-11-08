@@ -119,7 +119,7 @@ impl<'t> Region<'t> {
         }
         let start = self.out.len();
         if ty.is_ref {
-            self.out.push('R');
+            self.out.push(if ty.is_readonly { 'O' } else { 'R' });
             self.ty(TypeRef::value(ty.id));
         } else {
             match kind {
@@ -587,6 +587,10 @@ impl<'s> Parsed<'s> {
                 out.push("ref ");
                 tasks.push(Task::Type(at + 1));
             }
+            b'O' => {
+                out.push("readonly ");
+                tasks.push(Task::Type(at + 1));
+            }
             b'I' => {
                 tasks.push(Task::Text("]"));
                 tasks.push(Task::List(self.end(at + 1), true));
@@ -728,8 +732,8 @@ impl Parser<'_> {
         match tag {
             b'0'..=b'9' | b'u' | b'N' => steps.push(Step::Path),
             b'B' => self.backref(&[What::Type, What::Path])?,
-            // A `ref` or a format: one type follows.
-            b'R' | b'w' => {
+            // A `ref`, a `readonly` or a format: one type follows.
+            b'R' | b'O' | b'w' => {
                 self.pos += 1;
                 steps.push(Step::EndType(at));
                 steps.push(Step::Type);
@@ -1021,7 +1025,7 @@ mod tests {
         for _ in 0..count {
             let mut pick = || pool[next(pool.len())];
             let (a, b) = (pick(), pick());
-            let ty = match next(9) {
+            let ty = match next(10) {
                 0 => TypeRef::reference(a.id),
                 1 => TypeRef::value(types.intern_instance(DefId(3), vec![a])),
                 2 => TypeRef::value(types.intern_instance(DefId(4), vec![a, b])),
@@ -1030,6 +1034,7 @@ mod tests {
                 5 => TypeRef::value(types.intern_format_args(a.id)),
                 6 => TypeRef::value(types.intern_func(Vec::new(), vec![a, b])),
                 7 => TypeRef::value(types.intern_function(vec![a], vec![b], Some(vec![a]), false)),
+                8 => TypeRef::value(types.intern_func(vec![TypeRef::readonly(a.id), b], vec![b])),
                 _ => TypeRef::value(types.intern_func_abi(vec![a], Vec::new(), true)),
             };
             pool.push(ty);
@@ -1131,6 +1136,22 @@ mod tests {
             true,
         );
         assert_eq!(types.mangle(c_func), "[FKCR6NumberEmE]");
+        // A readonly parameter is `O` where a `ref` one is `R`: the same
+        // pointer, another symbol.
+        let reads = types.intern_func(vec![TypeRef::readonly(number.id)], Vec::new());
+        assert_eq!(types.mangle(reads), "[FO6NumberEE]");
+        assert_eq!(
+            demangle(&types.mangle(reads)).as_deref(),
+            Some("[function (readonly Number) nothing]")
+        );
+        assert_eq!(
+            types.mangle_signature(&[TypeRef::readonly(number.id)], &[]),
+            "(O6NumberE)"
+        );
+        assert_eq!(
+            demangle("Number.describe(O6NumberE)").as_deref(),
+            Some("Number.describe(readonly Number)")
+        );
         // A failing one flags `KF` and adds its `else` outs as a third list.
         let failing = types.intern_function(
             vec![TypeRef::reference(number.id)],

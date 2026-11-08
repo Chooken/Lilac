@@ -22,7 +22,8 @@ use std::sync::{Mutex, PoisonError};
 
 use clang::Clang;
 
-pub use config::{Config, ConfigError, CONFIG_FILE};
+pub use config::{Config, ConfigError, Language, CONFIG_FILE};
+pub use stubs::write_stub_headers;
 
 use crate::extract::{Skipped, TargetOutput};
 use crate::merge::Syntax;
@@ -38,6 +39,17 @@ pub const SKIPPED_FILE: &str = "SKIPPED.md";
 
 /// The C layout test's file name.
 pub const C_TEST_FILE: &str = "layout_test.c";
+
+/// The C layout test's file name when the headers are C++.
+pub const CPP_TEST_FILE: &str = "layout_test.cpp";
+
+/// The C layout test's file name for headers in `language`.
+pub fn c_test_file(language: Language) -> &'static str {
+    match language {
+        Language::C => C_TEST_FILE,
+        Language::Cpp => CPP_TEST_FILE,
+    }
+}
 
 /// The Lilac layout test's file name.
 pub const LILAC_TEST_FILE: &str = "layout_test.lilac";
@@ -70,7 +82,7 @@ pub fn generate(config: &Config) -> Result<Generated, String> {
             .map(|output| output.layouts.clone())
             .collect();
         tests.push((
-            C_TEST_FILE.to_owned(),
+            c_test_file(config.language).to_owned(),
             layout_test::c_test(&config.targets, &layouts, &config.headers),
         ));
         tests.push((
@@ -104,9 +116,13 @@ fn bindings(config: &Config, outputs: &[TargetOutput]) -> Vec<(String, String)> 
                 .map(|output| output.files.get(name).cloned().unwrap_or_default())
                 .collect();
             let body = merge::merge(&config.targets, &per_target, Syntax::Lilac);
+            let mut usings = "using Standard.C\n".to_owned();
+            for namespace in config.used_namespaces() {
+                let _ = writeln!(usings, "using {namespace}");
+            }
             (
                 name.to_owned(),
-                format!("{HEADER_LINE}\n\nusing Standard.C\n\n{body}\n"),
+                format!("{HEADER_LINE}\n\n{usings}\n{body}\n"),
             )
         })
         .collect()

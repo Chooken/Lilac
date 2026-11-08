@@ -34,7 +34,7 @@ Ordering: either {
         if self == .Equal then other else self
 
     /// `Less`, `Equal` or `Greater`.
-    @format: function (self, out: ref Formatter) nothing {
+    @format: function (self: readonly Ordering, out: ref Formatter) nothing {
         match self {
             .Less => out.write_bytes("Less")
             .Equal => out.write_bytes("Equal")

@@ -58,7 +58,18 @@ impl Checker<'_> {
     }
 
     /// Resolves type syntax to a template (parameters stay `Param`).
+    /// `readonly` is a parameter's alone
+    /// ([`Checker::resolve_param_syntax`]): here it is `E082`, and the type
+    /// recovers as the `ref` it also is.
     pub(crate) fn resolve_syntax(&mut self, ty: &AstType) -> TypeRef {
+        if ty.is_readonly {
+            self.readonly_outside_param(ty);
+        }
+        self.resolve_shape(ty)
+    }
+
+    /// [`Checker::resolve_syntax`] without its check of `readonly`.
+    pub(crate) fn resolve_shape(&mut self, ty: &AstType) -> TypeRef {
         match &ty.shape {
             // The parser already reported it.
             TypeShape::Error => TypeRef::ERROR,
@@ -86,13 +97,17 @@ impl Checker<'_> {
     /// alias's target may be one without `ref`, and only it may fail;
     /// every other caller checks both ([`Checker::function_value`]).
     pub(crate) fn resolve_function(&mut self, func: &FuncType) -> TypeId {
+        let params = func
+            .params
+            .iter()
+            .map(|slot| self.resolve_param_syntax(&slot.ty))
+            .collect();
         let mut slots = |slots: &[lilac_ast::Param]| -> Vec<TypeRef> {
             slots
                 .iter()
                 .map(|slot| self.resolve_syntax(&slot.ty))
                 .collect()
         };
-        let params = slots(&func.params);
         let returns = slots(&func.returns);
         let failures = func.failures.as_deref().map(slots);
         self.types
@@ -195,6 +210,7 @@ impl Checker<'_> {
         let value = TypeRef {
             id: target.id,
             is_ref: ty.is_ref || target.is_ref || bare,
+            is_readonly: false,
         };
         self.function_value(ty, value)
     }
@@ -228,6 +244,7 @@ impl Checker<'_> {
             return TypeRef {
                 id,
                 is_ref: ty.is_ref,
+                is_readonly: false,
             };
         }
         if let Some(id) = self.types.builtin(name) {
@@ -245,6 +262,7 @@ impl Checker<'_> {
             return TypeRef {
                 id,
                 is_ref: ty.is_ref,
+                is_readonly: false,
             };
         }
         let Ok(found) = self.lookup_item(name, ty.name_span) else {

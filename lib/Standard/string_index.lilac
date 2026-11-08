@@ -15,7 +15,7 @@ StringIndex: structure {
     }
 
     /// The byte offset: how many bytes of the string come before it.
-    get_offset: function (self) Int => self.offset
+    get_offset: function (self: readonly StringIndex) Int => self.offset
 
     /// How `self` orders against `other`, by offset.
     compare: function (self: StringIndex, other: StringIndex) Ordering => self.offset.compare(other.offset)
@@ -27,7 +27,7 @@ StringIndex: structure {
     @greater_than_or_equal: function (lhs: StringIndex, rhs: StringIndex) Bool => lhs.offset >= rhs.offset
 
     /// Writes the byte offset.
-    @format: function (self, out: ref Formatter) nothing {
+    @format: function (self: readonly StringIndex, out: ref Formatter) nothing {
         out.write($"{self.offset}")
     }
 }
@@ -57,16 +57,16 @@ StringRange: structure {
     }
 
     /// Where the range starts.
-    get_start: function (self) StringIndex => self.start
+    get_start: function (self: readonly StringRange) StringIndex => self.start
 
     /// Where it ends: the first position after it.
-    get_end: function (self) StringIndex => self.end
+    get_end: function (self: readonly StringRange) StringIndex => self.end
 
     /// Whether it covers nothing.
-    is_empty: function (self) Bool => self.start.offset == self.end.offset
+    is_empty: function (self: readonly StringRange) Bool => self.start.offset == self.end.offset
 
     /// The bytes it covers, as a `Range` of offsets.
-    get_byte_range: function (self) Range => Range.of(self.start.offset, self.end.offset)
+    get_byte_range: function (self: readonly StringRange) Range => Range.of(self.start.offset, self.end.offset)
 
     @eql: function (lhs: StringRange, rhs: StringRange) Bool => lhs.start == rhs.start and lhs.end == rhs.end
 

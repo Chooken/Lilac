@@ -38,7 +38,7 @@ StandardInput: structure {
 
     /// Whether bytes are read in and waiting, so `read_raw` hands them
     /// out without waiting for input.
-    has_buffered: function (self) buffered: Bool {
+    has_buffered: function (self: readonly StandardInput) buffered: Bool {
         guard: Sync.MutexGuard[Optional[StandardInputState]] = standard_in.lock()
         input: ref StandardInputState = set_up_input(guard.value())
         buffered = input.buffer.start < input.buffer.end or input.source.start < input.source.end

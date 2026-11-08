@@ -1,0 +1,19 @@
+// expect-error: E082
+// expect-stderr: error[E082]: a readonly value cannot be passed as `ref`
+// A `ref` parameter may change what it is given, so a readonly value is
+// not passed to one.
+
+using Standard
+
+bump: function (count: ref Int) nothing {
+    count += 1
+}
+
+show: function (count: readonly Int) nothing {
+    bump(count)
+}
+
+main: function () nothing {
+    count: Int = 1
+    show(count)
+}

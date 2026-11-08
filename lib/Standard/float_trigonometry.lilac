@@ -45,7 +45,7 @@ private {
     }
 
     /// Limb `index` of `d`.
-    limb: function (d: ref @array(@bit64, 8), index: @bit_native) res: @bit64 {
+    limb: function (d: readonly @array(@bit64, 8), index: @bit_native) res: @bit64 {
         if @i_less_than_u_native(index, 0x8) {
             res = @array_at(d, index)
         } else {

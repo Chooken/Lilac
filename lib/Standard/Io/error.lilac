@@ -6,7 +6,7 @@ Error: alias Os.Error
 /// `not found`, `permission denied`, ..., `OS error 1234` for a code with
 /// no name. It lives in `Io`, not `Os`, so `Os` depends on nothing above
 /// it.
-@format: function (error: ref Os.Error, out: ref Formatter) nothing {
+@format: function (error: readonly Os.Error, out: ref Formatter) nothing {
     match error {
         .Other -> code: @bit32 => out.write($"OS error {code as Uint32}")
         .NotFound => out.write_bytes("not found")

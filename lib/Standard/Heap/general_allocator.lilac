@@ -276,7 +276,7 @@ GeneralAllocator: structure {
 
         /// The state of `class`: every freed or resized slot means one was
         /// allocated. In a Debug build, a panic when it was not.
-        class_state: function (self, class: Int) state: ref SizeClass {
+        class_state: function (self: readonly GeneralAllocator, class: Int) state: ref SizeClass {
             state = class_at(self.classes, class)
         }
 
@@ -547,7 +547,7 @@ private {
         size = power + ((class - 8) % 4 + 1) * (power / 4)
     }
 
-    class_at: function (table: ref ClassTable, class: Int) ref SizeClass => @array_at(ref table.classes, class as @bit_native)
+    class_at: function (table: readonly ClassTable, class: Int) ref SizeClass => @array_at(ref table.classes, class as @bit_native)
 
     /// The pages `ClassTable` takes.
     class_table_size: function () Int => align_up(@size_of(ClassTable), @builtin.Target.page_size)

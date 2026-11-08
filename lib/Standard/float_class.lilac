@@ -12,7 +12,7 @@ FloatClass: either {
     Normal
 
     /// `Nan`, `Infinite`, `Zero`, `Subnormal` or `Normal`.
-    @format: function (self, out: ref Formatter) nothing {
+    @format: function (self: readonly FloatClass, out: ref Formatter) nothing {
         match self {
             .Nan => out.write_bytes("Nan")
             .Infinite => out.write_bytes("Infinite")

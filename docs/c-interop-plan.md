@@ -276,7 +276,7 @@ As built (`crates/lilac-bindgen`):
   and runs the layout tests on the host. After changing the generator,
   rerun it on the fixture and review the difference.
 
-## Step 5: SDL3 (M)
+## Step 5: SDL3 (M, done)
 
 - `libraries/SDL/C/`: the generated bindings for SDL3's public headers
   (3.4), with `bindings.toml` beside them. The headers are vendored
@@ -288,6 +288,43 @@ As built (`crates/lilac-bindgen`):
   through `tests/run` or a test project mounting `SDL`.
 - Whatever SDL needed that the generator couldn't do goes back into
   steps 1–4, and anything left over goes into `SKIPPED.md`.
+
+As built:
+
+- The headers are SDL 3.4.20's, less `SDL_test*.h`; `SDL_oldnames.h`
+  and `SDL_intrin.h` are skipped in `bindings.toml`. The output is 54
+  files under `SDL.C`; `SKIPPED.md` lists the function-like macros,
+  the macros that are not constants, the inline functions and the
+  `va_list` ones.
+- SDL needed more stub headers (`sal.h`'s annotations, `process.h`,
+  `endian.h`, `_BitScanReverse` in `intrin.h`) and nothing new in steps
+  1–3. `write_stub_headers` writes the stubs to a folder, and the C
+  layout test now compiles over them with `-nostdinc`, so it needs no
+  target's system headers. An inline function is skipped with one
+  reason whether or not it is `static`, so its entries merge across
+  targets.
+- The layout tests live in `libraries/SDL/tests`, a project with its
+  own `lilac.toml` mounting `SDL`. The loader now skips a folder with
+  its own `lilac.toml` inside a mounted library too, not only below
+  the root, so loading `SDL` does not load its tests.
+  `crates/lilac-cli/tests/bindgen.rs` checks it on the six native
+  targets and runs its tests on the host, and
+  `crates/lilac-bindgen/tests/bindgen.rs` checks every `libraries/*`
+  with a `bindings.toml` is current.
+- `Standard.C.CString` gained `is_null`, `count` and `@format`, so an
+  `SDL_GetError()` goes straight into an f-string.
+- The example takes everything from `SDL.C`: `SDL_Vertex`, `SDL_FRect`,
+  the `SDL_WindowFlags` bits and the `SDL_Event` union, read through
+  its `quit` and `key` payloads.
+- Since then: SDL's add-ons (SDL_image 3.4, SDL_mixer 3.2, SDL_ttf 3.2,
+  SDL_net 3.2) are vendored inside `libraries/SDL` as `SDL.Image.C`,
+  `SDL.Mixer.C`, `SDL.Ttf.C` and `SDL.Net.C`, generated with a new
+  `[bindings] uses = [".."]` so their SDL types are `SDL.C`'s. Slang's
+  `slang.h` is C++ around a C API, so `[bindings] language = "c++"`
+  reads it as C++, binds only `extern "C"` functions and binds C++
+  classes as opaque structures; `libraries/Slang` is the result and
+  `examples/slang` compiles a shader to SPIR-V and walks its
+  reflection through it.
 
 ## Order
 
@@ -301,4 +338,3 @@ extraction half can start at once. Step 5 needs all of them.
   either with a tag type (`x.tag()`, `T.from_tag(n)`)? For now they stay
   intrinsics, since a method on every either would be the compiler
   blessing a name.
-- SDL's headers need downloading once, to vendor them.

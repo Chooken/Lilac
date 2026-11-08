@@ -574,7 +574,7 @@ Int: structure {
     }
 
     /// Signed decimal.
-    @format: function (self, out: ref Formatter) nothing {
+    @format: function (self: readonly Int, out: ref Formatter) nothing {
         write_signed(out, @extend_sign(self.data))
     }
 

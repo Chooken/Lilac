@@ -1278,7 +1278,7 @@ impl Pass<'_, '_> {
                         &name,
                     )
                     .help(
-                        "borrow from a `ref` parameter instead: what it points at outlives the call",
+                        "borrow from a `ref` or `readonly` parameter instead: what it points at outlives the call",
                     ),
                 );
             }
@@ -2195,16 +2195,19 @@ mod tests {
     const LEAF: TypeRef = TypeRef {
         id: TypeId(100),
         is_ref: false,
+        is_readonly: false,
     };
     /// `structure { a: Leaf  b: Leaf }`.
     const PAIR: TypeRef = TypeRef {
         id: TypeId(101),
         is_ref: false,
+        is_readonly: false,
     };
     /// `structure { a: Leaf  b: Pair }`.
     const OUTER: TypeRef = TypeRef {
         id: TypeId(102),
         is_ref: false,
+        is_readonly: false,
     };
 
     struct Table;

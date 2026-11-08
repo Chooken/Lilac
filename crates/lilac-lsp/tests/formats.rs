@@ -318,9 +318,9 @@ fn a_missing_format_names_the_hook_without_a_fix() {
         .collect();
     assert_eq!(errors.len(), 1, "{errors:?}");
     assert!(
-        errors[0]
-            .message
-            .contains("add `@format: function (self, out: ref Out) nothing` to `Bare`"),
+        errors[0].message.contains(
+            "add `@format: function (self: readonly Bare, out: ref Out) nothing` to `Bare`"
+        ),
         "{errors:?}"
     );
 

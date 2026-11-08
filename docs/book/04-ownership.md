@@ -141,13 +141,14 @@ that start with `@` are built into the compiler; you'll meet a few more.
 ## References
 
 Often you want a function to look at a value, or change it, without
-taking it. For that, pass a **reference** with `ref`:
+taking it. For that, it takes a **reference**: `readonly` to look,
+`ref` to change.
 
 ```lilac
 using Standard
 using Standard.Io
 
-length_of: function (text: ref String) Int => text.get_count()
+length_of: function (text: readonly String) Int => text.get_count()
 
 shout: function (text: ref String) nothing {
     text.add("!")
@@ -155,7 +156,7 @@ shout: function (text: ref String) nothing {
 
 main: function () nothing {
     message: String = "hello"
-    print_line($"{length_of(ref message)} characters")
+    print_line($"{length_of(message)} characters")
     shout(ref message)
     print_line(message)
 }
@@ -166,13 +167,47 @@ main: function () nothing {
 hello!
 ```
 
-`text: ref String` means "a reference to a `String` that lives somewhere
-else". The caller writes `ref message` to pass one. Nothing is copied or
-moved: `length_of` reads `message` where it is, and `shout` changes it in
-place, so the caller sees the `!`.
+Both mean "a reference to a `String` that lives somewhere else", so
+nothing is copied or moved: `length_of` reads `message` where it is, and
+`shout` changes it in place, so the caller sees the `!`.
+
+`text: readonly String` promises to only read. The caller passes
+`message` as it is, and Lilac takes the reference for you. It can pass
+any `String` this way, even one made on the spot: `length_of("hi")` is
+`2`. `text: ref String` may change what it is given, so the caller
+writes `ref message`, and the call itself says `message` may change.
 
 Inside the function you use a reference just like the value itself:
 `text.get_count()`, `text.add("!")`. Lilac follows the reference for you.
+It also holds `readonly` to its promise:
+
+```lilac
+// does not compile
+using Standard
+
+length_of: function (text: readonly String) count: Int {
+    text.add("!")
+    count = text.get_count()
+}
+```
+
+```text
+error[E082]: `add` may change its receiver, which is readonly here
+ --> main.lilac:5:10
+  |
+4 | length_of: function (text: readonly String) count: Int {
+  |                      ---- `text` is declared `readonly` here
+5 |     text.add("!")
+  |     ---- ^^^ takes `self`, a `ref`
+  |     |
+  |     readonly
+  |
+  = help: to change it, declare `text: ref Standard.String`
+  = help: if `add` only reads it, declare `self: readonly String`
+```
+
+Take `readonly` whenever a function only reads; reach for `ref` when it
+really changes the value.
 
 Methods do this automatically. When you write `message.add("!")`, the
 method receives a reference to `message`, so you never write `ref` for the
@@ -208,6 +243,7 @@ error[E079]: cannot move `b` implicitly: a reference to `b` was taken
 12 |     keep(b)
    |          ^ `Standard.Box[Standard.Int]` cannot be copied, so this would move `b`
    |
+   = note: a `ref` may still point at `b`, so it moves only by `@move`
    = help: write `@move(b)` if no reference to `b` is used after this
 ```
 
@@ -239,7 +275,9 @@ one). Never return a reference to a local variable.
 - Most values copy; a value used for the last time moves instead.
 - Some types (like `Box`) never copy; using them by value moves them, and
   using a moved variable is an error.
-- `ref` lends a value without copying or moving it; methods borrow their
-  receiver automatically.
+- A `readonly` parameter lends a value to be read, without copying or
+  moving it: the caller passes the value as it is. A `ref` parameter
+  lends it to be changed, and the caller writes `ref`. Methods borrow
+  their receiver automatically.
 
 With ownership in hand, we can build our own types.

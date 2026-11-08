@@ -24,7 +24,7 @@ Map[K, V]: structure {
     }
 
     /// How many keys the map holds.
-    get_count: function (self) Int => self.used
+    get_count: function (self: readonly Map[K, V]) Int => self.used
 
     add: function (self, key: K, value: V) nothing {
 
@@ -37,7 +37,7 @@ Map[K, V]: structure {
         }
     }
 
-    contains: function (self, key: K) result: Bool {
+    contains: function (self: readonly Map[K, V], key: K) result: Bool {
         if get_index_of(key, self.data.get_slice()) {
             result = true
         } else {
@@ -45,7 +45,7 @@ Map[K, V]: structure {
         }
     }
 
-    get: function (self, key: K) value: ref V else nothing {
+    get: function (self: readonly Map[K, V], key: K) value: ref V else nothing {
 
         index: Int = get_index_of(key, self.data.get_slice()) else {
             fail
@@ -194,7 +194,7 @@ Map[K, V]: structure {
 
     private {
 
-        get_occupency: function (self) Int => ((self.used + 1) * 100) / self.data.get_count()
+        get_occupency: function (self: readonly Map[K, V]) Int => ((self.used + 1) * 100) / self.data.get_count()
 
         /// `capacity` buckets, all unoccupied.
         empty_buckets: function (capacity: Int, allocator: Heap.Allocator) data: Memory[MapBucket[K, V]] {

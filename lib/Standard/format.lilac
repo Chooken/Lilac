@@ -85,7 +85,7 @@ Formatter: structure {
 
     /// What the destination does with terminal escape sequences. A
     /// `@format` hook that writes them asks first.
-    terminal_support: function (self) TerminalSupport => self.support
+    terminal_support: function (self: readonly Formatter) TerminalSupport => self.support
 
     /// Writes an f-string, a literal, or one formattable value
     /// (`out.write(self.x)`).
@@ -107,33 +107,33 @@ Formatter: structure {
 }
 
 // The bit containers format as unsigned decimal.
-@format: function (value: ref @bit8, out: ref Formatter) nothing {
+@format: function (value: readonly @bit8, out: ref Formatter) nothing {
     write_unsigned(out, @extend_zero(value), 0xA)
 }
 
-@format: function (value: ref @bit16, out: ref Formatter) nothing {
+@format: function (value: readonly @bit16, out: ref Formatter) nothing {
     write_unsigned(out, @extend_zero(value), 0xA)
 }
 
-@format: function (value: ref @bit32, out: ref Formatter) nothing {
+@format: function (value: readonly @bit32, out: ref Formatter) nothing {
     write_unsigned(out, @extend_zero(value), 0xA)
 }
 
-@format: function (value: ref @bit64, out: ref Formatter) nothing {
+@format: function (value: readonly @bit64, out: ref Formatter) nothing {
     write_unsigned(out, value, 0xA)
 }
 
-@format: function (value: ref @bit_native, out: ref Formatter) nothing {
+@format: function (value: readonly @bit_native, out: ref Formatter) nothing {
     write_unsigned(out, @extend_zero(value), 0xA)
 }
 
 /// A byte buffer is written as it is.
-@format: function (value: ref @byte_buffer, out: ref Formatter) nothing {
+@format: function (value: readonly @byte_buffer, out: ref Formatter) nothing {
     out.write_bytes(value)
 }
 
 /// A format in a hole is written into the same formatter.
-@format: function (value: ref Format, out: ref Formatter) nothing {
+@format: function (value: readonly Format, out: ref Formatter) nothing {
     out.write(value)
 }
 
@@ -142,7 +142,7 @@ Formatter: structure {
 Hex: structure {
     value: @bit64
 
-    @format: function (self, out: ref Formatter) nothing {
+    @format: function (self: readonly Hex, out: ref Formatter) nothing {
         write_unsigned(out, self.value, 0x10)
     }
 }
@@ -151,7 +151,7 @@ Hex: structure {
 Binary: structure {
     value: @bit64
 
-    @format: function (self, out: ref Formatter) nothing {
+    @format: function (self: readonly Binary, out: ref Formatter) nothing {
         write_unsigned(out, self.value, 0x2)
     }
 }
@@ -169,7 +169,7 @@ Padded: structure {
     /// (rounded down), 0x2 all.
     side: @bit8
 
-    @format: function (self, out: ref Formatter) nothing {
+    @format: function (self: readonly Padded, out: ref Formatter) nothing {
         characters: CharacterCounter = CharacterCounter {
             count = 0x0
             state = Unicode.GraphemeState.START

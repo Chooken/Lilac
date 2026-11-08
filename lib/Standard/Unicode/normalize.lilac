@@ -48,7 +48,7 @@ Normalizer: structure {
         /// Whether the decomposer has run out.
         ended: Bool
 
-        scalar_at: function (self, index: Int) ref Uint32 => @array_at(ref self.scalars, index as @bit_native)
+        scalar_at: function (self: readonly Normalizer, index: Int) ref Uint32 => @array_at(ref self.scalars, index as @bit_native)
 
         /// The next composed scalar; fails at the end.
         next_composed: function (self) value: Uint32 else nothing {
@@ -386,7 +386,7 @@ private {
         }
 
         /// How many marks the run holds.
-        marks: function (self) count: Int {
+        marks: function (self: readonly Decomposer) count: Int {
             count = 0
             index: Int = 0
             loop if index < self.count {

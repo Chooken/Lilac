@@ -141,7 +141,7 @@ SettingError: either {
     Empty
     NotANumber: String
 
-    @format: function (self, out: ref Formatter) nothing {
+    @format: function (self: readonly SettingError, out: ref Formatter) nothing {
         match self {
             .Unreadable -> why: Error => out.write($"could not read the file: {why}")
             .Empty => out.write("the file is empty")

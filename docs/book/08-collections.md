@@ -230,7 +230,7 @@ main: function () nothing {
     words: List[String] = sentence.words()
     print_line($"{words.get_count()} words")
 
-    print_line(String.join(ref colors, " and "))
+    print_line(String.join(colors, " and "))
 }
 ```
 

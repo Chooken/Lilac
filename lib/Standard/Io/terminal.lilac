@@ -189,7 +189,7 @@ private {
     }
 
     /// How many colors the facts say the terminal shows.
-    color_depth: function (facts: ref DetectFacts) depth: ColorDepth {
+    color_depth: function (facts: readonly DetectFacts) depth: ColorDepth {
         if is_value(facts.color_term, "truecolor") or is_value(facts.color_term, "24bit") {
             depth = .Rgb
             return

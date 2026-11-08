@@ -28,6 +28,7 @@ mod memory;
 mod own;
 mod paths;
 mod places;
+mod readonly;
 mod reflect;
 mod sigs;
 mod sink;

@@ -10,7 +10,7 @@ features: `+`, `==`, format strings, `as`.
 Here is a function that finds the largest number in a list:
 
 ```lilac
-largest_int: function (items: ref List[Int]) result: Int {
+largest_int: function (items: readonly List[Int]) result: Int {
     result = items.get(0)
     view: MemoryView[Int] = items.view()
     loop if view.next() -> item: Int {
@@ -31,7 +31,7 @@ using Standard.Io
 using Standard.Collections
 using Standard.Memory
 
-largest[T]: function (items: ref List[T]) result: T {
+largest[T]: function (items: readonly List[T]) result: T {
     result = items.get(0)
     view: MemoryView[T] = items.view()
     loop if view.next() -> item: T {
@@ -46,13 +46,13 @@ main: function () nothing {
     numbers.add(34)
     numbers.add(50)
     numbers.add(25)
-    print_line($"the largest number is {largest[Int](ref numbers)}")
+    print_line($"the largest number is {largest[Int](numbers)}")
 
     words: List[String] = List[String].new()
     words.add("pear")
     words.add("apple")
     words.add("zucchini")
-    print_line($"the last word is {largest[String](ref words)}")
+    print_line($"the last word is {largest[String](words)}")
 }
 ```
 
@@ -78,7 +78,7 @@ using Standard.Io
 using Standard.Collections
 using Standard.Memory
 
-largest[T]: function (items: ref List[T]) result: T {
+largest[T]: function (items: readonly List[T]) result: T {
     result = items.get(0)
     view: MemoryView[T] = items.view()
     loop if view.next() -> item: T {
@@ -96,7 +96,7 @@ Point: structure {
 main: function () nothing {
     points: List[Point] = List[Point].new()
     points.add(Point { x = 1, y = 2 })
-    biggest: Point = largest[Point](ref points)
+    biggest: Point = largest[Point](points)
 }
 ```
 
@@ -104,14 +104,14 @@ main: function () nothing {
 error[E042]: type `Point` does not satisfy `largest[T]` requirements
   --> main.lilac:25:22
    |
- 7 |   largest[T]: function (items: ref List[T]) result: T {
+ 7 |   largest[T]: function (items: readonly List[T]) result: T {
    |  _-
 ...  |
 11 | |         if item > result {
    | |            ------------- no exact operator overload
 ...  |
-25 |       biggest: Point = largest[Point](ref points)
-   |                        ^^^^^^^^^^^^^^^^^^^^^^^^^^ instantiated here
+25 |       biggest: Point = largest[Point](points)
+   |                        ^^^^^^^^^^^^^^^^^^^^^^ instantiated here
 ```
 
 You don't write down what `T` needs. Lilac checks the function with each
@@ -132,7 +132,7 @@ Pair[T]: structure {
     first: T
     second: T
 
-    swapped: function (self) Pair[T] => Pair[T] { first = self.second, second = self.first }
+    swapped: function (self: readonly Pair[T]) Pair[T] => Pair[T] { first = self.second, second = self.first }
 }
 
 main: function () nothing {
@@ -174,14 +174,14 @@ Point: structure {
     x: Float64
     y: Float64
 
-    @format: function (self, out: ref Formatter) nothing {
+    @format: function (self: readonly Point, out: ref Formatter) nothing {
         out.write($"({self.x}, {self.y})")
     }
 }
 
 @add: function (a: Point, b: Point) Point => Point { x = a.x + b.x, y = a.y + b.y }
 @sub: function (a: Point, b: Point) Point => Point { x = a.x - b.x, y = a.y - b.y }
-@eql: function (a: ref Point, b: ref Point) Bool => a.x == b.x and a.y == b.y
+@eql: function (a: readonly Point, b: readonly Point) Bool => a.x == b.x and a.y == b.y
 
 main: function () nothing {
     a: Point { x = 1.0, y = 2.0 }
@@ -209,8 +209,9 @@ equal: false, back again: (1, 2)
 `+=` and friends use the plain operator's hook.
 
 Each parameter of a hook takes its operand either by value (`a: Point`)
-or by reference (`a: ref Point`). Taking a reference avoids a copy, which
-matters for big values like strings.
+or as a readonly reference (`a: readonly Point`), which reads the operand
+where it is instead of copying it. That matters for big values like
+strings.
 
 A hook is found by the **exact** types of the operands. `@add` for
 `(Point, Point)` doesn't cover `Point + Float64`; for that, write another
@@ -232,7 +233,7 @@ using Standard.Io
 using Standard.Collections
 using Standard.Memory
 
-largest[T]: function (items: ref List[T]) result: T {
+largest[T]: function (items: readonly List[T]) result: T {
     result = items.get(0)
     view: MemoryView[T] = items.view()
     loop if view.next() -> item: T {
@@ -247,14 +248,14 @@ Point: structure {
     y: Int
 }
 
-@greater_than: function (a: ref Point, b: ref Point) Bool => a.x > b.x
+@greater_than: function (a: readonly Point, b: readonly Point) Bool => a.x > b.x
 
 main: function () nothing {
     points: List[Point] = List[Point].new()
     points.add(Point { x = 1, y = 2 })
     points.add(Point { x = 7, y = 0 })
     points.add(Point { x = 3, y = 9 })
-    rightmost: Point = largest[Point](ref points)
+    rightmost: Point = largest[Point](points)
     print_line($"the rightmost point is at x = {rightmost.x}")
 }
 ```
@@ -273,7 +274,7 @@ a format string:
 Temperature: structure {
     degrees: Float64
 
-    @format: function (self, out: ref Formatter) nothing {
+    @format: function (self: readonly Temperature, out: ref Formatter) nothing {
         out.write($"{self.degrees}°C")
     }
 }

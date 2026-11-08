@@ -313,6 +313,9 @@ Breaking, so first, before more code depends on today's rule.
 
 ### 4.2 Static calls borrow their receiver (S) [23]
 
+**Replaced** (2026-11-09) by readonly parameters
+(`lilac-typeck/src/readonly.rs`); see the friction plan's item 23.
+
 - `crates/lilac-typeck/src/calls.rs`: in `static_call` → `func_call`,
   when the member's first parameter is the bare `self` receiver
   (`lilac_ast::Param::is_receiver`), check the first argument against

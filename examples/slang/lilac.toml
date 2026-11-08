@@ -1,0 +1,17 @@
+# A shader compiled to SPIR-V through Slang's C API, then its reflection
+# walked, linked in native mode against slang.dll's import library (see
+# README.md).
+
+[project]
+name = "slang_demo"
+root = "src"
+
+[build]
+target = "host"
+
+[libraries]
+Standard = "../../lib/Standard"
+Slang = "../../libraries/Slang"
+
+[link]
+args = ["slang.lib"]

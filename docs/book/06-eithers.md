@@ -149,7 +149,7 @@ Shape: either {
     Square: Float64
     Point
 
-    area: function (self) result: Float64 {
+    area: function (self: readonly Shape) result: Float64 {
         match self {
             .Circle -> radius: Float64 => result = 3.14159 * radius * radius
             .Square -> side: Float64 => result = side * side

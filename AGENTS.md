@@ -703,8 +703,9 @@
   library (`Loader::reach_children`; a missing library folder is `E025`),
   and typeck already checks every non-generic item, so unused code is
   checked and the editor compiles every project file in its project. The
-  root skips the build folder (`build`, or the manifest's `build.dir`), a
-  folder with its own `lilac.toml` and a library's mount name; a root with no `*.lilac` file (a folder of projects) loads
+  root skips the build folder (`build`, or the manifest's `build.dir`) and
+  a library's mount name, and any tree a folder with its own `lilac.toml`
+  (another project, such as `libraries/SDL/tests`); a root with no `*.lilac` file (a folder of projects) loads
   only what `using`s reach. `using` is visibility only. DCE prunes unused functions, data and type layouts
   (`prune_layouts`), so an unused library emits only its `export`s. Extern `ref` slots
   lower as `ref #unknown` (casts at each call), so declarations of one C
@@ -908,7 +909,9 @@
   reader. Syntax errors are `E075`; an unknown key or a wrong value is
   `E081`, with did-you-mean fixes.
 - For each target, the headers are parsed with `-nostdinc` over the
-  stub C headers in `stubs.rs`. `extract.rs` (and `extract/`: `items`,
+  stub C headers in `stubs.rs` (`write_stub_headers` writes them to a
+  folder, so the C layout test compiles over the same ones). A header
+  that needs a system header the stubs lack gets a stub there. `extract.rs` (and `extract/`: `items`,
   `records`, `types`, `macros`) writes each declaration as a
   `merge::Unit`. `merge.rs` writes a declaration that is the same on
   every target once, and puts one that differs under a top-level `if
@@ -921,15 +924,43 @@
 - Bindings use `Standard.C`'s scalars (`CInt`, `CUlong`, `CWchar`, …),
   `CString` (`CString.literal`) and `CPointer[T]`/`CVoidPointer` for
   pointers held by arrays or behind pointers.
+- `libraries/SDL` is SDL 3.4's bindings: the vendored headers
+  (`include/`, zlib licence), `bindings.toml` and the generated `C/`
+  (namespace `SDL.C`), with the test project `tests` (its own
+  `lilac.toml`, so the library's load skips it) holding the layout
+  tests. `examples/sdl3` uses it. Its add-ons sit inside it, so
+  mounting `SDL` loads them too: `Image`, `Mixer`, `Ttf` and `Net`
+  (SDL_image, SDL_mixer, SDL_ttf, SDL_net; namespaces `SDL.Image.C`
+  and so on), each with its own `include/`, licence and
+  `bindings.toml`, and layout tests in `tests/src/<Name>`.
+- `[bindings] uses = [".."]` names other bindings a header includes:
+  their `include` folders join the search path (`Config::search_dirs`),
+  their declarations are named by their own config (an `Extractor` per
+  used config, `adopt`ed before the own `name_all`), so a type from
+  `SDL.h` keeps its `SDL.C` name, and each output file gets their
+  `using` (`used_namespaces`). A cycle is `E081`.
+- `[bindings] language = "c++"` parses with `-xc++ -std=c++17`
+  (`layout_test.cpp`, `c_test_file`) for headers that are C++ around a
+  C API: `extract::top_level` flattens `extern "C"` blocks and takes
+  structures and unions from namespaces, a function binds only inside
+  `extern "C"`, and a record with C++ members (`records::is_class`) is
+  an empty `structure {}`, an opaque type pointers keep.
+  `libraries/Slang` is Slang 2026.21's (`slang.h`, Apache-2.0 with the
+  LLVM exception; `Slang.C`, tests in `tests`); `examples/slang`
+  compiles a shader and walks its reflection.
 - Tests: the fixture `crates/lilac-bindgen/tests/fixtures/basic` (a
-  header, its `bindings.toml` and the checked-in output).
-  `crates/lilac-bindgen/tests/bindgen.rs` runs `--check` on it and
-  compiles `layout_test.c` for each target, skipping without libclang
-  or clang. `crates/lilac-cli/tests/bindgen.rs` runs `lilac check` on
-  each target and `lilac test` on the host over the fixture's `project`
-  (which has an empty `main`, so `check` has a root). After changing
-  the generator, run `cargo run -p lilac-bindgen --
-  crates/lilac-bindgen/tests/fixtures/basic` and review the difference.
+  header, its `bindings.toml` and the checked-in output) and every
+  `libraries/*` with a `bindings.toml`.
+  `crates/lilac-bindgen/tests/bindgen.rs` runs `--check` on each and
+  compiles `layout_test.c` (or `.cpp`) for each target over the stubs, skipping
+  without libclang or clang. `crates/lilac-cli/tests/bindgen.rs` runs
+  `lilac check` on each target and `lilac test` on the host over the
+  fixture's `project`, `libraries/SDL/tests` (the add-ons too) and
+  `libraries/Slang/tests` (each has an empty `main`, so `check` has a
+  root). After changing the generator, run
+  `cargo run -p lilac-bindgen -- crates/lilac-bindgen/tests/fixtures/basic`
+  (and `-- libraries/SDL`, `-- libraries/SDL/Image` and the other
+  add-ons, `-- libraries/Slang`) and review the difference.
 
 ## Build and link
 
@@ -1487,6 +1518,38 @@ Where things live:
   is `E010` through `emit_requirement` (`check_ref_capture`,
   `Requirement::Ownership`), so it is dependent in templates and `E042`
   in instances.
+- Readonly parameters (`lilac-typeck/src/readonly.rs`, SPEC §5
+  "Readonly parameters"): `readonly T` (a contextual word, parsed by
+  `parse_readonly_type`: `AstType::is_readonly`, which sets `is_ref`
+  too) is `TypeRef::is_readonly`, always with `is_ref`, so lowering,
+  LIR and the C ABI see a plain pointer; only the symbol differs (`O`
+  for `R`, `mangle.rs`; the demangler prints `readonly `). Only a
+  parameter's type resolves it (`resolve_param_syntax`, from `sigs.rs`
+  and function types); anywhere else is `E082`
+  (`readonly_outside_param`), and on an opaque `ref` too. The bare
+  `self` stays `ref T`; a reading method opts in with `self: readonly
+  T`. A readonly slot takes its argument with no `ref`
+  (`readonly_arg`): a `ref` of the type passes as it is, a place is
+  borrowed in place and any other value becomes a statement temporary
+  (`borrow`), after converting. Readonly spreads by value: a place is
+  readonly when read through one (`is_readonly_place`, through fields
+  and `Deref`s), `ref` of it is readonly (`expr.rs`), a call with a
+  readonly argument hands back readonly `ref` outs (`Called::
+  inherit_readonly`; operator results too), and a local takes it from
+  its initializer, a capture from its scrutinee. `E082` sinks:
+  assignment (`readonly_assign`), a `ref` slot (`readonly_as_ref`), a
+  bare-`self` method (`readonly_receiver`), a hook whose operand is a
+  plain `ref` (`readonly_operand`: operators, `@format` holes; hooks
+  opt in), `@write`/`@read`/`@drop` and non-load atomics
+  (`readonly_write`); each names the parameter it came from
+  (`readonly_origin`). A `ref` out may be set to one, a scoped
+  structure literal's `ref` field takes one (views are sharp: a view of
+  a readonly value is an ordinary view) and a cast through `ref
+  unknown` drops it. `function_fits`/`slots_fit` let a function whose
+  parameter is `readonly T` stand where a `ref T` one is stated
+  (function-value coercion, reflection's stated types). The ownership
+  pass treats a readonly parameter like a `ref` one (no sources, never
+  moved out of).
 
 Run tests live in `tests/run/` (a file, or a folder with `main.lilac`):
 the programs whose checks a `test` cannot make (diagnostics, stderr,

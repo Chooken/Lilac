@@ -62,7 +62,7 @@ Mutex[T]: structure {
 
     /// The value, with no lock taken: only for a mutex no other thread can
     /// reach yet (or any more), such as while it is being set up.
-    get_unlocked: function (self) value: ref T {
+    get_unlocked: function (self: readonly Mutex[T]) value: ref T {
         value = ref self.data
     }
 
@@ -95,7 +95,7 @@ MutexGuard[T]: structure {
     }
 
     /// The guarded value. Writes through it change the mutex's value.
-    value: function (self) value: ref T {
+    value: function (self: readonly MutexGuard[T]) value: ref T {
         value = ref self.mutex.data
     }
 

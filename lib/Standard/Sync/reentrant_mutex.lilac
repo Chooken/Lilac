@@ -87,7 +87,7 @@ RawReentrantMutex: structure {
 
     /// Whether some thread holds the lock right now. Only a hint: it may
     /// change before the caller looks at the answer.
-    is_locked: function (self) locked: Bool {
+    is_locked: function (self: readonly RawReentrantMutex) locked: Bool {
         locked = self.raw.is_locked()
     }
 
@@ -169,7 +169,7 @@ ReentrantMutex[T]: structure {
 
     /// The value, with no lock taken: only for a mutex no other thread can
     /// reach yet (or any more), such as while it is being set up.
-    get_unlocked: function (self) value: ref T {
+    get_unlocked: function (self: readonly ReentrantMutex[T]) value: ref T {
         value = ref self.data
     }
 
@@ -201,7 +201,7 @@ ReentrantMutexGuard[T]: structure {
     }
 
     /// The guarded value, the same one every guard of the mutex reaches.
-    value: function (self) value: ref T {
+    value: function (self: readonly ReentrantMutexGuard[T]) value: ref T {
         value = ref self.mutex.data
     }
 

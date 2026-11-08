@@ -1,0 +1,4 @@
+// The tests are in `layout_test.lilac`; `main` gives `lilac check` a root.
+
+main: function () nothing {
+}

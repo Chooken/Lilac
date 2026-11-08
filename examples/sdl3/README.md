@@ -4,7 +4,9 @@ A window drawn through [SDL3](https://libsdl.org), built in native mode
 (no C library). It shows an animated triangle and a bouncing square for
 six seconds (a key or closing the window ends it sooner). First it
 round-trips a GUID through `SDL_StringToGUID` and `SDL_GUIDToString`,
-which return and take the 16-byte `SDL_GUID` struct by value.
+which return and take the 16-byte `SDL_GUID` struct by value. Every
+SDL declaration comes from the generated bindings in
+`libraries/SDL` (`using SDL.C`), mounted by `lilac.toml`.
 
 ## Linked to SDL3.dll
 
@@ -17,8 +19,8 @@ cp SDL3.dll build/debug/
 build/debug/sdl3_demo
 ```
 
-`SDL3.def` lists the functions `src/main.lilac` declares; add a line
-there for each new `extern`.
+`SDL3.def` lists the SDL functions `src/main.lilac` calls; add a line
+there for each new one.
 
 ## Linked statically
 

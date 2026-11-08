@@ -50,6 +50,25 @@ fn c_type(entity: Entity) -> Option<String> {
     Some(format!("{keyword} {name}"))
 }
 
+/// Whether the record `entity` is a C++ class: it has a base, a method, a
+/// constructor or another member C has none of.
+fn is_class(entity: Entity) -> bool {
+    entity.get_children().iter().any(|child| {
+        matches!(
+            child.get_kind(),
+            EntityKind::BaseSpecifier
+                | EntityKind::Method
+                | EntityKind::Constructor
+                | EntityKind::Destructor
+                | EntityKind::ConversionFunction
+                | EntityKind::FunctionTemplate
+                | EntityKind::UsingDeclaration
+                | EntityKind::TypeAliasDecl
+                | EntityKind::VarDecl
+        )
+    })
+}
+
 /// The element type of `ty` through any arrays.
 fn element(ty: Type) -> Type {
     let mut ty = peel(ty);
@@ -183,6 +202,16 @@ impl Extractor<'_> {
         let is_union = entity.get_kind() == EntityKind::UnionDecl;
         let mut doc = Doc::new(entity.get_comment(), self.differing_c_name(name));
         let link = self.link_name(name);
+        if is_class(entity) {
+            doc.notes.push(
+                "Opaque: a C++ class, so the bindings declare none of it and only its address can be used."
+                    .to_owned(),
+            );
+            self.skip(header, &link, "a C++ class; bound as an empty structure");
+            let text = format!("{name}: structure {{}}");
+            self.push(header, &link, Pending::plain(name.to_owned(), doc, text));
+            return None;
+        }
         let (Ok(size), Ok(align)) = (ty.get_sizeof(), ty.get_alignof()) else {
             self.skip(header, &link, "a record libclang gives no layout");
             self.tags.remove(&usr(entity));

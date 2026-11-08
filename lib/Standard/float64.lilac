@@ -803,7 +803,7 @@ Float64: structure {
     }
 
     /// Shortest decimal string that reads back to the same `Float64` bits.
-    @format: function (self, out: ref Formatter) nothing {
+    @format: function (self: readonly Float64, out: ref Formatter) nothing {
         write_float_shortest(out, @fbit_to_bits_64(self.data), 64)
     }
 

@@ -28,19 +28,21 @@ Memory[T]: structure {
         }
     }
 
-    get: function (self, index: Int) ref T => self.get_slice().get(index)
+    get: function (self: readonly Memory[T], index: Int) ref T => self.get_slice().get(index)
 
-    get_count: function (self) Int => self.count
+    get_count: function (self: readonly Memory[T]) Int => self.count
 
-    get_slice: function (self) UnsafeSlice[T] => UnsafeSlice[T].new(self.ptr.data, self.count)
+    /// Every element as an `UnsafeSlice`, which owns and checks nothing,
+    /// so it is the way out of a readonly `Memory` too.
+    get_slice: function (self: readonly Memory[T]) UnsafeSlice[T] => UnsafeSlice[T].new(self.ptr.data as ref unknown as ref T, self.count)
 
-    get_allocator: function (self) Heap.Allocator => self.ptr.allocator
+    get_allocator: function (self: readonly Memory[T]) Heap.Allocator => self.ptr.allocator
 
-    slice: function (self, range: Range) UnsafeSlice[T] => self.get_slice().slice(range)
+    slice: function (self: readonly Memory[T], range: Range) UnsafeSlice[T] => self.get_slice().slice(range)
 
     /// A checked view of every element; it follows the memory when it
     /// resizes, and panics on an access past its new count.
-    view: function (self) view: MemoryView[T] {
+    view: function (self: readonly Memory[T]) view: MemoryView[T] {
         view = MemoryView[T].counted(self, ref self.count, Range.of(0, self.count))
     }
 
@@ -89,7 +91,7 @@ Memory[T]: structure {
         block_alignment: function () Int => if @i_greater_than_u_native(@align_of(T), @align_of(MemoryHeader[T])) then @align_of(T) else @align_of(MemoryHeader[T])
 
         /// The first element of the block at `header`.
-        elements_of: function (header: ref MemoryHeader[T]) ref T => @ptr_add(header as ref unknown, header_size()) as ref T
+        elements_of: function (header: readonly MemoryHeader[T]) ref T => @ptr_add(header as ref unknown, header_size()) as ref T
     }
 }
 

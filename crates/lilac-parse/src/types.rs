@@ -51,6 +51,9 @@ impl Parser {
         first: Token,
     ) -> Result<Type, ErrorGuaranteed> {
         let start = first.span;
+        if is_readonly_word(&first, self.peek()) {
+            return self.parse_readonly_type(diags, start);
+        }
         if first.kind == TokenKind::KwFunction {
             return self.parse_func_type(diags, start, start, false);
         }
@@ -112,6 +115,7 @@ impl Parser {
                 },
                 name_span: name_token.span,
                 is_ref,
+                is_readonly: false,
                 span: join_spans(start, close.span),
             });
         }
@@ -140,8 +144,37 @@ impl Parser {
             shape,
             name_span: name_token.span,
             is_ref,
+            is_readonly: false,
             span: join_spans(start, end),
         })
+    }
+
+    /// `readonly T` after the contextual word `readonly` (at `start`): a
+    /// reference the function only reads. Its type is a value type: not a
+    /// `ref`, another `readonly` or a function type.
+    fn parse_readonly_type(
+        &mut self,
+        diags: &mut lilac_error::Diags,
+        start: Span,
+    ) -> Result<Type, ErrorGuaranteed> {
+        let next = self.bump();
+        let mut ty = self.parse_type_starting(diags, next)?;
+        let problem = if ty.is_readonly {
+            Some("`readonly` is written once")
+        } else if ty.is_ref {
+            Some("a `readonly` is already a reference: write `readonly T`, not `readonly ref T`")
+        } else if matches!(ty.shape, TypeShape::Function(_)) {
+            Some("a function value is `ref function (…)`; `readonly` takes a value type")
+        } else {
+            None
+        };
+        if let Some(problem) = problem {
+            return Err(Self::err(diags, join_spans(start, ty.span), problem));
+        }
+        ty.is_ref = true;
+        ty.is_readonly = true;
+        ty.span = join_spans(start, ty.span);
+        Ok(ty)
     }
 
     /// `[T, U]`: generic arguments, from the `[` through the `]`.
@@ -192,6 +225,7 @@ impl Parser {
             },
             name_span: name.span,
             is_ref: false,
+            is_readonly: false,
             span: join_spans(name.span, close.span),
         })
     }
@@ -326,6 +360,7 @@ impl Parser {
             }),
             name_span,
             is_ref,
+            is_readonly: false,
             span: join_spans(start, end),
         })
     }
@@ -387,6 +422,7 @@ pub(crate) fn error_type(span: Span) -> Type {
         shape: TypeShape::Error,
         name_span: span,
         is_ref: false,
+        is_readonly: false,
         span,
     }
 }
@@ -397,8 +433,28 @@ pub(crate) fn named_type(name: String, name_span: Span, args: Vec<Type>) -> Type
         shape: TypeShape::Named { name, args },
         name_span,
         is_ref: false,
+        is_readonly: false,
         span: name_span,
     }
+}
+
+/// Whether `first` is the contextual word `readonly` starting a type: a
+/// type follows it on the same line (a type named `readonly` is still a
+/// name).
+fn is_readonly_word(first: &Token, next: &Token) -> bool {
+    first.kind == TokenKind::Ident
+        && first.text == "readonly"
+        && !next.newline_before
+        && matches!(
+            next.kind,
+            TokenKind::Ident
+                | TokenKind::At
+                | TokenKind::KwUnknown
+                | TokenKind::KwSelf
+                | TokenKind::KwRef
+                | TokenKind::KwFunction
+                | TokenKind::KwExport
+        )
 }
 
 /// Whether a token can start a type (mirrors [`Parser::parse_type_starting`]'s

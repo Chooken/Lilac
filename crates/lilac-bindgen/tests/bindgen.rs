@@ -1,33 +1,57 @@
-//! The fixtures under `tests/fixtures`: each is a `bindings.toml`, the
-//! headers it reads and the bindings `lilac-bindgen` wrote for them,
-//! checked in. The bindings must be what the generator writes now
-//! (`--check`), and each fixture's `layout_test.c` must compile for every
-//! target it names, so C agrees with the sizes, alignments and offsets
-//! the bindings were made from. `crates/lilac-cli/tests/bindgen.rs` checks
+//! The fixtures under `tests/fixtures` and the libraries under
+//! `libraries/` (SDL, its add-ons in `libraries/SDL/*`, and Slang): each is a `bindings.toml`, the headers it reads and
+//! the bindings `lilac-bindgen` wrote for them, checked in. The bindings
+//! must be what the generator writes now (`--check`), and each one's
+//! `layout_test.c` must compile for every target it names, over the stub C
+//! headers the generator reads them with, so C agrees with the sizes,
+//! alignments and offsets the bindings were made from. `crates/lilac-cli/tests/bindgen.rs` checks
 //! the Lilac side: the bindings check on each target and the layout tests
 //! pass on the host.
 //!
 //! Both need libclang (and the second `clang`): `LIBCLANG_PATH`, else the
 //! LLVM tree in `LLVM_SYS_181_PREFIX`. Without them the tests are skipped.
 //! After changing the generator, regenerate a fixture with `cargo run -p
-//! lilac-bindgen -- crates/lilac-bindgen/tests/fixtures/<name>` and review
-//! the difference.
+//! lilac-bindgen -- crates/lilac-bindgen/tests/fixtures/<name>` (and
+//! `libraries/<name>`, `libraries/SDL/<add-on>`) and review the difference.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use lilac_bindgen::{Config, CONFIG_FILE, C_TEST_FILE};
+use lilac_bindgen::{c_test_file, write_stub_headers, Config, Language, CONFIG_FILE};
 
-/// Every fixture folder.
+/// Every fixture folder, then every library with bindings, and the
+/// bindings inside a library (SDL's add-ons).
 fn fixtures() -> Vec<PathBuf> {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
-    let mut dirs: Vec<PathBuf> = std::fs::read_dir(&root)
-        .expect("reads the fixtures folder")
+    let crate_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let mut dirs = Vec::new();
+    for root in [
+        crate_dir.join("tests/fixtures"),
+        crate_dir.join("../../libraries"),
+    ] {
+        dirs.extend(with_bindings(&root, 2));
+    }
+    dirs
+}
+
+/// The folders below `root`, `depth` levels down at most, holding a
+/// `bindings.toml`, in order.
+fn with_bindings(root: &Path, depth: usize) -> Vec<PathBuf> {
+    let mut found: Vec<PathBuf> = std::fs::read_dir(root)
+        .unwrap_or_else(|_| panic!("reads `{}`", root.display()))
         .filter_map(Result::ok)
         .map(|entry| entry.path())
-        .filter(|path| path.join(CONFIG_FILE).is_file())
+        .filter(|path| path.is_dir())
         .collect();
-    dirs.sort();
+    found.sort();
+    let mut dirs = Vec::new();
+    for dir in found {
+        if dir.join(CONFIG_FILE).is_file() {
+            dirs.push(dir.clone());
+        }
+        if depth > 1 {
+            dirs.extend(with_bindings(&dir, depth - 1));
+        }
+    }
     dirs
 }
 
@@ -101,19 +125,28 @@ fn c_layout_tests_compile_for_every_target() {
         eprintln!("skipping: no clang (set LLVM_SYS_181_PREFIX)");
         return;
     };
+    let stubs = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("bindgen-stubs");
+    write_stub_headers(&stubs).expect("writes the stub headers");
     for fixture in fixtures() {
         let config = Config::read(&fixture.join(CONFIG_FILE))
             .unwrap_or_else(|_| panic!("{} has a valid {CONFIG_FILE}", fixture.display()));
         let Some(tests) = &config.tests else { continue };
-        let source = tests.join(C_TEST_FILE);
+        let source = tests.join(c_test_file(config.language));
         for target in &config.targets {
             let triple = target.to_triple();
             let mut command = Command::new(&clang);
+            let language: &[&str] = match config.language {
+                Language::C => &["-xc"],
+                Language::Cpp => &["-xc++", "-std=c++17"],
+            };
             command
-                .args(["-fsyntax-only", "-ffreestanding", "-Werror"])
+                .args(language)
+                .args(["-fsyntax-only", "-ffreestanding", "-Werror", "-nostdinc"])
+                .arg("-isystem")
+                .arg(&stubs)
                 .arg(format!("--target={triple}"))
                 .args(&config.clang_args);
-            for dir in &config.include {
+            for dir in config.search_dirs() {
                 command.arg("-I").arg(dir);
             }
             let out = command.arg(&source).output().expect("runs clang");

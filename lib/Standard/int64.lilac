@@ -591,7 +591,7 @@ Int64: structure {
     }
 
     /// Signed decimal.
-    @format: function (self, out: ref Formatter) nothing {
+    @format: function (self: readonly Int64, out: ref Formatter) nothing {
         write_signed(out, self.data)
     }
 

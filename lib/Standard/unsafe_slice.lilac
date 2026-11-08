@@ -10,7 +10,7 @@ UnsafeSlice[T]: structure {
 
         /// Panics unless this view's elements fit in `slice` from
         /// element `offset` on.
-        check_fits: function (self, slice: UnsafeSlice[T], offset: Int) nothing {
+        check_fits: function (self: readonly UnsafeSlice[T], slice: UnsafeSlice[T], offset: Int) nothing {
 
             if offset < 0 {
                 @panic($"Tried to offset slice by {offset}. You can't have a negative offset.")
@@ -31,14 +31,14 @@ UnsafeSlice[T]: structure {
     }
 
     /// How many elements the view holds.
-    get_count: function (self) Int => self.count
+    get_count: function (self: readonly UnsafeSlice[T]) Int => self.count
 
     /// The address of the first element. For an empty view it is only an
     /// address (an allocator's aligned one, say): nothing is read there.
-    base: function (self) ref T => self.ptr
+    base: function (self: readonly UnsafeSlice[T]) ref T => self.ptr
 
     /// Element `index`, in place; panics unless `0 <= index < count`.
-    get: function (self, index: Int) value: ref T {
+    get: function (self: readonly UnsafeSlice[T], index: Int) value: ref T {
 
         if index >= self.count {
             @panic($"Tried to get index {index} when the slice only has {self.count}.")
@@ -53,7 +53,7 @@ UnsafeSlice[T]: structure {
 
     /// The view of the elements `range` covers; panics unless it lies
     /// inside this one.
-    slice: function (self, range: Range) slice: UnsafeSlice[T] {
+    slice: function (self: readonly UnsafeSlice[T], range: Range) slice: UnsafeSlice[T] {
 
         if range.max() > self.count {
             @panic($"Tried to get range {range} when the slice only has {self.count}.")
@@ -74,7 +74,7 @@ UnsafeSlice[T]: structure {
     /// keeps its own. The target slots must be empty, since they are
     /// written without dropping what was there, and the two views must
     /// not overlap. Panics unless the elements fit.
-    copy_to: function (self, slice: UnsafeSlice[T], offset: Int) nothing {
+    copy_to: function (self: readonly UnsafeSlice[T], slice: UnsafeSlice[T], offset: Int) nothing {
 
         self.check_fits(slice, offset)
 
@@ -105,7 +105,7 @@ UnsafeSlice[T]: structure {
         )
     }
 
-    @format: function (self, out: ref Formatter) nothing {
+    @format: function (self: readonly UnsafeSlice[T], out: ref Formatter) nothing {
         out.write_bytes("[")
 
         index: Int = 0

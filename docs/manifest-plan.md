@@ -163,8 +163,9 @@ setting at a time:
   even one beside the file.
 - Nothing searches parent folders. `lilac build src` builds `src` as a
   plain folder even when `./lilac.toml` names `src` as its root.
-- Below a project's root, a folder that holds its own `lilac.toml` is
-  another project and is not loaded. Today `lilac.json` marks one.
+- Below a project's root, or a mounted library's folder, a folder that
+  holds its own `lilac.toml` is another project and is not loaded (a
+  library's tests, like `libraries/SDL/tests`).
 
 ### What a manifest changes
 

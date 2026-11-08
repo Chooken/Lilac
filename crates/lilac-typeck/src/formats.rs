@@ -19,6 +19,7 @@ use lilac_ty::{Builtin, TypeId, TypeKind, TypeRef};
 
 use crate::body::FnCx;
 use crate::calls::Called;
+use crate::readonly::borrow;
 use crate::{Checker, Requirement};
 
 /// Why a format may not be somewhere (`E072`).
@@ -53,6 +54,7 @@ impl Checker<'_> {
         TypeRef {
             id: self.types.intern_format_args(resolved.id),
             is_ref: ty.is_ref,
+            is_readonly: false,
         }
     }
 
@@ -188,17 +190,23 @@ impl Checker<'_> {
     }
 
     /// One hole of a format into `writer`: `value` borrowed (a `ref T` hole
-    /// is formatted as `T`) with its `@format(ref T, ref W)`, else `E071`.
+    /// is formatted as `T`) with its `@format(readonly T, ref W)` (or
+    /// `ref T`), else `E071`. A readonly value needs the readonly one
+    /// (`E082`).
     pub(crate) fn hole(&mut self, value: HirExpr, writer: TypeId, span: Span) -> Option<HirHole> {
         if value.ty.is_error() {
             return None;
         }
         let target = value.ty.id;
-        let params = [TypeRef::reference(target), TypeRef::reference(writer)];
+        let out = TypeRef::reference(writer);
         let hook = self.find_hook("@format", span, |sig| {
-            sig.params == params && sig.returns.is_empty()
+            sig.returns.is_empty()
+                && sig.params.len() == 2
+                && sig.params[0].is_ref
+                && sig.params[0].id == target
+                && sig.params[1] == out
         });
-        let Some((format, _)) = hook else {
+        let Some((format, sig)) = hook else {
             let (shown, into) = (self.show_id(target), self.show_id(writer));
             let diagnostic = Diagnostic::error(
                 codes::E071,
@@ -207,11 +215,13 @@ impl Checker<'_> {
             .label(span, true, format!("no `@format` for `{shown}`"));
             let diagnostic = if self.is_declared_type(target) {
                 diagnostic.help(format!(
-                    "add `@format: function (self, out: ref {into}) nothing` to `{shown}`"
+                    "add `@format: function (self: readonly {shown}, out: ref {into}) nothing` \
+                     to `{shown}`"
                 ))
             } else {
                 diagnostic.help(format!(
-                    "define one: `@format: function (value: ref {shown}, out: ref {into}) nothing`"
+                    "define one: `@format: function (value: readonly {shown}, out: ref {into}) \
+                     nothing`"
                 ))
             };
             self.emit_requirement(diagnostic, Requirement::Format, &[target, writer]);
@@ -220,12 +230,12 @@ impl Checker<'_> {
         let value = if value.ty.is_ref {
             value
         } else {
-            HirExpr {
-                ty: TypeRef::reference(target),
-                span: value.span,
-                kind: HirExprKind::RefOf(Box::new(value)),
-            }
+            borrow(value)
         };
+        if value.ty.is_readonly && !sig.params[0].is_readonly {
+            self.readonly_operand(&value, "@format", "value", span);
+            return None;
+        }
         Some(HirHole { value, format })
     }
 

@@ -53,6 +53,7 @@ impl Checker<'_> {
         TypeRef {
             id: self.types.intern_array(elem.id, u64::from(len)),
             is_ref: ty.is_ref,
+            is_readonly: false,
         }
     }
 

@@ -12,7 +12,7 @@ AtomicBool: structure {
         @atomic_store_8(ref self.data, value as @bit8)
     }
 
-    get: function (self) result: Bool {
+    get: function (self: readonly AtomicBool) result: Bool {
         result = @atomic_load_8(ref self.data)
     }
 

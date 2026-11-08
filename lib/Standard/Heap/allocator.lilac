@@ -67,7 +67,7 @@ Allocator: structure {
     from[T]: function (target: ref T) Allocator => over[T](target, T.ALLOCATOR_TABLE)
 
     /// The allocator at `target`, with the functions in `table`.
-    over[T]: function (target: ref T, table: ref AllocatorTable[T]) allocator: Allocator {
+    over[T]: function (target: ref T, table: readonly AllocatorTable[T]) allocator: Allocator {
         allocator = Allocator {
             target = target as ref unknown
             functions = table as ref unknown as ref AllocatorFunctions

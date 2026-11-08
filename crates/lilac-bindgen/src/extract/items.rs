@@ -7,6 +7,7 @@ use super::macros::{hex_spelling, tokens};
 use super::types::{is_integer, peel};
 use super::{usr, Doc, Extractor, Pending, Use};
 use crate::ty::Ty;
+use crate::Language;
 
 /// How an enum's constants are written: their type, and whether it is
 /// signed.
@@ -344,17 +345,23 @@ impl Extractor<'_> {
         if !self.config.binds(&name) || !self.done.insert(format!("function {name}")) {
             return;
         }
+        // One reason whether or not it is also `static` (SDL's
+        // `SDL_FORCE_INLINE` is on some compilers only), so the targets'
+        // entries merge.
         if entity.is_inline_function() {
-            let reason = if entity.get_storage_class() == Some(StorageClass::Static) {
-                "a `static inline` function"
-            } else {
-                "an inline function"
-            };
-            self.skip(header, &name, reason);
+            self.skip(header, &name, "an inline function");
             return;
         }
         if entity.get_storage_class() == Some(StorageClass::Static) {
             self.skip(header, &name, "a `static` function");
+            return;
+        }
+        if self.config.language == Language::Cpp
+            && entity
+                .get_lexical_parent()
+                .is_none_or(|parent| parent.get_kind() != EntityKind::LinkageSpec)
+        {
+            self.skip(header, &name, "a C++ function (not `extern \"C\"`)");
             return;
         }
         let Some(ty) = entity.get_type() else { return };

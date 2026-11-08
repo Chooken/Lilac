@@ -18,8 +18,8 @@ Rectangle: structure {
     width: Int
     height: Int
 
-    area: function (self) Int => self.width * self.height
-    can_hold: function (self, other: ref Rectangle) Bool => self.width > other.width and self.height > other.height
+    area: function (self: readonly Rectangle) Int => self.width * self.height
+    can_hold: function (self: readonly Rectangle, other: readonly Rectangle) Bool => self.width > other.width and self.height > other.height
 }
 
 test "area multiplies the sides" {
@@ -30,8 +30,8 @@ test "area multiplies the sides" {
 test "a larger rectangle holds a smaller one" {
     larger: Rectangle { width = 8, height = 7 }
     smaller: Rectangle { width = 5, height = 1 }
-    expect(larger.can_hold(ref smaller))
-    expect(not smaller.can_hold(ref larger))
+    expect(larger.can_hold(smaller))
+    expect(not smaller.can_hold(larger))
 }
 ```
 

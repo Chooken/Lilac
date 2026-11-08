@@ -1,0 +1,21 @@
+# Slang's C API: `lilac-bindgen libraries/Slang` regenerates `C/` and the
+# layout tests from the vendored headers in `include/` (Slang 2026.21,
+# Apache 2.0 with LLVM exception: `include/LICENSE.txt`). The headers are
+# read as C, so only the C side binds: the compile requests of
+# `slang-deprecated.h` and the reflection functions (`spReflection*`).
+
+[bindings]
+language = "c++"
+headers = ["slang.h"]
+include = ["include"]
+prefixes = ["sp", "Slang", "SLANG_", "slang_", "ISlang"]
+targets = [
+    "x86_64-pc-windows-msvc", "aarch64-pc-windows-msvc",
+    "x86_64-unknown-linux-gnu", "aarch64-unknown-linux-gnu",
+    "x86_64-apple-darwin", "aarch64-apple-darwin",
+]
+
+[output]
+dir = "C"
+namespace = "Slang.C"
+tests = "tests/src"

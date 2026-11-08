@@ -254,7 +254,7 @@ a generic parameter type.
 Inside a region only `[A-Za-z0-9_]` appears:
 
 ```
-type    = basic | path | "R" type | "I" path {type} "E"
+type    = basic | path | "R" type | "O" type | "I" path {type} "E"
         | "A" type number | "w" type | "F" ["KC"] {type} "E" {type} "E"
         | "p" number ident | backref
 path    = ident | "N" path ident | backref
@@ -272,7 +272,8 @@ backref = "B" number
 | `j` | `@bit_native` | | | | |
 
 - A structure or either is its path: `N <parent> <name>` from the root, so
-  `A.B.Holder` is `NN1A1B6Holder`. `R` is `ref`; `I` an instance (its
+  `A.B.Holder` is `NN1A1B6Holder`. `R` is `ref`, `O` `readonly` (a
+  reference too, which only typeck tells apart); `I` an instance (its
   generic type, its arguments, `E`); `A` an array (its element, its
   length); `w` an `@format_args` (its writer); `F` a function type
   (parameters, `E`, results, `E`), `FKC` an

@@ -108,7 +108,7 @@ private {
     }
 
     /// `standard_output()`'s `support`: what detection found.
-    output_support: function (_state: ref Sync.ReentrantMutex[Optional[StandardOutput]]) TerminalSupport => standard_support(.Output)
+    output_support: function (_state: readonly Sync.ReentrantMutex[Optional[StandardOutput]]) TerminalSupport => standard_support(.Output)
 
     /// `standard_output()`'s functions.
     output_table: WriterTable[Sync.ReentrantMutex[Optional[StandardOutput]]] {
@@ -129,7 +129,7 @@ private {
 
     locked_flush: function (out: ref StandardOutput) Result[Empty, Error] => out.buffer.flush()
 
-    locked_support: function (out: ref StandardOutput) TerminalSupport => out.support
+    locked_support: function (out: readonly StandardOutput) TerminalSupport => out.support
 
     /// What `standard_error()`'s writer points at: nothing, since the
     /// stream keeps no state.
@@ -152,7 +152,7 @@ private {
     error_flush: function (_target: ref StandardError) Result[Empty, Error] => .Ok(Empty {})
 
     /// `standard_error()`'s `support`: what detection found.
-    error_support_of: function (_target: ref StandardError) TerminalSupport => standard_support(.Error)
+    error_support_of: function (_target: readonly StandardError) TerminalSupport => standard_support(.Error)
 
     /// `standard_error()`'s functions.
     error_table: WriterTable[StandardError] {

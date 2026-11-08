@@ -117,6 +117,7 @@ impl Checker<'_> {
             ty: TypeRef {
                 id: ty,
                 is_ref: false,
+                is_readonly: false,
             },
             span,
             kind: HirExprKind::Int(value),
@@ -128,6 +129,7 @@ impl Checker<'_> {
             ty: TypeRef {
                 id: ty,
                 is_ref: false,
+                is_readonly: false,
             },
             span,
             kind: HirExprKind::Float(bits),

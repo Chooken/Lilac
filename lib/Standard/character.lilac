@@ -9,17 +9,17 @@ Character: structure {
     }
 
     /// The text of the character, as a string.
-    to_string: function (self) String => self.text
+    to_string: function (self: readonly Character) String => self.text
 
     /// A view of its UTF-8 bytes.
-    bytes: function (self) StringByteView => self.text.bytes()
+    bytes: function (self: readonly Character) StringByteView => self.text.bytes()
 
     /// A view of its scalars.
-    scalars: function (self) StringScalarView => self.text.scalars()
+    scalars: function (self: readonly Character) StringScalarView => self.text.scalars()
 
     /// Whether it is one ASCII scalar (or `\r\n`, the one ASCII character
     /// of two).
-    is_ascii: function (self) ascii: Bool {
+    is_ascii: function (self: readonly Character) ascii: Bool {
         bytes: UnsafeSlice[Byte] = self.text.byte_slice()
         ascii = true
         index: Int = 0
@@ -33,24 +33,24 @@ Character: structure {
 
     /// Whether it is whitespace: its first scalar has Unicode's
     /// White_Space property (a space, a tab, a line break, U+00A0, ...).
-    is_whitespace: function (self) Bool => Unicode.is_white_space(self.first_scalar())
+    is_whitespace: function (self: readonly Character) Bool => Unicode.is_white_space(self.first_scalar())
 
     /// Whether it breaks a line: `\n`, `\r\n`, `\r`, U+000B, U+000C,
     /// U+0085, U+2028 or U+2029.
-    is_newline: function (self) Bool => is_newline_scalar(self.first_scalar())
+    is_newline: function (self: readonly Character) Bool => is_newline_scalar(self.first_scalar())
 
     /// How many columns it takes in a terminal: 2 for a wide one (CJK,
     /// Hangul, most emoji, flags), 0 for a lone combining mark, a
     /// zero-width format character or a control, else 1
     /// (`Unicode.character_width`).
-    width: function (self) Int => Unicode.character_width(self.text.byte_slice())
+    width: function (self: readonly Character) Int => Unicode.character_width(self.text.byte_slice())
 
     /// A hash of its text up to canonical equivalence, for `Map` keys.
-    hash: function (self) @bit64 => self.text.hash()
+    hash: function (self: readonly Character) @bit64 => self.text.hash()
 
     /// How it orders against `other`: as their text, by the scalars of
     /// its NFC (`String.compare`).
-    compare: function (self, other: ref Character) Ordering => self.text.compare(ref other.text)
+    compare: function (self: readonly Character, other: readonly Character) Ordering => self.text.compare(ref other.text)
 
     @eql: function (lhs: Character, rhs: Character) Bool => lhs.text == rhs.text
 
@@ -64,13 +64,13 @@ Character: structure {
     @greater_than_or_equal: function (lhs: Character, rhs: Character) Bool => lhs.text >= rhs.text
 
     /// Writes the character's text.
-    @format: function (self, out: ref Formatter) nothing {
+    @format: function (self: readonly Character, out: ref Formatter) nothing {
         out.write_bytes(self.text.byte_slice())
     }
 
     private {
         /// The value of its first scalar.
-        first_scalar: function (self) value: Uint32 {
+        first_scalar: function (self: readonly Character) value: Uint32 {
             scalar: Uint32, _length: Int = Unicode.decode_valid(self.text.byte_slice(), 0)
             value = scalar
         }

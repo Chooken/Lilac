@@ -109,7 +109,7 @@ Style: structure {
     paint: function (self: Style, text: Format) Styled => Styled { style = self, text = text }
 
     /// Whether it changes nothing: no color and no attribute.
-    is_plain: function (self) Bool => self.foreground == .Default and self.background == .Default and not self.is_bold and not self.is_dim and not self.is_italic and not self.is_underline and not self.is_inverse and not self.is_strikethrough
+    is_plain: function (self: readonly Style) Bool => self.foreground == .Default and self.background == .Default and not self.is_bold and not self.is_dim and not self.is_italic and not self.is_underline and not self.is_inverse and not self.is_strikethrough
 }
 
 /// Text in a style. Written to a terminal it is the style's escape
@@ -224,7 +224,7 @@ private {
 
     /// `inner` over `outer`: `inner`'s colors where it has them, and
     /// every attribute either has.
-    added: function (outer: ref Style, inner: ref Style) Style => Style {
+    added: function (outer: readonly Style, inner: readonly Style) Style => Style {
         foreground = if inner.foreground == .Default then outer.foreground else inner.foreground
         background = if inner.background == .Default then outer.background else inner.background
         is_bold = outer.is_bold or inner.is_bold

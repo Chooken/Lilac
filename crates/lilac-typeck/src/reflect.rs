@@ -727,7 +727,11 @@ impl Checker<'_> {
             // `const_type` or the member's signature reported it.
             return Err(self.diags.already_reported());
         }
-        let answer = self.same_type(found, stated);
+        let answer = if self.function_fits(found, stated) {
+            Some(true)
+        } else {
+            self.same_type(found, stated)
+        };
         if answer != Some(false) {
             self.record_use(name_span, member);
         }
@@ -797,7 +801,9 @@ impl Checker<'_> {
                 .def(hook.key.def)
                 .func()
                 .is_some_and(|decl| decl.failures.is_some());
-            hook.sig.params == params && hook.sig.returns == returns && !fails
+            crate::readonly::slots_fit(&hook.sig.params, &params)
+                && hook.sig.returns == returns
+                && !fails
         });
         if let Some(hook) = &found {
             self.record_use(name_span, hook.key.def);

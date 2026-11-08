@@ -1,0 +1,10 @@
+// expect-error: E082
+// expect-stderr: error[E082]: `readonly` is written only on a parameter's type
+// A local holds a plain `ref`: `readonly` is written only on a parameter.
+
+using Standard
+
+main: function () nothing {
+    count: Int = 3
+    view: readonly Int = ref count
+}

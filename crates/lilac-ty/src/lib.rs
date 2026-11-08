@@ -27,8 +27,12 @@ impl TypeId {
 pub struct TypeRef {
     /// Base type.
     pub id: TypeId,
-    /// Whether this is `ref <base>`.
+    /// Whether this is `ref <base>` (also set for `readonly <base>`).
     pub is_ref: bool,
+    /// Whether this reference is `readonly`: what it points to is only
+    /// read through it. A parameter's `readonly T`, and every `ref` taken
+    /// from or handed back for one (`is_ref` is set too).
+    pub is_readonly: bool,
 }
 
 impl TypeRef {
@@ -36,18 +40,66 @@ impl TypeRef {
     pub const ERROR: Self = Self {
         id: TypeId::ERROR,
         is_ref: false,
+        is_readonly: false,
     };
 
     /// The by-value type `id`.
     #[must_use]
     pub fn value(id: TypeId) -> Self {
-        Self { id, is_ref: false }
+        Self {
+            id,
+            is_ref: false,
+            is_readonly: false,
+        }
     }
 
     /// `ref id`.
     #[must_use]
     pub fn reference(id: TypeId) -> Self {
-        Self { id, is_ref: true }
+        Self {
+            id,
+            is_ref: true,
+            is_readonly: false,
+        }
+    }
+
+    /// `readonly id`.
+    #[must_use]
+    pub fn readonly(id: TypeId) -> Self {
+        Self {
+            id,
+            is_ref: true,
+            is_readonly: true,
+        }
+    }
+
+    /// `ref id`, `readonly` when `readonly` is.
+    #[must_use]
+    pub fn reference_of(id: TypeId, readonly: bool) -> Self {
+        Self {
+            id,
+            is_ref: true,
+            is_readonly: readonly,
+        }
+    }
+
+    /// This type, made `readonly` when `readonly` is and it is a
+    /// reference.
+    #[must_use]
+    pub fn with_readonly(self, readonly: bool) -> Self {
+        Self {
+            is_readonly: self.is_readonly || (readonly && self.is_ref),
+            ..self
+        }
+    }
+
+    /// The same reference without `readonly`.
+    #[must_use]
+    pub fn writable(self) -> Self {
+        Self {
+            is_readonly: false,
+            ..self
+        }
     }
 
     /// Whether this is poison.
@@ -456,6 +508,7 @@ impl Types {
         TypeRef {
             id: value.id,
             is_ref: ty.is_ref || value.is_ref,
+            is_readonly: ty.is_readonly || value.is_readonly,
         }
     }
 
@@ -627,7 +680,9 @@ impl Types {
         if out.len() > limit {
             return;
         }
-        if ty.is_ref {
+        if ty.is_readonly {
+            out.push_str("readonly ");
+        } else if ty.is_ref {
             out.push_str("ref ");
         }
         if let Some(Some(name)) = self.alias_names.get(&ty.id) {
@@ -777,7 +832,8 @@ mod tests {
         assert_eq!(
             types.display_ref(TypeRef {
                 id: bit32,
-                is_ref: true
+                is_ref: true,
+                is_readonly: false,
             }),
             "ref @bit32"
         );
@@ -791,10 +847,12 @@ mod tests {
         let params = vec![TypeRef {
             id: bit8,
             is_ref: false,
+            is_readonly: false,
         }];
         let returns = vec![TypeRef {
             id: bit32,
             is_ref: false,
+            is_readonly: false,
         }];
         let one = types.intern_func(params.clone(), returns.clone());
         let again = types.intern_func(params, returns);
@@ -850,6 +908,7 @@ mod tests {
         let arg = TypeRef {
             id: bit32,
             is_ref: false,
+            is_readonly: false,
         };
         let first = types.intern_instance(DefId(1), vec![arg]);
         let again = types.intern_instance(DefId(1), vec![arg]);
@@ -859,6 +918,7 @@ mod tests {
             vec![TypeRef {
                 id: bit8,
                 is_ref: false,
+                is_readonly: false,
             }],
         );
         assert_ne!(first, other);
@@ -872,6 +932,7 @@ mod tests {
         let arg = TypeRef {
             id: bit32,
             is_ref: false,
+            is_readonly: false,
         };
         let outer = types.intern_instance(DefId(1), vec![arg]);
         assert_eq!(types.mangle(outer), "GenObj[m]");
@@ -880,6 +941,7 @@ mod tests {
             vec![TypeRef {
                 id: outer,
                 is_ref: false,
+                is_readonly: false,
             }],
         );
         // An argument is written inside the region: `I`, its path, its
@@ -895,6 +957,7 @@ mod tests {
         let arg = TypeRef {
             id: native,
             is_ref: false,
+            is_readonly: false,
         };
         let outer = types.intern_instance(DefId(1), vec![arg]);
         assert_eq!(types.mangle(outer), "GenObj[j]");
@@ -910,6 +973,7 @@ mod tests {
         let arg = TypeRef {
             id: bit32,
             is_ref: false,
+            is_readonly: false,
         };
         let instance = types.intern_instance(DefId(1), vec![arg]);
         assert_eq!(types.mangle(instance), "Gen_Obj[m]");
@@ -926,11 +990,13 @@ mod tests {
         let bit32_arg = TypeRef {
             id: bit32,
             is_ref: false,
+            is_readonly: false,
         };
         let param0 = types.intern_param(0, "T");
         let param_arg = TypeRef {
             id: param0,
             is_ref: false,
+            is_readonly: false,
         };
 
         assert_eq!(types.substitute(param_arg, &[bit32_arg]), bit32_arg);
@@ -938,13 +1004,15 @@ mod tests {
             types.substitute(
                 TypeRef {
                     id: param0,
-                    is_ref: true
+                    is_ref: true,
+                    is_readonly: false,
                 },
                 &[bit32_arg]
             ),
             TypeRef {
                 id: bit32,
-                is_ref: true
+                is_ref: true,
+                is_readonly: false,
             }
         );
 
@@ -954,13 +1022,15 @@ mod tests {
             types.substitute(
                 TypeRef {
                     id: generic,
-                    is_ref: false
+                    is_ref: false,
+                    is_readonly: false,
                 },
                 &[bit32_arg]
             ),
             TypeRef {
                 id: concrete,
-                is_ref: false
+                is_ref: false,
+                is_readonly: false,
             }
         );
 
@@ -968,6 +1038,7 @@ mod tests {
             vec![TypeRef {
                 id: param0,
                 is_ref: true,
+                is_readonly: false,
             }],
             vec![param_arg],
         );
@@ -975,6 +1046,7 @@ mod tests {
             vec![TypeRef {
                 id: bit32,
                 is_ref: true,
+                is_readonly: false,
             }],
             vec![bit32_arg],
         );
@@ -982,13 +1054,15 @@ mod tests {
             types.substitute(
                 TypeRef {
                     id: template,
-                    is_ref: true
+                    is_ref: true,
+                    is_readonly: false,
                 },
                 &[bit32_arg]
             ),
             TypeRef {
                 id: expected,
-                is_ref: true
+                is_ref: true,
+                is_readonly: false,
             }
         );
     }
@@ -1034,6 +1108,7 @@ mod tests {
         let reference = TypeRef {
             id: small.id,
             is_ref: true,
+            is_readonly: false,
         };
         assert_eq!(types.display_bounded(reference, 6), "ref P[...");
     }

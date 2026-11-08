@@ -25,10 +25,24 @@ const BINDINGS_KEYS: &[&str] = &[
     "clang-args",
     "flags",
     "skip",
+    "language",
+    "uses",
 ];
 
 /// The settings of `[output]`.
 const OUTPUT_KEYS: &[&str] = &["dir", "namespace", "tests"];
+
+/// The language the headers are read as.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Language {
+    /// C.
+    C,
+    /// C++, for headers that are not valid C but whose interface is: only
+    /// `extern "C"` functions and the records, enums and typedefs at the
+    /// top level bind, and a record with C++ members (a class) is bound as
+    /// an empty structure, used only by address.
+    Cpp,
+}
 
 /// A read `bindings.toml`, every path made absolute against its folder.
 #[derive(Clone, Debug)]
@@ -61,6 +75,12 @@ pub struct Config {
     pub constants: Vec<(String, String)>,
     /// Lilac names for C names.
     pub rename: Vec<(String, String)>,
+    /// The language the headers are read as.
+    pub language: Language,
+    /// Other bindings these headers build on (SDL's, under `SDL_image`'s):
+    /// their include folders are searched, their types are named from
+    /// their namespace, and nothing of theirs is written again.
+    pub uses: Vec<Config>,
 }
 
 /// Why a configuration could not be read.
@@ -80,6 +100,12 @@ pub enum ConfigError {
 impl Config {
     /// Reads the configuration at `path`.
     pub fn read(path: &Path) -> Result<Self, ConfigError> {
+        Self::read_in(path, &[])
+    }
+
+    /// Reads the configuration at `path`, used by the configurations at
+    /// `chain` (canonical), which it may not use again.
+    fn read_in(path: &Path, chain: &[PathBuf]) -> Result<Self, ConfigError> {
         let text = std::fs::read_to_string(path).map_err(|error| {
             ConfigError::Io(format!("cannot read `{}`: {error}", path.display()))
         })?;
@@ -87,17 +113,28 @@ impl Config {
             ConfigError::Io(format!("cannot read `{}`: {error}", path.display()))
         })?;
         let dir = path.parent().map_or_else(PathBuf::new, Path::to_path_buf);
-        Self::parse(&dir, &path.display().to_string(), &text)
+        let mut chain = chain.to_vec();
+        chain.push(path.canonicalize().unwrap_or_else(|_| path.clone()));
+        Self::parse_in(&dir, &path.display().to_string(), &text, chain)
     }
 
     /// Reads `text`, a configuration in the folder `dir`, named `name` in
     /// diagnostics.
     pub fn parse(dir: &Path, name: &str, text: &str) -> Result<Self, ConfigError> {
+        Self::parse_in(dir, name, text, Vec::new())
+    }
+
+    fn parse_in(
+        dir: &Path,
+        name: &str,
+        text: &str,
+        chain: Vec<PathBuf>,
+    ) -> Result<Self, ConfigError> {
         let mut source_map = SourceMap::new();
         let file = source_map.add_file(name, text);
         let mut diags = Diags::new();
         let config = toml::read(file, text, &mut diags)
-            .and_then(|table| Reader::new(dir, file, &mut diags).read(&table));
+            .and_then(|table| Reader::new(dir, file, &mut diags, chain).read(&table));
         match config {
             Some(config) if !diags.has_errors() => Ok(config),
             _ => Err(ConfigError::Invalid { source_map, diags }),
@@ -133,6 +170,37 @@ impl Config {
             .map(|(_, to)| to.as_str())
     }
 
+    /// Every folder headers are searched in: the own include folders, then
+    /// those of every configuration used, in order.
+    pub fn search_dirs(&self) -> Vec<PathBuf> {
+        let mut dirs = self.include.clone();
+        for used in &self.uses {
+            for dir in used.search_dirs() {
+                if !dirs.contains(&dir) {
+                    dirs.push(dir);
+                }
+            }
+        }
+        dirs
+    }
+
+    /// The namespaces of every configuration used, in order.
+    pub fn used_namespaces(&self) -> Vec<String> {
+        let mut namespaces: Vec<String> = Vec::new();
+        for used in &self.uses {
+            for namespace in used
+                .used_namespaces()
+                .into_iter()
+                .chain(used.namespace.clone())
+            {
+                if !namespaces.contains(&namespace) {
+                    namespaces.push(namespace);
+                }
+            }
+        }
+        namespaces
+    }
+
     /// The type configured for the constant `name`: the longest key that is
     /// the name or a prefix of it.
     pub fn constant_type(&self, name: &str) -> Option<&str> {
@@ -149,6 +217,8 @@ struct Reader<'a> {
     dir: &'a Path,
     file: FileId,
     diags: &'a mut Diags,
+    /// The configurations being read, this one last (canonical paths).
+    chain: Vec<PathBuf>,
 }
 
 /// A setting that has to be present, with where to report its absence.
@@ -161,8 +231,13 @@ fn missing(file: FileId, what: &str) -> Diagnostic {
 }
 
 impl<'a> Reader<'a> {
-    fn new(dir: &'a Path, file: FileId, diags: &'a mut Diags) -> Self {
-        Self { dir, file, diags }
+    fn new(dir: &'a Path, file: FileId, diags: &'a mut Diags, chain: Vec<PathBuf>) -> Self {
+        Self {
+            dir,
+            file,
+            diags,
+            chain,
+        }
     }
 
     fn read(mut self, table: &Table) -> Option<Config> {
@@ -180,6 +255,8 @@ impl<'a> Reader<'a> {
             tests: None,
             constants: Vec::new(),
             rename: Vec::new(),
+            language: Language::C,
+            uses: Vec::new(),
         };
         let mut tests_span = None;
         for entry in &table.entries {
@@ -276,6 +353,12 @@ impl<'a> Reader<'a> {
                 "clang-args" => config.clang_args = self.strings(entry),
                 "flags" => config.flags = self.strings(entry),
                 "skip" => config.skip = self.strings(entry),
+                "language" => {
+                    if let Some(language) = self.language(entry) {
+                        config.language = language;
+                    }
+                }
+                "uses" => config.uses = self.uses(entry),
                 _ => self.unknown_key("bindings", entry, BINDINGS_KEYS),
             }
         }
@@ -386,6 +469,78 @@ impl<'a> Reader<'a> {
             }
         }
         strings
+    }
+
+    fn language(&mut self, entry: &Entry) -> Option<Language> {
+        let text = self.string(entry)?;
+        match text.as_str() {
+            "c" => Some(Language::C),
+            "c++" => Some(Language::Cpp),
+            _ => {
+                let diagnostic =
+                    Diagnostic::error(codes::E081, format!("`{text}` is not a language"))
+                        .label(entry.value.span, true, "")
+                        .note("the headers are read as `c` or `c++`");
+                self.diags.emit(match closest(&text, ["c", "c++"]) {
+                    Some(name) => diagnostic.suggest(entry.value.span, name),
+                    None => diagnostic,
+                });
+                None
+            }
+        }
+    }
+
+    /// Reads each folder's `bindings.toml`.
+    fn uses(&mut self, entry: &Entry) -> Vec<Config> {
+        let mut configs = Vec::new();
+        let ValueKind::Array(items) = &entry.value.kind else {
+            self.strings(entry);
+            return configs;
+        };
+        for (item, folder) in items.iter().zip(self.strings(entry)) {
+            let path = self.dir.join(&folder).join(CONFIG_FILE);
+            let canonical = path.canonicalize().unwrap_or_else(|_| path.clone());
+            if self.chain.contains(&canonical) {
+                self.diags.emit(
+                    Diagnostic::error(
+                        codes::E081,
+                        format!("the bindings in `{folder}` use these bindings"),
+                    )
+                    .label(item.span, true, "")
+                    .note("bindings cannot use themselves, directly or through others"),
+                );
+                continue;
+            }
+            match Config::read_in(&path, &self.chain) {
+                Ok(config) if config.namespace.is_some() => configs.push(config),
+                Ok(_) => {
+                    self.diags.emit(
+                        Diagnostic::error(
+                            codes::E081,
+                            format!("the bindings in `{folder}` have no `namespace`"),
+                        )
+                        .label(item.span, true, "")
+                        .note("their types are named through the namespace they are mounted as"),
+                    );
+                }
+                Err(error) => {
+                    let why = match error {
+                        ConfigError::Io(why) => why,
+                        ConfigError::Invalid { .. } => {
+                            format!("`{}` has mistakes", path.display())
+                        }
+                    };
+                    self.diags.emit(
+                        Diagnostic::error(
+                            codes::E081,
+                            format!("cannot use the bindings in `{folder}`: {why}"),
+                        )
+                        .label(item.span, true, ""),
+                    );
+                }
+            }
+        }
+        configs
     }
 
     fn targets(&mut self, entry: &Entry) -> Vec<Target> {

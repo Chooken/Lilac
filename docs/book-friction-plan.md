@@ -110,6 +110,17 @@ or with changes: 7, 14, 16, 23, 25, 36, 38.
 
 ### 23. Methods can't be called on literals
 
+- **Done** (2026-11-09), by readonly parameters in place of the plan
+  below (SPEC §5, "Readonly parameters"): a `readonly T` parameter
+  takes its argument with no `ref`, borrowing a place where it is and
+  keeping any other value in a statement temporary, so
+  `String.words("the quick fox")`, `String.words(line)`, `area(box)`
+  and `largest[Int](numbers)` read plainly and none copies. It is not
+  limited to the receiver: any parameter a function only reads says
+  so, and the compiler checks it is only read (`E082`). The bare
+  `self` stays `ref T`; `Standard`'s reading methods take `self:
+  readonly T`. The `String.repeating` rename is still open.
+
 - **Where:** ch. 8 (`"...".words()` needs a `String` variable first),
   ch. 17 (`"#".repeat(n)` became `String.repeating("#", n)`).
 - **Declined:** `"...".words()` is not the style to encourage; the

@@ -27,7 +27,7 @@ WriterTable[T]: structure {
 
 /// A `WriterTable`'s `support` for a target that is no terminal: plain
 /// text.
-plain_support[T]: function (_target: ref T) TerminalSupport => TerminalSupport.PLAIN
+plain_support[T]: function (_target: readonly T) TerminalSupport => TerminalSupport.PLAIN
 
 /// Anything bytes can be written to: a file, a string, a list, standard
 /// output. It borrows its target, never owns it, so keep the target where
@@ -50,7 +50,7 @@ Writer: structure {
 
     /// A writer over `target`, through `table`: for a type with no
     /// `WRITER_TABLE`, or one with several ways to write.
-    over[T]: function (target: ref T, table: ref WriterTable[T]) writer: Writer {
+    over[T]: function (target: ref T, table: readonly WriterTable[T]) writer: Writer {
         // Every slot of a table is a `ref`, so the erased layout is the
         // same for every `T`.
         writer = Writer {
@@ -177,7 +177,7 @@ private {
         }
 
         /// The first error a write met; fails when none did.
-        get_error: function (self) error: Error else nothing {
+        get_error: function (self: readonly WriterFormatter) error: Error else nothing {
 
             if self.error.get() -> writer_error: Error {
                 error = writer_error

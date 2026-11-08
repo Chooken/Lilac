@@ -1,0 +1,19 @@
+// expect-error: E082
+// expect-stderr: error[E082]: cannot change a readonly value
+// A readonly parameter is only read: nothing inside it may be assigned.
+
+using Standard
+
+Point: structure {
+    x: Int
+    y: Int
+}
+
+move_right: function (point: readonly Point) nothing {
+    point.x = point.x + 1
+}
+
+main: function () nothing {
+    point: Point = Point { x = 1, y = 2 }
+    move_right(point)
+}

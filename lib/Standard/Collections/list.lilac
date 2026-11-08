@@ -30,17 +30,17 @@ List[T]: structure {
     }
 
     /// How many elements the list holds.
-    get_count: function (self) Int => self.count
+    get_count: function (self: readonly List[T]) Int => self.count
 
     /// How many elements fit before the list next grows.
-    get_capacity: function (self) capacity: Int {
+    get_capacity: function (self: readonly List[T]) capacity: Int {
         capacity = self.data.get_count()
     } 
 
     /// Element `index`, in place; panics unless `0 <= index < count`. The
     /// reference lasts until the list next grows, shrinks or shifts its
     /// elements.
-    get: function (self, index: Int) value: ref T {
+    get: function (self: readonly List[T], index: Int) value: ref T {
 
         if index >= self.count {
             @panic($"Tried to get index {index} when the list only has {self.count}")
@@ -56,19 +56,19 @@ List[T]: structure {
     /// A checked view of the elements. It reads through the list, so it
     /// sees the elements move when the list grows, and an access past the
     /// list's count (after it shrinks) panics.
-    view: function (self) view: MemoryView[T] {
+    view: function (self: readonly List[T]) view: MemoryView[T] {
         view = MemoryView[T].counted(ref self.data, ref self.count, Range.of(0, self.count))
     }
 
     /// A checked view of the elements `range` covers; panics unless it
     /// lies inside `0..count`.
-    view_range: function (self, range: Range) view: MemoryView[T] {
+    view_range: function (self: readonly List[T], range: Range) view: MemoryView[T] {
         view = MemoryView[T].counted(ref self.data, ref self.count, range)
     }
 
     /// The raw run of the elements, `count` of them, unchecked: it dangles
     /// once the list next grows, shrinks or shifts its elements.
-    get_unsafe_slice: function (self) UnsafeSlice[T] => self.data.slice(Range.of(0, self.count))
+    get_unsafe_slice: function (self: readonly List[T]) UnsafeSlice[T] => self.data.slice(Range.of(0, self.count))
 
     /// Adds `value` (moved in) at the end, growing the list when it is
     /// full.

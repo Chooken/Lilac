@@ -426,7 +426,9 @@ pub fn type_text(ty: &Type) -> String {
         TypeShape::SelfType => "self".to_owned(),
         TypeShape::Error => "…".to_owned(),
     };
-    if ty.is_ref {
+    if ty.is_readonly {
+        format!("readonly {shape}")
+    } else if ty.is_ref {
         format!("ref {shape}")
     } else {
         shape

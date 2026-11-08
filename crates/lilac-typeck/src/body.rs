@@ -20,6 +20,7 @@ use lilac_span::Span;
 use lilac_ty::{Builtin, FuncSig, TypeId, TypeRef};
 
 use crate::calls::Called;
+use crate::readonly::{is_readonly_place, is_readonly_value};
 use crate::reflect::Assumption;
 use crate::sigs::leading;
 use crate::sink::has_error;
@@ -40,6 +41,9 @@ pub(crate) struct FnCx {
     /// Named results, and parameters of a function without a body: names
     /// only its signature has ([`LocalKind::Signature`]).
     pub signature_only: HashSet<LocalId>,
+    /// Out locals: a `ref` one may be rebound to a readonly reference,
+    /// since the caller's result is readonly again (`readonly.rs`).
+    pub outs: HashSet<LocalId>,
     /// `loop` nesting depth.
     pub loops: u32,
     /// The span of the call a guard or capture `if` is checking: the one
@@ -69,6 +73,7 @@ impl FnCx {
             local_scopes: Vec::new(),
             params: HashSet::new(),
             signature_only: HashSet::new(),
+            outs: HashSet::new(),
             loops: 0,
             handled: None,
             fail_flag: None,
@@ -306,6 +311,7 @@ impl Checker<'_> {
             .zip(&sig.returns)
             .map(|(param, ty)| slot(self, &mut fcx, param, *ty, false))
             .collect();
+        fcx.outs.extend(returns.iter().copied());
         let failure = match (&decl.failures, sig.returns.get(returns.len())) {
             (Some(_), Some(ty)) => {
                 let flag = fcx.hidden(*ty, span);
@@ -365,7 +371,9 @@ impl Checker<'_> {
         };
         let ty = fcx.ty(*out);
         let value = self.check_expr(fcx, expr, Some(ty.id));
-        let value = self.coerce(value, ty, span);
+        // A `ref` out may hand back a readonly reference (`readonly.rs`).
+        let want = ty.with_readonly(value.ty.is_readonly);
+        let value = self.coerce(value, want, span);
         HirBlock {
             stmts: vec![HirStmt::Assign {
                 place: local_expr(*out, ty, span),
@@ -478,6 +486,8 @@ impl Checker<'_> {
                 // type, so a tag or literal does not ask for one.
                 let expected = Some(declared.id);
                 let value_hir = self.check_expr(fcx, value, expected);
+                // A `ref` local given a readonly reference holds one.
+                let declared = declared.with_readonly(value_hir.ty.is_readonly);
                 let mut value_hir = self.coerce(value_hir, declared, ty.span);
                 self.extend_holes(fcx, &mut value_hir, out);
                 let local = self.declare(fcx, name, declared, *span);
@@ -625,7 +635,7 @@ impl Checker<'_> {
             return;
         }
         let value_hir = self.check_expr(fcx, value, Some(place.ty.id));
-        self.assign_checked(place, value_hir, target.span(), span, out);
+        self.assign_checked(fcx, place, value_hir, target.span(), span, out);
     }
 
     /// `target op= value`: `target = target op value`, with the target
@@ -663,15 +673,19 @@ impl Checker<'_> {
         if result.ty.is_error() {
             return;
         }
-        self.assign_checked(place, result, target.span(), span, out);
+        self.assign_checked(fcx, place, result, target.span(), span, out);
     }
 
     /// Stores a checked value into a checked place: through a `ref` place
     /// unless the value is one or the place is opaque (`ref unknown`, a
     /// function reference: assigning one rebinds it), converted to the
     /// place's type.
+    ///
+    /// A place reached through a readonly reference is `E082`. A `ref` out
+    /// or a readonly local may be rebound to a readonly reference.
     fn assign_checked(
         &mut self,
+        fcx: &FnCx,
         place: HirExpr,
         value_hir: HirExpr,
         target_span: Span,
@@ -692,6 +706,16 @@ impl Checker<'_> {
         } else {
             let ty = place.ty;
             (place, ty)
+        };
+        if is_readonly_place(&place) {
+            self.readonly_assign(fcx, &place);
+            return;
+        }
+        let want = match place.kind {
+            HirExprKind::Local(id) if fcx.outs.contains(&id) => {
+                want.with_readonly(value_hir.ty.is_readonly)
+            }
+            _ => want,
         };
         let value_hir = self.coerce(value_hir, want, target_span);
         let through_ref = matches!(
@@ -810,6 +834,12 @@ impl Checker<'_> {
                 rest: outs[1..].to_vec(),
             },
         };
+        // A `ref` binding given a readonly reference holds one.
+        let declared: Vec<TypeRef> = declared
+            .iter()
+            .zip(&outs)
+            .map(|(want, got)| want.with_readonly(got.is_readonly))
+            .collect();
         let exact = outs
             .iter()
             .zip(&declared)
@@ -1041,6 +1071,8 @@ impl Checker<'_> {
                 );
             }
         }
+        // A `ref` captured from a readonly value is readonly.
+        let declared = declared.with_readonly(is_readonly_value(scrutinee_expr));
         let local = self.declare(fcx, &capture.name, declared, capture.span);
         (local, by_ref)
     }

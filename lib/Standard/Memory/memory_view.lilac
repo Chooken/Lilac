@@ -16,7 +16,7 @@ MemoryView[T]: scoped structure {
         back: Int
 
         /// Panics unless the run still fits in the container.
-        check: function (self) nothing {
+        check: function (self: readonly MemoryView[T]) nothing {
             live: Int = self.count
             if self.back > live or self.back > self.memory.get_count() {
                 @panic($"The memory changed while a view read it: the view reaches {self.back} but only {live} elements are left.")
@@ -27,7 +27,7 @@ MemoryView[T]: scoped structure {
     /// The view of the elements `range` covers in `memory`, whose first
     /// `count` elements are live (a list's count, or the memory's own).
     /// Panics unless the range lies inside them.
-    counted: function (memory: ref Memory[T], count: ref Int, range: Range) view: MemoryView[T] {
+    counted: function (memory: readonly Memory[T], count: readonly Int, range: Range) view: MemoryView[T] {
 
         live: Int = count
 
@@ -44,14 +44,14 @@ MemoryView[T]: scoped structure {
     }
 
     /// How many elements the view has left.
-    get_count: function (self) Int => self.back - self.front
+    get_count: function (self: readonly MemoryView[T]) Int => self.back - self.front
 
     /// Whether the view has no elements left.
-    is_empty: function (self) Bool => self.front >= self.back
+    is_empty: function (self: readonly MemoryView[T]) Bool => self.front >= self.back
 
     /// Element `index` of the view, in place; panics unless
     /// `0 <= index < count`.
-    get: function (self, index: Int) value: ref T {
+    get: function (self: readonly MemoryView[T], index: Int) value: ref T {
 
         if index < 0 or index >= self.get_count() {
             @panic($"Tried to get index {index} when the view only has {self.get_count()}.")
@@ -63,7 +63,7 @@ MemoryView[T]: scoped structure {
 
     /// The view of this view's elements `range` covers; panics unless it
     /// lies inside this one.
-    view: function (self, range: Range) view: MemoryView[T] {
+    view: function (self: readonly MemoryView[T], range: Range) view: MemoryView[T] {
 
         if range.min() < 0 or range.max() > self.get_count() {
             @panic($"Tried to view {range} when the view only has {self.get_count()}.")
@@ -104,7 +104,7 @@ MemoryView[T]: scoped structure {
     }
 
     /// A copy of the first element; fails when the view is empty.
-    first: function (self) value: T else nothing {
+    first: function (self: readonly MemoryView[T]) value: T else nothing {
 
         if self.front >= self.back {
             fail
@@ -115,7 +115,7 @@ MemoryView[T]: scoped structure {
     }
 
     /// A copy of the last element; fails when the view is empty.
-    last: function (self) value: T else nothing {
+    last: function (self: readonly MemoryView[T]) value: T else nothing {
 
         if self.front >= self.back {
             fail
@@ -128,12 +128,12 @@ MemoryView[T]: scoped structure {
     /// The raw run the view covers, for code that needs an address and a
     /// count. It is checked now and never again: it dangles once the
     /// container grows, shrinks or frees its memory.
-    unsafe_slice: function (self) slice: UnsafeSlice[T] {
+    unsafe_slice: function (self: readonly MemoryView[T]) slice: UnsafeSlice[T] {
         self.check()
         slice = self.memory.slice(Range.of(self.front, self.back))
     }
 
-    @format: function (self, out: ref Formatter) nothing {
+    @format: function (self: readonly MemoryView[T], out: ref Formatter) nothing {
         out.write_bytes("[")
 
         index: Int = 0

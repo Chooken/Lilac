@@ -13,7 +13,7 @@ Gathered: structure {
 
     /// The text's bytes, valid UTF-8, valid while this value stays in
     /// place and unchanged.
-    bytes: function (self) UnsafeSlice[Byte] =>
+    bytes: function (self: readonly Gathered) UnsafeSlice[Byte] =>
         if self.in_place then Memory.byte_buffer_to_slice(self.literal) else self.copy.byte_slice()
 }
 

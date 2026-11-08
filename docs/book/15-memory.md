@@ -320,7 +320,7 @@ Evens: scoped structure {
     }
 }
 
-evens_of: function (numbers: ref List[Int]) Evens => Evens { view = numbers.view() }
+evens_of: function (numbers: readonly List[Int]) Evens => Evens { view = numbers.view() }
 
 main: function () nothing {
     numbers: List[Int] = List[Int].new()
@@ -328,7 +328,7 @@ main: function () nothing {
     numbers.add(4)
     numbers.add(7)
     numbers.add(10)
-    evens: Evens = evens_of(ref numbers)
+    evens: Evens = evens_of(numbers)
     loop if evens.next() -> n: Int {
         print_line($"{n} is even")
     }
@@ -341,8 +341,8 @@ main: function () nothing {
 ```
 
 Lilac also follows what each scoped value borrows. `evens_of` may return a
-view because it borrows from a `ref` parameter, which belongs to the
-caller and outlives the call. A view of a local can't leave its function:
+view because it borrows from a `readonly` parameter, which belongs to
+the caller and outlives the call. A view of a local can't leave its function:
 
 ```lilac
 // does not compile
@@ -370,7 +370,7 @@ error[E080]: `view` cannot borrow `numbers`, which drops when the function retur
   |            |
   |            `numbers` is borrowed here
   |
-  = help: borrow from a `ref` parameter instead: what it points at outlives the call
+  = help: borrow from a `ref` or `readonly` parameter instead: what it points at outlives the call
 ```
 
 Plain `ref` values aren't followed this way yet. As chapter 4 warned, a

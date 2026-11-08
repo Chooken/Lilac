@@ -3,7 +3,7 @@
 //! the bindings: these stand in for the standard headers, written from
 //! Clang's predefined macros so they suit every target.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 const STDDEF: &str = "\
@@ -11,8 +11,12 @@ const STDDEF: &str = "\
 #define LILAC_STDDEF_H
 typedef __SIZE_TYPE__ size_t;
 typedef __PTRDIFF_TYPE__ ptrdiff_t;
+#ifdef __cplusplus
+#define NULL nullptr
+#else
 typedef __WCHAR_TYPE__ wchar_t;
 #define NULL ((void *)0)
+#endif
 #define offsetof(type, member) __builtin_offsetof(type, member)
 #endif
 ";
@@ -87,9 +91,11 @@ typedef __UINTMAX_TYPE__ uintmax_t;
 const STDBOOL: &str = "\
 #ifndef LILAC_STDBOOL_H
 #define LILAC_STDBOOL_H
+#ifndef __cplusplus
 #define bool _Bool
 #define true 1
 #define false 0
+#endif
 #define __bool_true_false_are_defined 1
 #endif
 ";
@@ -220,6 +226,56 @@ const MATH: &str = "\
 #endif
 ";
 
+const SAL: &str = "#ifndef LILAC_SAL_H
+#define LILAC_SAL_H
+#define _Check_return_
+#define _In_bytecount_(size)
+#define _Inout_z_cap_(size)
+#define _Out_bytecap_(size)
+#define _Out_cap_(size)
+#define _Out_z_bytecap_(size)
+#define _Out_z_cap_(size)
+#define _Printf_format_string_
+#define _Scanf_format_string_impl_
+#endif
+";
+
+const PROCESS: &str = "#ifndef LILAC_PROCESS_H
+#define LILAC_PROCESS_H
+#include <stdint.h>
+uintptr_t __stdcall _beginthreadex(void *security, unsigned stack_size,
+    unsigned (__stdcall *start)(void *), void *argument, unsigned flags,
+    unsigned *thread);
+void __stdcall _endthreadex(unsigned code);
+#endif
+";
+
+const FEATURES: &str = "#ifndef LILAC_FEATURES_H
+#define LILAC_FEATURES_H
+#define __GLIBC__ 2
+#define __GLIBC_MINOR__ 28
+#endif
+";
+
+const ENDIAN: &str = "#ifndef LILAC_ENDIAN_H
+#define LILAC_ENDIAN_H
+#define __LITTLE_ENDIAN __ORDER_LITTLE_ENDIAN__
+#define __BIG_ENDIAN __ORDER_BIG_ENDIAN__
+#define __BYTE_ORDER __BYTE_ORDER__
+#define LITTLE_ENDIAN __LITTLE_ENDIAN
+#define BIG_ENDIAN __BIG_ENDIAN
+#define BYTE_ORDER __BYTE_ORDER
+#endif
+";
+
+/// The one intrinsic an inline function of SDL's calls on Windows, for
+/// the C layout test (the bindings parse no function bodies).
+const INTRIN: &str = "#ifndef LILAC_INTRIN_H
+#define LILAC_INTRIN_H
+unsigned char _BitScanReverse(unsigned long *index, unsigned long mask);
+#endif
+";
+
 const TARGET_CONDITIONALS: &str = "\
 #ifndef LILAC_TARGET_CONDITIONALS_H
 #define LILAC_TARGET_CONDITIONALS_H
@@ -275,9 +331,16 @@ const HEADERS: &[(&str, &str)] = &[
     ("malloc.h", STDLIB),
     ("alloca.h", ALLOCA),
     ("math.h", MATH),
+    // Windows: the annotations SDL uses, and the C runtime's threads.
+    ("sal.h", SAL),
+    ("process.h", PROCESS),
+    // Linux: the byte order, and the C library's version (Slang's).
+    ("endian.h", ENDIAN),
+    ("features.h", FEATURES),
     ("TargetConditionals.h", TARGET_CONDITIONALS),
     ("AvailabilityMacros.h", AVAILABILITY_MACROS),
-    // Intrinsics: a binding has no use for them, so they declare nothing.
+    // Intrinsics: a binding has no use for them, so they declare nothing
+    // an inline function does not call.
     ("immintrin.h", ""),
     ("xmmintrin.h", ""),
     ("emmintrin.h", ""),
@@ -286,10 +349,22 @@ const HEADERS: &[(&str, &str)] = &[
     ("smmintrin.h", ""),
     ("nmmintrin.h", ""),
     ("mmintrin.h", ""),
-    ("intrin.h", ""),
+    ("intrin.h", INTRIN),
     ("arm_neon.h", ""),
     ("arm64_neon.h", ""),
 ];
+
+/// Writes the stub C headers into `dir`, made if missing: the C library
+/// the headers are read over (`-nostdinc -isystem dir`), so a C layout
+/// test compiles over the same declarations the bindings were made from.
+pub fn write_stub_headers(dir: &Path) -> Result<(), String> {
+    let failed = |error: std::io::Error| format!("cannot write `{}`: {error}", dir.display());
+    std::fs::create_dir_all(dir).map_err(failed)?;
+    for (name, text) in HEADERS {
+        std::fs::write(dir.join(name), text).map_err(failed)?;
+    }
+    Ok(())
+}
 
 /// A scratch folder holding the stub headers and the generator's own C
 /// files, removed when dropped.
@@ -309,11 +384,7 @@ impl Scratch {
         ));
         let _ = std::fs::remove_dir_all(&dir);
         let scratch = Self { dir };
-        let include = scratch.include();
-        std::fs::create_dir_all(&include).map_err(|error| scratch.failed(&error))?;
-        for (name, text) in HEADERS {
-            std::fs::write(include.join(name), text).map_err(|error| scratch.failed(&error))?;
-        }
+        write_stub_headers(&scratch.include())?;
         Ok(scratch)
     }
 

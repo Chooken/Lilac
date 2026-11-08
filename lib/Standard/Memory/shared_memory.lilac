@@ -36,13 +36,13 @@ SharedMemory[T]: structure {
         } as ref SharedHeader[T]
     }
 
-    slice: function (self) slice: UnsafeSlice[T] {
+    slice: function (self: readonly SharedMemory[T]) slice: UnsafeSlice[T] {
         slice = self.ptr.data
     }
 
-    get_reference_count: function (self) Int => self.ptr.strong_references.get()
+    get_reference_count: function (self: readonly SharedMemory[T]) Int => self.ptr.strong_references.get()
 
-    has_single_owner: function (self) Bool => self.ptr.strong_references.get() == 1 as Int
+    has_single_owner: function (self: readonly SharedMemory[T]) Bool => self.ptr.strong_references.get() == 1 as Int
 
     resize: function (self, new_size: Int) nothing {
 

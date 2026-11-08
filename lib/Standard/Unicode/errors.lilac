@@ -12,7 +12,7 @@ Utf8ErrorKind: either {
     /// A continuation byte (`80..BF`) where a sequence should start.
     UnexpectedContinuation
 
-    @format: function (self, out: ref Formatter) nothing {
+    @format: function (self: readonly Utf8ErrorKind, out: ref Formatter) nothing {
         match self {
             .Truncated => out.write_bytes("Truncated")
             .Overlong => out.write_bytes("Overlong")

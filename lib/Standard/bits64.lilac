@@ -117,7 +117,7 @@ Bits64: structure {
     @conversion: function (from: Bits64) @bit64 => from.data
 
     /// Every bit, most significant first, after `0b`: `0b0000000000000000000000000000000000000000000000000000000000000101`.
-    @format: function (self, out: ref Formatter) nothing {
+    @format: function (self: readonly Bits64, out: ref Formatter) nothing {
         write_bits(out, self.data, 0x40)
     }
 

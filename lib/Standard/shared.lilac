@@ -37,7 +37,7 @@ Shared[T]: structure {
 
     /// The shared value. Every owner sees the same value, so a change
     /// through one is seen through all of them.
-    value: function (self) value: ref T {
+    value: function (self: readonly Shared[T]) value: ref T {
         value = ref self.ptr.data
     }
 

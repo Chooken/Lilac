@@ -10,15 +10,15 @@ Range: structure {
     of: function (from: Int, to: Int) Range => Range { from = from to = to }
 
     /// The first integer covered.
-    min: function (self) Int => Int.min(self.from, self.to)
+    min: function (self: readonly Range) Int => Int.min(self.from, self.to)
 
     /// One past the last integer covered.
-    max: function (self) Int => Int.max(self.from, self.to)
+    max: function (self: readonly Range) Int => Int.max(self.from, self.to)
 
     /// How many integers are covered.
-    length: function (self) Int => self.max() - self.min()
+    length: function (self: readonly Range) Int => self.max() - self.min()
 
-    @format: function (self, out: ref Formatter) nothing {
+    @format: function (self: readonly Range, out: ref Formatter) nothing {
         out.write($"{self.from}..{self.to}")
     }
 }

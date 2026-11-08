@@ -11,5 +11,5 @@ These declarations of the headers have no binding: write what a program needs by
 - `Lib_Packed`: its field `a` is a bitfield; bound as opaque bytes
 - `Lib_WindowHandle`: a pointer typedef: write `ref Lib_Window`
 - `Lib_Precise`: its result is `long double`
-- `Lib_Twice`: a `static inline` function
+- `Lib_Twice`: an inline function
 - `Lib_Global`: a variable (Lilac has no `extern` variables)

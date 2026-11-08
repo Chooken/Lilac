@@ -35,7 +35,7 @@ Reader: structure {
 
     /// A reader over `target`, through `table`: for a type with no
     /// `READER_TABLE`, or one with several ways to read.
-    over[T]: function (target: ref T, table: ref ReaderTable[T]) reader: Reader {
+    over[T]: function (target: ref T, table: readonly ReaderTable[T]) reader: Reader {
         // Every slot of a table is a `ref`, so the erased layout is the
         // same for every `T`.
         reader = Reader {

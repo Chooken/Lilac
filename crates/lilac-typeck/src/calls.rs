@@ -7,7 +7,7 @@
 
 use lilac_ast::{Expr, Type as AstType};
 use lilac_error::{codes, Diagnostic, ErrorGuaranteed};
-use lilac_hir::intrinsics::{Intrinsic, Slot};
+use lilac_hir::intrinsics::{AtomicOp, Intrinsic, Slot};
 use lilac_hir::{FuncKey, HirCallee, HirExpr, HirExprKind, MemberReceiver, SemanticKind};
 use lilac_resolve::{DefId, DefKind};
 use lilac_span::Span;
@@ -17,6 +17,7 @@ use crate::body::{local_expr, FnCx};
 use crate::expr::{tail_span, Receiver};
 use crate::literals::is_foldable_literal;
 use crate::paths::shadowed_alias_note;
+use crate::readonly::borrow;
 use crate::sigs::NEGATE_HOOK;
 use crate::{Checker, Hook, Requirement};
 
@@ -33,6 +34,28 @@ pub(crate) enum Called {
     },
     /// The call shape produced a plain value.
     Value(HirExpr),
+}
+
+impl Called {
+    /// A call given a readonly reference hands back readonly references:
+    /// each `ref` out may point into what it was given (`readonly.rs`).
+    fn inherit_readonly(self) -> Self {
+        match self {
+            Self::Call {
+                callee,
+                args,
+                mut outs,
+            } => {
+                if args.iter().any(|arg| arg.ty.is_readonly) {
+                    for out in &mut outs {
+                        *out = out.with_readonly(true);
+                    }
+                }
+                Self::Call { callee, args, outs }
+            }
+            value @ Self::Value(_) => value,
+        }
+    }
 }
 
 impl Checker<'_> {
@@ -76,7 +99,22 @@ impl Checker<'_> {
         )))
     }
 
+    /// A call: its `ref` outs are readonly when it was given a readonly
+    /// ([`Called::inherit_readonly`]).
     pub(crate) fn check_call(
+        &mut self,
+        fcx: &mut FnCx,
+        callee: &Expr,
+        generic_args: &[AstType],
+        args: &[Expr],
+        span: Span,
+        expected: Option<TypeId>,
+    ) -> Result<Called, ErrorGuaranteed> {
+        self.check_callee_call(fcx, callee, generic_args, args, span, expected)
+            .map(Called::inherit_readonly)
+    }
+
+    fn check_callee_call(
         &mut self,
         fcx: &mut FnCx,
         callee: &Expr,
@@ -672,17 +710,28 @@ impl Checker<'_> {
                 );
             return Err(self.callee_failed(fcx, args, error));
         }
+        // A bare `self` may change the receiver; `self: readonly T` only
+        // reads it, so a readonly one may be passed.
+        let reads = first.is_some_and(|first| first.is_readonly);
         let receiver = if takes_value {
             self.auto_deref(receiver)
         } else if receiver.ty.is_ref {
             receiver
         } else {
-            HirExpr {
-                ty: TypeRef::reference(base.id),
-                span: receiver.span,
-                kind: HirExprKind::RefOf(Box::new(receiver)),
-            }
+            borrow(receiver)
         };
+        if !takes_value && !reads && receiver.ty.is_readonly {
+            // The receiver's type as its methods write it: `List[T]`.
+            let decl = self.res.def(def);
+            let owner = if decl.generic_params.is_empty() {
+                decl.name.clone()
+            } else {
+                format!("{}[{}]", decl.name, decl.generic_params.join(", "))
+            };
+            let name_span = tail_span(member_span, field);
+            let error = self.readonly_receiver(fcx, &receiver, field, &owner, name_span);
+            return Err(self.callee_failed(fcx, args, error));
+        }
         self.func_call(
             fcx,
             member,
@@ -834,7 +883,7 @@ impl Checker<'_> {
             span,
             expected,
         );
-        match called {
+        match called.map(Called::inherit_readonly) {
             // It cannot fail here (`func_call`), so its one out is the value.
             Ok(Called::Call { callee, args, outs }) => HirExpr {
                 ty: outs.first().copied().unwrap_or(TypeRef::ERROR),
@@ -1071,6 +1120,7 @@ impl Checker<'_> {
                 .zip(&probed)
                 .all(|(param, got)| match got {
                     None => true,
+                    Some(got) if param.is_readonly => got.id == param.id,
                     Some(got) if param.is_ref => got.is_ref && got.id == param.id,
                     Some(got) => got.id == param.id,
                 })
@@ -1097,10 +1147,17 @@ impl Checker<'_> {
                 failed = true;
                 continue;
             }
-            if param.is_ref && !value.ty.is_ref {
-                self.mismatch(*param, value.ty, span, arg.span());
-                failed = true;
-                continue;
+            if param.is_ref && !param.is_readonly {
+                if !value.ty.is_ref {
+                    self.mismatch(*param, value.ty, span, arg.span());
+                    failed = true;
+                    continue;
+                }
+                if value.ty.is_readonly && value.ty.id == param.id {
+                    self.readonly_as_ref(Some(fcx), &value, span);
+                    failed = true;
+                    continue;
+                }
             }
             let value = self.coerce(value, *param, span);
             failed |= value.ty.is_error();
@@ -1133,8 +1190,8 @@ impl Checker<'_> {
                 failed = true;
                 continue;
             }
-            let fits = if param.is_ref {
-                value.ty == *param
+            let fits = if param.is_ref && !param.is_readonly {
+                value.ty.is_ref && value.ty.id == param.id
             } else {
                 value.ty.id == param.id
             };
@@ -1143,7 +1200,14 @@ impl Checker<'_> {
                 failed = true;
                 continue;
             }
-            let value = if param.is_ref {
+            let value = if param.is_readonly {
+                self.readonly_arg(value, *param, span)
+            } else if param.is_ref {
+                if value.ty.is_readonly {
+                    self.readonly_as_ref(Some(fcx), &value, span);
+                    failed = true;
+                    continue;
+                }
                 value
             } else {
                 self.auto_deref(value)
@@ -1240,6 +1304,11 @@ impl Checker<'_> {
         if failed {
             // `intrinsic_arg` reported it.
             return Err(self.diags.already_reported());
+        }
+        // Every atomic but a load changes what its `ref` points to.
+        let writes = matches!(intrinsic, Intrinsic::Atomic(op, ..) if op != AtomicOp::Load);
+        if let Some(pointer) = checked.first().filter(|arg| writes && arg.ty.is_readonly) {
+            return Err(self.readonly_write(fcx, pointer, name));
         }
         let outs = match signature.result {
             None => Vec::new(),
