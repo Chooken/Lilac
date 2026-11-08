@@ -1177,6 +1177,17 @@
   the doc as `documentation`. `@array` and `@format_args` show their
   shape (`handlers::TYPE_CONSTRUCTORS`, which completion lists after `@`
   too).
+- Doc comments (`docs.rs`, `docs/doc-comments.md`): before a hover,
+  completion item or signature help shows a `///` doc
+  (`docs::markdown`), a fence with no language and an indented code
+  block (after a blank line, outside a list) become `lilac` fences, and
+  each link to a declaration (`[List.add]`, ``[`top`]``: a path outside
+  code, not after a name, not followed by `(`, `[` or `:`; `docs::links`)
+  resolved by `Resolved::doc_link` (a member of the doc's own type
+  first, then the file's alias, visible name or namespace, then members
+  step by step) gets a `file:…#Lline,column` target. One that names
+  nothing stays as written and is a faded hint (`hints.rs`,
+  `docs::link_span` maps it back through the `///`s).
 - Editing (`complete.rs`, `actions.rs`): completion and signature help
   run before the edit is compiled, so the context is read from the
   document's current tokens (`context.rs`: `Context` lexes it, and answers

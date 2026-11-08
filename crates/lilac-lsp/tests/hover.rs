@@ -417,3 +417,48 @@ main: function () nothing {
     shutdown(&client);
     handle.join().expect("server thread");
 }
+
+/// A doc's links to declarations (`[Stack.push]`, ``[`top`]``, a member
+/// of the doc's own type by its bare name) aim at the declaration's line,
+/// a link that names nothing and Markdown's own links stay as written, and
+/// a fence with no language is a `lilac` one.
+#[test]
+fn hover_docs_link_declarations_and_default_fences() {
+    let (client, handle) = start_server();
+    initialize(&client);
+    let uri = Url::parse("file:///c:/main.lilac").expect("uri");
+    let text = "\
+/// A pile. Add with [Stack.push], read with [`top`],
+/// see [nowhere] or [the site](https://example.com).
+///
+/// ```
+/// s: Stack = Stack { count: 0x0 }
+/// ```
+Stack: structure {
+    count: @bit32
+    push: function (self) nothing {
+    }
+    top: function (self) value: @bit32 {
+        value = self.count
+    }
+}
+main: function () nothing {
+    s: Stack = Stack { count: 0x0 }
+}
+";
+    did_open(&client, &uri, text);
+    let _ = publish_for(&client, &uri);
+    let hover = hover_at(&client, &uri, 15, 8).expect("hover present");
+    let HoverContents::Markup(markup) = hover.contents else {
+        panic!("markup: {hover:?}");
+    };
+    let doc = markup.value.split("---\n\n").nth(1).expect("doc");
+    assert_eq!(
+        doc,
+        "A pile. Add with [Stack.push](file:///c:/main.lilac#L9,5), read with \
+         [`top`](file:///c:/main.lilac#L11,5),\nsee [nowhere] or \
+         [the site](https://example.com).\n\n```lilac\ns: Stack = Stack { count: 0x0 }\n```"
+    );
+    shutdown(&client);
+    handle.join().expect("server thread");
+}

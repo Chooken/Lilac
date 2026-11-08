@@ -11,6 +11,8 @@ use lilac_hir::intrinsics::Intrinsic;
 use lilac_resolve::{DefId, DefKind, Resolved};
 use lilac_ty::{TypeKind, TypeRef, Types};
 
+use crate::index::Retained;
+
 /// A rendered declaration and where each parameter is in it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Rendered {
@@ -250,12 +252,17 @@ pub fn markdown(text: &str, context: Option<&str>, doc: Option<&str>) -> String 
     out
 }
 
-/// `def`'s hover Markdown (its whole declaration, context and doc).
+/// `def`'s hover Markdown (its whole declaration, context and doc, as
+/// [`crate::docs::markdown`] shows it).
 #[must_use]
-pub fn item_markdown(resolved: &Resolved, def: DefId) -> String {
+pub fn item_markdown(retained: &Retained, resolved: &Resolved, def: DefId) -> String {
     let rendered = declaration(resolved, def, MAX_SLOTS);
-    let doc = resolved.def(def).doc.as_ref().map(|doc| doc.text.as_str());
-    markdown(&rendered.text, context(resolved, def).as_deref(), doc)
+    let doc = crate::docs::markdown(retained, resolved, def);
+    markdown(
+        &rendered.text,
+        context(resolved, def).as_deref(),
+        doc.as_deref(),
+    )
 }
 
 /// A declaration being written, with its parameters' UTF-16 ranges.

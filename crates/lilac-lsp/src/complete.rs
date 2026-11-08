@@ -289,7 +289,7 @@ impl<'a> Scope<'a> {
         Some(Entry {
             label: info.name.clone(),
             kind,
-            documentation: resolved.def(id).doc.as_ref().map(|doc| doc.text.clone()),
+            documentation: crate::docs::markdown(self.retained, resolved, id),
             detail: Some(render::declaration(resolved, id, 0).text),
         })
     }
@@ -708,7 +708,7 @@ pub fn signature_help(
         Some(receiver) => scope.step(receiver, method)?,
     };
     let resolved = &scope.analysis.resolved;
-    let doc_of = |def: DefId| resolved.def(def).doc.as_ref().map(|doc| doc.text.clone());
+    let doc_of = |def: DefId| crate::docs::markdown(scope.retained, resolved, def);
     let types = &scope.analysis.types;
     match named {
         Named::Item(def) if resolved.def(def).func().is_some() => {

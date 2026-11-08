@@ -137,7 +137,7 @@ SDL_Event: tagless either {
     eightbyte, both ways), union cases in `c_abi.rs` (alone and in
     structures, every target) and `c_conformance.rs`.
 
-## Step 3: doc comments (M)
+## Step 3: doc comments (M, done)
 
 `///` text already reaches the hover as Markdown, so fences and tables
 render. What's missing:
@@ -157,6 +157,14 @@ render. What's missing:
   for `Returns`, `Since` and `See also` sections, written down in
   `docs/doc-comments.md` so generated and hand-written docs agree.
 - A `lilac doc` HTML site is its own later plan.
+
+As built: `crates/lilac-lsp/src/docs.rs` finds the links
+(`docs::links`) and rewrites the doc (`docs::markdown`) for the hover,
+completion and signature help; `Resolved::doc_link` resolves a path; an
+unresolved link is a faded hint. Indented code blocks are shown as
+`lilac` fences too, since `Standard`'s examples are written that way.
+The conventions are `docs/doc-comments.md`. Checked examples and
+`lilac doc` are still later.
 
 ## Step 4: `lilac-bindgen` (L, about two weeks)
 

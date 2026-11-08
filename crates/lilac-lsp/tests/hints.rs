@@ -221,3 +221,33 @@ fn fail_ends_a_block_and_captures_are_locals() {
         published.diagnostics
     );
 }
+
+#[test]
+fn a_doc_link_that_names_nothing_is_faded() {
+    let uri = Url::parse("file:///c:/hints/docs.lilac").expect("uri");
+    let text = "\
+/// Like [main], not [Missing.thing] or [`List[T]`].
+///  Nor `[in.code]`, but [gone].
+main: function () nothing {
+}
+";
+    let published = published(None, &uri, text);
+    let ranges: Vec<_> = published
+        .diagnostics
+        .iter()
+        .map(|diagnostic| (diagnostic.range, diagnostic.message.clone()))
+        .collect();
+    let at = |line, start, end| {
+        lsp_types::Range::new(
+            lsp_types::Position::new(line, start),
+            lsp_types::Position::new(line, end),
+        )
+    };
+    assert_eq!(
+        ranges,
+        vec![
+            (at(0, 21, 36), "`Missing.thing` names nothing".to_owned()),
+            (at(1, 26, 32), "`gone` names nothing".to_owned()),
+        ]
+    );
+}

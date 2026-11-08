@@ -34,6 +34,7 @@ pub mod compile;
 pub mod complete;
 pub mod context;
 pub mod convert;
+pub mod docs;
 pub mod documents;
 pub mod fs;
 pub mod handlers;

@@ -397,6 +397,43 @@ impl Resolved {
     pub fn member(&self, owner: DefId, name: &str) -> Option<DefId> {
         self.def(owner).members.get(name).copied()
     }
+
+    /// What a link `[path]` in `def`'s doc comment names (`[List.add]`,
+    /// `[Io.print]`, `[add]`): the head is a member of the type the doc is
+    /// in (`def` itself, or its owner), else what the head names in `def`'s
+    /// file (an alias, a visible name, a namespace by reach), and each
+    /// later segment a member of the type or namespace before it. A
+    /// namespace may be the answer; a hook or a generic argument never is.
+    #[must_use]
+    pub fn doc_link(&self, def: DefId, path: &str) -> Option<Segment> {
+        let data = self.def(def);
+        let mut segments = path.split('.');
+        let head = segments.next()?;
+        let owner = if data.is_type() {
+            Some(def)
+        } else {
+            data.parent
+        };
+        let mut at = if let Some(member) = owner.and_then(|owner| self.member(owner, head)) {
+            Segment::Def(member)
+        } else if let Some(ns) = self.alias(data.file, head) {
+            Segment::Ns(ns)
+        } else if let Some(Lookup::One(id)) = self.lookup(data.file, head) {
+            Segment::Def(*id)
+        } else {
+            Segment::Ns(self.namespace_named(data.ns, head)?)
+        };
+        for segment in segments {
+            at = match at {
+                Segment::Ns(ns) => self.ns_member(ns, segment, data.ns)?,
+                Segment::Def(id) if self.def(id).is_type() => {
+                    Segment::Def(self.member(id, segment)?)
+                }
+                Segment::Def(_) => return None,
+            };
+        }
+        Some(at)
+    }
 }
 
 /// Resolves a loaded project. `programs` pairs each file with its AST.

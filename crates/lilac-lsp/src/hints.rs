@@ -13,6 +13,7 @@ use lilac_span::Span;
 use lsp_types::{Diagnostic as LspDiagnostic, DiagnosticSeverity, DiagnosticTag};
 
 use crate::convert::span_range;
+use crate::docs;
 use crate::index::Retained;
 
 /// One faded hint: where, and what it says.
@@ -96,6 +97,7 @@ pub fn hints(retained: &Retained) -> Vec<Hint> {
     }
 
     unused_private_items(retained, &mut hints);
+    unresolved_doc_links(retained, &mut hints);
 
     // The rest of a block after `return`, `break`, `continue`, `@panic` or
     // `@trap`.
@@ -155,6 +157,34 @@ fn unused_private_items(retained: &Retained, hints: &mut Vec<Hint>) {
                 span: def.name_span,
                 message: format!("`{}` is never used", def.name),
             });
+        }
+    }
+}
+
+/// Doc links (`[List.add]`) that name nothing: left as written in the
+/// hover, faded here. A link to a namespace names something.
+fn unresolved_doc_links(retained: &Retained, hints: &mut Vec<Hint>) {
+    let Some(analysis) = retained.session.analysis() else {
+        return;
+    };
+    let resolved = &analysis.resolved;
+    for id in resolved.ids() {
+        let Some(doc) = resolved.def(id).doc.as_ref() else {
+            continue;
+        };
+        let Some(source) = retained.session.source_map.file(doc.span.file) else {
+            continue;
+        };
+        for link in docs::links(&doc.text) {
+            if resolved.doc_link(id, &link.path).is_some() {
+                continue;
+            }
+            if let Some(span) = docs::link_span(&source.src, doc, &link) {
+                hints.push(Hint {
+                    span,
+                    message: format!("`{}` names nothing", link.path),
+                });
+            }
         }
     }
 }

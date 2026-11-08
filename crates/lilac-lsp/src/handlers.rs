@@ -142,7 +142,7 @@ pub(crate) fn contains(span: Span, byte: usize) -> bool {
 /// Renders a hover for a resolved item use.
 fn item_hover(retained: &Retained, def: DefId) -> Option<String> {
     let analysis = retained.session.analysis()?;
-    Some(render::item_markdown(&analysis.resolved, def))
+    Some(render::item_markdown(retained, &analysis.resolved, def))
 }
 
 /// Renders a hover for a bare expression (its type). A hole's whole value
