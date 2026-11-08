@@ -1,0 +1,103 @@
+// Tagless eithers (C interop plan step 2): a C union, every payload at
+// offset 0 and no tag. `T.name(value)` builds one (the other bytes zero),
+// and each payload is a field: read, assigned, assigned in part and
+// borrowed. Globals encode it, and a structure holds one by value.
+
+using Standard
+using Standard.Testing
+
+KeyEvent: structure {
+    type: Uint32
+    key: Uint32
+    down: Uint8
+}
+
+MouseEvent: structure {
+    type: Uint32
+    x: Float32
+    y: Float32
+}
+
+Event: tagless either {
+    type: Uint32
+    key: KeyEvent
+    mouse: MouseEvent
+    padding: @array(Uint8, 16)
+}
+
+Word: tagless either {
+    whole: Uint32
+    halves: @array(Uint16, 2)
+    bytes: @array(Uint8, 4)
+}
+
+Holder: structure {
+    before: Uint8
+    event: Event
+    after: Uint8
+}
+
+key_global: Event = Event.key(KeyEvent { type = 0x300, key = 0x41, down = 0x1 })
+
+// The byte at `offset` of `value`.
+byte_at: function (value: ref Event, offset: @bit_native) byte: @bit8 {
+    byte = @load_u8(value as ref unknown as ref @bit8, offset)
+}
+
+press: function (key: ref KeyEvent) nothing {
+    key.down = 0x1
+}
+
+test "sizes" {
+    expect(@size_of(Event) == 0x10)
+    expect(@align_of(Event) == 0x4)
+    expect(@size_of(Word) == 0x4)
+    expect(@size_of(Holder) == 0x18)
+}
+
+test "building zeroes the rest" {
+    event: Event = Event.type(0x100)
+    expect_equal[Uint32](event.type, 0x100)
+    expect(byte_at(ref event, 0x1) == 0x1)
+    expect(byte_at(ref event, 0x4) == 0x0)
+    expect(byte_at(ref event, 0xF) == 0x0)
+    tagged: Event = .mouse(MouseEvent { type = 0x400, x = 1.5, y = 2.0 })
+    expect_equal[Uint32](tagged.type, 0x400)
+    expect_equal[Float32](tagged.mouse.y, 2.0)
+}
+
+test "payloads overlay" {
+    event: Event = Event.key(KeyEvent { type = 0x300, key = 0x41, down = 0x0 })
+    expect_equal[Uint32](event.type, 0x300)
+    expect_equal[Uint32](event.mouse.type, 0x300)
+    expect_equal[Uint8](@array_at(ref event.padding, 0x4), 65)
+    word: Word = Word.whole(0x11223344)
+    expect_equal[Uint8](@array_at(ref word.bytes, 0x0), 0x44)
+    expect_equal[Uint16](@array_at(ref word.halves, 0x1), 0x1122)
+}
+
+test "assigning" {
+    event: Event = Event.type(0x0)
+    event.key = KeyEvent { type = 0x301, key = 0x20, down = 0x0 }
+    expect_equal[Uint32](event.type, 0x301)
+    event.key.key = 0x21
+    expect_equal[Uint32](event.key.key, 0x21)
+    press(ref event.key)
+    expect_equal[Uint8](event.key.down, 1)
+    event.type = 0x302
+    expect_equal[Uint32](event.key.type, 0x302)
+    expect_equal[Uint32](event.key.key, 0x21)
+}
+
+test "globals and holders" {
+    expect_equal[Uint32](key_global.type, 0x300)
+    expect_equal[Uint32](key_global.key.key, 0x41)
+    expect_equal[Uint8](key_global.key.down, 1)
+    holder: Holder = Holder { before = 0x7, event = Event.type(0x5), after = 0x9 }
+    expect_equal[Uint32](holder.event.type, 0x5)
+    holder.event.key.key = 0x6
+    expect_equal[Uint32](holder.event.key.key, 0x6)
+    expect_equal[Uint8](holder.after, 9)
+    copy: Event = holder.event
+    expect(copy == holder.event)
+}

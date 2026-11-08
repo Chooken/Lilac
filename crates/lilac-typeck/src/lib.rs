@@ -32,6 +32,7 @@ mod reflect;
 mod sigs;
 mod sink;
 mod suggest;
+mod tags;
 mod testing;
 mod types;
 
@@ -315,6 +316,9 @@ pub(crate) struct Checker<'a> {
     pub arrays: Vec<(TypeId, Span)>,
     /// The types in [`Checker::arrays`].
     pub noted_arrays: HashSet<TypeId>,
+    /// Concrete `tagless either` types laid out so far, with their
+    /// definitions, for the payload hook check.
+    pub(crate) unions: Vec<(TypeId, DefId)>,
     /// Function and array types `ensure_type` has made sure of (objects and
     /// enums are in [`Checker::type_states`]).
     pub ensured: HashSet<TypeId>,
@@ -438,6 +442,7 @@ impl<'a> Checker<'a> {
             alias_stack: Vec::new(),
             arrays: Vec::new(),
             noted_arrays: HashSet::new(),
+            unions: Vec::new(),
             ensured: HashSet::new(),
             const_types: HashMap::new(),
             out: HirProgram::default(),

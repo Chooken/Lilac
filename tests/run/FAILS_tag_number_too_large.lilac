@@ -1,0 +1,10 @@
+// expect-error: E060
+// expect-stderr: error[E060]: tag number 256 does not fit in `@bit8`
+// A tag number must fit the declared tag type.
+
+Kind: either(@bit8) {
+    A = 0xFF
+    B
+}
+
+main: function () nothing {}

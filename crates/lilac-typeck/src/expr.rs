@@ -1946,6 +1946,19 @@ impl Checker<'_> {
             return self.array_literal(object, fields, span);
         }
         let display = self.show_id(object.id);
+        if self.is_union(object.id) {
+            self.diags.emit(
+                Diagnostic::error(
+                    codes::E010,
+                    format!("`{display}` is a `tagless either`, not a structure"),
+                )
+                .label(span, true, "built with `{ ... }`")
+                .help(format!(
+                    "build one payload instead: `{display}.name(value)`"
+                )),
+            );
+            return self.struct_lit_failed(fcx, fields, span);
+        }
         let Some(layout) = self.fields_of(object.id) else {
             self.diags.emit(
                 Diagnostic::error(codes::E010, format!("`{display}` is not a structure")).label(

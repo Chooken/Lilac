@@ -180,12 +180,9 @@ impl Lower<'_> {
                 let slots = layout.slots();
                 let offsets = self.offsets(ty);
                 let tag = slots[0].1;
-                let tag_width = match self.lir_ty(tag) {
-                    LirTy::Bit(width) => u32::from(width),
-                    _ => 8,
-                };
+                let tag_width = self.int_width(tag).unwrap_or(8);
                 self.encode(
-                    &Value::Int(u64::from(*index), tag_width),
+                    &Value::Int(layout.tag_number(*index), tag_width),
                     tag,
                     at + offsets[0],
                     scalars,
@@ -197,6 +194,12 @@ impl Lower<'_> {
                     if let (Some((_, ty)), Some(offset)) = (slots.get(field), offsets.get(field)) {
                         self.encode(payload, *ty, at + offset, scalars, addresses);
                     }
+                }
+            }
+            // A `tagless either`'s payload at 0; the rest stays zero.
+            (Value::Variant(index, Some(payload)), Some(Layout::Union { variants })) => {
+                if let Some((_, ty)) = variants.get(*index as usize) {
+                    self.encode(payload, *ty, at, scalars, addresses);
                 }
             }
             // A zeroed array literal (`@array(T, N) {}`) leaves its zeros.

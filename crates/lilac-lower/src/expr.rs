@@ -236,6 +236,11 @@ impl Lower<'_> {
             HirExprKind::Variant { index, payload } => {
                 self.variant_value(state, func, expr, *index, payload.as_deref())
             }
+            HirExprKind::Tag(either) => self.tag_value(state, func, either, expr.ty, span),
+            HirExprKind::IsTag { number, either } => {
+                self.is_tag_value(state, func, number, TypeRef::value(*either), span)
+            }
+            HirExprKind::FromTag(number) => self.build_from_tag(state, func, number, expr.ty, span),
             HirExprKind::Call { callee, args, rest } => {
                 self.call_value(state, func, expr, callee, args, rest)
             }
@@ -507,24 +512,29 @@ impl Lower<'_> {
             place: place.clone(),
             span,
         });
-        let Some(Layout::Enum { tag, .. }) = self.layout(expr.ty.id) else {
-            lilac_error::bug!(span, "variant of a non-either");
-        };
-        let tag_ty = self.lir_ty(TypeRef::value(*tag));
-        let reg = state.reg();
-        state.emit(LirInst::Const {
-            dst: reg.clone(),
-            value: LirConst::Int(u64::from(index)),
-            ty: tag_ty,
-            span,
-        });
-        state.emit(LirInst::StoreField {
-            value: LirOperand::Reg(reg),
-            obj: place.clone(),
-            name: "tag".to_owned(),
-            idx: 0,
-            span,
-        });
+        // A `tagless either` has no tag: the zeroed bytes and the payload.
+        match self.layout(expr.ty.id) {
+            Some(layout @ Layout::Enum { tag, .. }) => {
+                let number = layout.tag_number(index);
+                let tag_ty = self.lir_ty(TypeRef::value(*tag));
+                let reg = state.reg();
+                state.emit(LirInst::Const {
+                    dst: reg.clone(),
+                    value: LirConst::Int(number),
+                    ty: tag_ty,
+                    span,
+                });
+                state.emit(LirInst::StoreField {
+                    value: LirOperand::Reg(reg),
+                    obj: place.clone(),
+                    name: "tag".to_owned(),
+                    idx: 0,
+                    span,
+                });
+            }
+            Some(Layout::Union { .. }) => {}
+            _ => lilac_error::bug!(span, "variant of a non-either"),
+        }
         if let Some(payload) = payload {
             let (field, name) = self.payload_field(expr.ty.id, index);
             let operand = self.read(state, func, payload);

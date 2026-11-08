@@ -78,6 +78,42 @@ the meaning (signed, overflow-checked in debug builds) and the methods.
 `Standard` itself was written this way, and reading it is the best way to
 learn this layer. Start with `lib/Standard/bool.lilac`: it's short.
 
+## Bits and flags
+
+A number has no bits to speak of: `Int` has no and, or or shifts. When you
+want the bits themselves, such as a set of on and off flags, use `Bits8`,
+`Bits16`, `Bits32` or `Bits64`. They hold that many bits and have bit
+operations as methods, and no arithmetic:
+
+```lilac
+using Standard
+using Standard.Io
+
+READABLE: Bits8 => Bits8.bit(0)
+WRITABLE: Bits8 => Bits8.bit(1)
+EXECUTABLE: Bits8 => Bits8.bit(2)
+
+main: function () nothing {
+    mode: Bits8 = READABLE.union(WRITABLE)
+    print_line($"{mode} {mode.contains(WRITABLE)} {mode.contains(EXECUTABLE)}")
+    mode = mode.difference(WRITABLE).set(2)
+    print_line($"{mode} has {mode.count_ones()} bits set")
+    print_line($"{(0b1001 as Bits8).shift_left(4)} {(200 as Uint8).to_bits()}")
+}
+```
+
+```text
+0b00000011 true false
+0b00000101 has 2 bits set
+0b10010000 0b11001000
+```
+
+Every method takes the bits by value and is a `=>`, so masks like
+`READABLE` are constants. A literal is its bits (`0b1001`), `to_bits()`
+turns a number into its bits, and `to_uint8()` or `to_int8()` turns them
+back. A bits value prints as every bit after `0b`; `hex()` and `binary()`
+print it without the leading zeros.
+
 ## Fixed-size arrays
 
 A `List` grows. Sometimes you know the size up front and want the items

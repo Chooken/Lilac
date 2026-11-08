@@ -47,12 +47,19 @@ pub enum ItemKind {
         generic_spans: Vec<Span>,
     },
     /// `name: either { One, Two }` (payload variants like `Some: @bit32`
-    /// make it the single tagged-data type).
+    /// make it the single tagged-data type), or `name: tagless either {
+    /// … }`.
     Enum {
         /// Variant names in order.
         variants: Vec<EnumVariant>,
         /// Methods, hooks, and `private` blocks declared in the enum body.
         members: Vec<Item>,
+        /// The tag's type, `either(@bit32) { … }`; `None` picks the
+        /// smallest bit container holding every tag number.
+        tag_type: Option<Type>,
+        /// Declared `tagless`: a C union, every payload at offset 0 and no
+        /// tag, so it is never matched.
+        tagless: bool,
         /// Generic parameters.
         generic_params: Vec<String>,
         /// Each generic parameter's name span, in order.
@@ -181,6 +188,9 @@ pub struct EnumVariant {
     pub name: String,
     /// Payload type (`None` for payload-less variants).
     pub payload: Option<Type>,
+    /// The explicit tag number, `QUIT = 0x100`; `None` takes the previous
+    /// variant's number plus one (0 for the first).
+    pub tag: Option<Expr>,
     /// Whole-variant span (`name` through the payload type, if any).
     pub span: Span,
     /// Span of the variant name token alone, for semantic tokens.

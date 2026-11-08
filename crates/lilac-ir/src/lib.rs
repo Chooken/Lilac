@@ -81,6 +81,8 @@ pub enum LirLayoutKind {
     /// field is a payload at one shared offset
     /// ([`lilac_layout::tagged_layout`]).
     Tagged,
+    /// A C union: every field at offset 0 ([`lilac_layout::union_layout`]).
+    Union,
 }
 
 /// One field of a [`LirLayout`].
@@ -154,6 +156,7 @@ impl LirLayout {
                 .ok_or_else(|| LayoutError::BadTag(tag.clone()))?;
                 lilac_layout::tagged_layout(target, tag, &sizes(payloads)?)
             }
+            LirLayoutKind::Union => lilac_layout::union_layout(target, &sizes(&fields)?),
         }
         .map_err(LayoutError::TooLarge)?;
         Ok(Self {

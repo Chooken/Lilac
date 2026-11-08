@@ -256,35 +256,8 @@ Int8: structure {
         exponent = Int8 { data = count }
     }
 
-    /// The number of `1` bits in `self`.
-    count_ones: function (self: Int8) Int8 => Int8 { data = @bit_count_ones_8(self.data) }
-
-    /// The number of `0` bits in `self`.
-    count_zeros: function (self: Int8) Int8 => Int8 { data = @bit_count_ones_8(@bit_not_8(self.data)) }
-
-    /// The number of leading `0` bits in `self`.
-    leading_zeros: function (self: Int8) Int8 => Int8 { data = @bit_leading_zeros_8(self.data) }
-
-    /// The number of trailing `0` bits in `self`.
-    trailing_zeros: function (self: Int8) Int8 => Int8 { data = @bit_trailing_zeros_8(self.data) }
-
-    /// The number of leading `1` bits in `self`.
-    leading_ones: function (self: Int8) Int8 => Int8 { data = @bit_leading_zeros_8(@bit_not_8(self.data)) }
-
-    /// The number of trailing `1` bits in `self`.
-    trailing_ones: function (self: Int8) Int8 => Int8 { data = @bit_trailing_zeros_8(@bit_not_8(self.data)) }
-
-    /// The bits of `self` rotated left by `amount` (modulo the bit width).
-    rotate_left: function (self: Int8, amount: Int8) Int8 => Int8 { data = @bit_rotate_left_8(self.data, amount.data) }
-
-    /// The bits of `self` rotated right by `amount` (modulo the bit width).
-    rotate_right: function (self: Int8, amount: Int8) Int8 => Int8 { data = @bit_rotate_right_8(self.data, amount.data) }
-
-    /// The bytes of `self` in reverse order.
-    swap_bytes: function (self: Int8) Int8 => self
-
-    /// The bits of `self` in reverse order.
-    reverse_bits: function (self: Int8) Int8 => Int8 { data = @bit_reverse_8(self.data) }
+    /// The bits of `self` as a `Bits8` (two's complement).
+    to_bits: function (self: Int8) Bits8 => self.data as Bits8
 
     /// `self` with its bytes in big-endian (network) order.
     to_big_endian: function (self: Int8) Int8 => self

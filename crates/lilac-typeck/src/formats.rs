@@ -409,7 +409,7 @@ impl Checker<'_> {
     ) -> Result<(), ErrorGuaranteed> {
         let (what, holder_scoped) = match layout {
             Layout::Object { .. } => ("a field", self.res.def(def).scoped),
-            Layout::Enum { .. } => ("an either payload", false),
+            Layout::Enum { .. } | Layout::Union { .. } => ("an either payload", false),
         };
         if holder_scoped {
             return Ok(());

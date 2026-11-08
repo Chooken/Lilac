@@ -110,6 +110,12 @@ pub struct Def {
     pub doc: Option<Doc>,
     /// A `scoped structure`: a view, held only by locals and parameters.
     pub scoped: bool,
+    /// A `tagless either`: a C union, never matched.
+    pub tagless: bool,
+    /// An either's tag type, `either(@bit32)`.
+    pub tag_type: Option<AstType>,
+    /// A variant's explicit tag number, `QUIT = 0x100`.
+    pub tag: Option<Arc<Expr>>,
 }
 
 impl Def {
@@ -599,6 +605,9 @@ impl Collector<'_> {
             slots: Vec::new(),
             doc: None,
             scoped: false,
+            tagless: false,
+            tag_type: None,
+            tag: None,
         }
     }
 
@@ -695,6 +704,13 @@ impl Collector<'_> {
         def.parent = parent;
         def.doc.clone_from(&item.doc);
         def.scoped = matches!(item.kind, ItemKind::Object { scoped: true, .. });
+        if let ItemKind::Enum {
+            tag_type, tagless, ..
+        } = &item.kind
+        {
+            def.tag_type.clone_from(tag_type);
+            def.tagless = *tagless;
+        }
         (def.generic_params, def.generic_spans) = match &item.kind {
             ItemKind::Func(decl) => (decl.generic_params.clone(), decl.generic_spans.clone()),
             ItemKind::Object {
@@ -724,6 +740,7 @@ impl Collector<'_> {
                     );
                     def.name_span = variant.name_span;
                     def.doc.clone_from(&variant.doc);
+                    def.tag = variant.tag.clone().map(Arc::new);
                     def.parent = Some(id);
                     let variant_id = self.push(def);
                     self.add_member(id, &variant.name, variant_id, variant.span);

@@ -1,0 +1,152 @@
+// Tag numbers (C interop plan step 1): `either(T)` fixes the tag type, `= n`
+// gives a variant its number, and a variant with none takes the previous
+// one's plus one, from 0, as in C. `@tag` reads the number as the tag type,
+// `@is_tag` tests one and `@from_tag` builds the variant that has it; a
+// `match` switches on the numbers, and globals encode them.
+
+using Standard
+using Standard.Testing
+
+EventType: either(Uint32) {
+    FIRST
+    QUIT = 0x100
+    KEY_DOWN = 0x300
+    KEY_UP
+    MOUSE = 0x400
+    USER = 0x8000
+}
+
+// No tag type: the smallest container holding the largest number.
+Small: either {
+    A = 3
+    B
+    C = 'a'
+}
+
+Wide: either {
+    LOW
+    HIGH = 0x10000
+}
+
+// A negative number needs a tag type; the next one counts on from it.
+Signed: either(Int8) {
+    LOW = -128
+    MINUS = -1
+    ZERO
+    HIGH = 127
+}
+
+Raw: either(@bit16) {
+    TOP = 0xFFFF
+    SEVEN = 7
+}
+
+Native: either(@bit_native) {
+    ONE = 1
+    TWO
+}
+
+Point: structure {
+    x: @bit32
+    y: @bit32
+}
+
+// Payloads keep their numbers too; the payload area is unchanged.
+Packet: either(@bit8) {
+    Empty = 9
+    Data: @bit32 = 2
+    At: Point
+}
+
+quit_global: EventType = EventType.QUIT
+packet_global: Packet = .At(Point { x = 0x5, y = 0x6 })
+key_up_number: Uint32 = @tag(EventType.KEY_UP)
+
+name: function (event: EventType) code: Int {
+    code = 0
+    match event {
+        .FIRST => code = 1
+        .QUIT => code = 2
+        .KEY_DOWN => code = 3
+        .KEY_UP => code = 4
+        .MOUSE => code = 5
+        .USER => code = 6
+    }
+}
+
+// The byte at `offset` of `value`.
+byte_at: function (value: ref Packet, offset: @bit_native) byte: @bit8 {
+    byte = @load_u8(value as ref unknown as ref @bit8, offset)
+}
+
+test "numbers" {
+    expect_equal[Uint32](@tag(EventType.FIRST), 0)
+    expect_equal[Uint32](@tag(EventType.QUIT), 256)
+    expect_equal[Uint32](@tag(EventType.KEY_UP), 0x301)
+    expect_equal[Uint32](@tag(EventType.USER), 0x8000)
+    expect(@tag(Small.B) == 0x4)
+    expect(@tag(Small.C) == 0x61)
+    expect(@tag(Wide.HIGH) == 0x10000)
+    expect_equal[Int8](@tag(Signed.LOW), -128)
+    expect_equal[Int8](@tag(Signed.ZERO), 0)
+    expect(@tag(Raw.TOP) == 0xFFFF)
+    expect(@tag(Native.TWO) == 0x2)
+    expect_equal[Uint32](key_up_number, 0x301)
+}
+
+test "sizes" {
+    expect(@size_of(EventType) == 0x4)
+    expect(@size_of(Small) == 0x1)
+    expect(@size_of(Wide) == 0x4)
+    expect(@size_of(Signed) == 0x1)
+    expect(@size_of(Raw) == 0x2)
+    expect(@size_of(Native) == @size_of(@bit_native))
+    expect(@size_of(Packet) == 0xC)
+}
+
+test "matching" {
+    expect_equal[Int](name(EventType.FIRST), 1)
+    expect_equal[Int](name(EventType.KEY_DOWN), 3)
+    expect_equal[Int](name(EventType.KEY_UP), 4)
+    expect_equal[Int](name(quit_global), 2)
+    event: EventType = @from_tag(EventType, 0x400)
+    expect_equal[Int](name(event), 5)
+    expect(event == EventType.MOUSE)
+}
+
+test "testing and building" {
+    expect(@is_tag(EventType, 0x300))
+    expect(@is_tag(EventType, 0x301))
+    expect(not @is_tag(EventType, 0x302))
+    expect(not @is_tag(EventType, 1))
+    expect(@is_tag(Signed, -1))
+    expect(@is_tag(Signed, 0))
+    expect(not @is_tag(Signed, 1))
+    expect(@is_tag(Packet, 0x9))
+    expect(not @is_tag(Packet, 0x1))
+    number: Uint32 = 0x8000
+    expect(@from_tag(EventType, number) == EventType.USER)
+    expect(@from_tag(Signed, -128) == Signed.LOW)
+    expect(@from_tag(Raw, 0xFFFF) == Raw.TOP)
+    signed: Signed = Signed.HIGH
+    expect_equal[Int8](@tag(signed), 127)
+    expect_equal[Int8](@tag(ref signed), 127)
+}
+
+test "payloads" {
+    data: Packet = .Data(0x2A)
+    expect(@tag(data) == 0x2)
+    expect(@tag(Packet.At(Point { x = 0x1, y = 0x2 })) == 0x3)
+    match data {
+        .Data -> value: @bit32 => expect(value == 0x2A)
+    } else {
+        expect(false)
+    }
+    expect(byte_at(ref packet_global, 0x0) == 0x3)
+    expect(byte_at(ref packet_global, 0x4) == 0x5)
+    match packet_global {
+        .At -> point: Point => expect(point.y == 0x6)
+    } else {
+        expect(false)
+    }
+}

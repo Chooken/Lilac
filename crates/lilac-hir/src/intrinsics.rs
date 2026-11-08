@@ -544,6 +544,13 @@ pub enum Intrinsic {
     /// `@needs_drop(Type)`: whether dropping a `Type` does anything (a
     /// constant `@bit8`).
     NeedsDrop,
+    /// `@tag(value)`: an either's tag number, as its tag type.
+    Tag,
+    /// `@from_tag(T, number)`: the payload-less variant of `T` with that
+    /// tag number; it panics when no variant has it.
+    FromTag,
+    /// `@is_tag(T, number)`: whether a variant of `T` has that tag number.
+    IsTag,
     /// `@discard(place)`: inside a function of `T`, ends `T`'s whole life
     /// without its `@on_drop`; its fields become places of their own.
     Discard,
@@ -692,7 +699,7 @@ impl Signature {
 
 impl Intrinsic {
     /// The intrinsics with a fixed name.
-    const PLAIN: [(&'static str, Self); 50] = [
+    const PLAIN: [(&'static str, Self); 53] = [
         ("@truncate", Self::Truncate),
         ("@extend_zero", Self::ExtendZero),
         ("@extend_sign", Self::ExtendSign),
@@ -730,6 +737,9 @@ impl Intrinsic {
         ("@read", Self::Read),
         ("@drop", Self::Drop),
         ("@needs_drop", Self::NeedsDrop),
+        ("@tag", Self::Tag),
+        ("@from_tag", Self::FromTag),
+        ("@is_tag", Self::IsTag),
         ("@discard", Self::Discard),
         ("@has_field", Self::HasField),
         ("@has_method", Self::HasMethod),
@@ -965,6 +975,9 @@ impl Intrinsic {
                     | Self::TestCount
                     | Self::TestName
                     | Self::TestFunction
+                    | Self::Tag
+                    | Self::FromTag
+                    | Self::IsTag
             )
     }
 
@@ -1045,6 +1058,15 @@ impl Intrinsic {
             ),
             Self::IsSame => sig(
                 &[("first", Type), ("second", Type)],
+                Some(Builtin(Ty::Bit8)),
+            ),
+            Self::Tag => sig(&[("value", Slot::Param("T"))], Some(Slot::Param("Tag"))),
+            Self::FromTag => sig(
+                &[("type", Type), ("number", Slot::Param("Tag"))],
+                Some(Slot::Param("T")),
+            ),
+            Self::IsTag => sig(
+                &[("type", Type), ("number", Slot::Param("Tag"))],
                 Some(Builtin(Ty::Bit8)),
             ),
             Self::Write => sig(
@@ -1270,6 +1292,15 @@ impl Intrinsic {
             }
             Self::Drop => "Drops the `T` at `address`, leaving the slot empty.",
             Self::NeedsDrop => "Whether dropping a `type` does anything: a constant `@bit8`.",
+            Self::Tag => {
+                "The tag number of the either `value`, as its tag type (`either(Tag)`, else the bit container holding its numbers)."
+            }
+            Self::FromTag => {
+                "The variant of the payload-less either `type` whose tag number is `number`; it panics when no variant has that number."
+            }
+            Self::IsTag => {
+                "Whether a variant of the either `type` has the tag number `number`: a `@bit8`."
+            }
             Self::Discard => {
                 "Inside a function of `T`, ends `place`'s whole life without its `@on_drop`; its fields become places of their own."
             }

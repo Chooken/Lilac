@@ -188,6 +188,9 @@ deleted with confidence.
 
 ### 3.1 Bits types (M) [36]
 
+**Done** (2026-11-08); see the friction plan's item 36 for where it
+differs from this step.
+
 - `scripts/numeric_types.pl`: generate `Bits8`, `Bits16`, `Bits32`,
   `Bits64` (`lib/Standard/bits*.lilac`), each over `@bitN`, with `=>`
   methods taking `self` by value: `and`, `or`, `xor`, `not`,

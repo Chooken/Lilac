@@ -53,7 +53,15 @@ pub fn declaration(resolved: &Resolved, def: DefId, slots: usize) -> Rendered {
             if data.scoped {
                 out.push("scoped ");
             }
+            if data.tagless {
+                out.push("tagless ");
+            }
             out.push(keyword);
+            if let Some(tag_type) = &data.tag_type {
+                out.push("(");
+                out.push(&type_text(tag_type));
+                out.push(")");
+            }
             if slots > 0 {
                 if data.slots.is_empty() {
                     out.push(" {}");
@@ -324,7 +332,8 @@ fn function(resolved: &Resolved, def: DefId, decl: &FuncDecl, skip_receiver: boo
     }
 }
 
-/// A field (`x: @bit8`) or a variant (`Some: T`, `Dot`).
+/// A field (`x: @bit8`) or a variant (`Some: T`, `Dot`), with its tag
+/// number when it states one (`QUIT = 0x100`).
 fn member(resolved: &Resolved, def: DefId, out: &mut Out) {
     let data = resolved.def(def);
     out.push(&data.name);
@@ -334,6 +343,12 @@ fn member(resolved: &Resolved, def: DefId, out: &mut Out) {
             out.push(&type_text(ty));
         }
         _ => {}
+    }
+    if let Some(tag) = &data.tag {
+        let mut text = Value::default();
+        expr_text(tag, 0, &mut text);
+        out.push(" = ");
+        out.push(if text.cut { "…" } else { &text.text });
     }
 }
 

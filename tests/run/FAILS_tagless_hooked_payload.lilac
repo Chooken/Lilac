@@ -1,0 +1,19 @@
+// expect-error: E010
+// expect-stderr: error[E010]: payload `Noisy` of `Value.noisy` has RAII hooks
+// A tagless either copies and drops as bytes: nothing says which payload
+// to run a hook on.
+
+Noisy: structure {
+    x: @bit32
+
+    @on_drop: function (self) nothing {}
+}
+
+Value: tagless either {
+    whole: @bit32
+    noisy: Noisy
+}
+
+main: function () nothing {
+    value: Value = Value.whole(0x1)
+}

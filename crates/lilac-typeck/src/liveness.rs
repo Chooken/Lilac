@@ -164,6 +164,9 @@ impl Walk {
             | HirExprKind::RefOf(inner)
             | HirExprKind::Retype(inner)
             | HirExprKind::Not(inner)
+            | HirExprKind::Tag(inner)
+            | HirExprKind::FromTag(inner)
+            | HirExprKind::IsTag { number: inner, .. }
             | HirExprKind::Assumed {
                 base: Some(inner), ..
             } => self.expr(inner, live),

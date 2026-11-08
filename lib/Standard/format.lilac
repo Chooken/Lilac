@@ -206,6 +206,23 @@ pad_right: function (text: ref Format, width: @bit_native) Padded => Padded { te
 pad_center: function (text: ref Format, width: @bit_native) Padded => Padded { text = text, width = width, side = 0x1 }
 
 private {
+    /// `0b` and the low `width` bits of `value` (1 to 64), most significant
+    /// first, every one written.
+    write_bits: function (out: ref Formatter, value: @bit64, width: @bit_native) nothing {
+        digits: @array(@bit8, 66) {}
+        first: ref @bit8 = @array_at(ref digits, 0x0)
+        @store_u8(first, 0x0, 0x30)
+        @store_u8(first, 0x1, 0x62)
+        at: @bit_native = 0x0
+        loop {
+            if at == width { break }
+            bit: @bit64 = @bit_and_64(@bit_shift_right_u_64(value, @extend_zero(@i_sub_native(@i_sub_native(width, at), 0x1))), 0x1)
+            @store_u8(first, @i_add_native(at, 0x2), @i_add_8(@truncate(bit), 0x30))
+            at = @i_add_native(at, 0x1)
+        }
+        out.write_bytes(@byte_buffer_from(first, @i_add_native(width, 0x2)))
+    }
+
     /// `value` in `base` (2 to 16), most significant digit first.
     write_unsigned: function (out: ref Formatter, value: @bit64, base: @bit64) nothing {
         digits: @array(@bit8, 64) {}

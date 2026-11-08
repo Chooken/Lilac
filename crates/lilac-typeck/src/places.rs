@@ -391,9 +391,10 @@ impl Checker<'_> {
     /// The field types of an object, or the payload types of an enum.
     fn slot_types(&self, ty: TypeRef) -> Vec<TypeRef> {
         match self.out.layouts.get(&ty.id) {
-            Some(lilac_hir::Layout::Object { fields }) => {
-                fields.iter().map(|(_, ty)| *ty).collect()
-            }
+            Some(
+                lilac_hir::Layout::Object { fields }
+                | lilac_hir::Layout::Union { variants: fields },
+            ) => fields.iter().map(|(_, ty)| *ty).collect(),
             Some(lilac_hir::Layout::Enum { variants, .. }) => {
                 variants.iter().filter_map(|(_, ty)| *ty).collect()
             }
@@ -1025,7 +1026,11 @@ impl Pass<'_, '_> {
                     self.borrow(path.local, span);
                 }
             }
-            HirExprKind::Retype(inner) | HirExprKind::Not(inner) => {
+            HirExprKind::Retype(inner)
+            | HirExprKind::Not(inner)
+            | HirExprKind::Tag(inner)
+            | HirExprKind::FromTag(inner)
+            | HirExprKind::IsTag { number: inner, .. } => {
                 self.expr(inner, false);
             }
             HirExprKind::Eq(lhs, rhs) => {

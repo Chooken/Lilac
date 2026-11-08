@@ -9,7 +9,8 @@
 //! of structs and arrays, trailing padding, empty structs (a GCC/Clang
 //! extension, size 0), and tagged unions as their C
 //! `struct { tag; union { … } payload; }` (enums: mixed payload alignments,
-//! nested, in arrays and in structs), plus a fixed-seed random set.
+//! nested, in arrays and in structs), C unions, plus a fixed-seed random
+//! set.
 //! `lilac-lower`'s `enum_c_layout` test checks that the compiler gives real
 //! Lilac enums these layouts.
 //! `_Float16` and the 128-bit float are declared where the target's C has
@@ -138,6 +139,10 @@ impl Corpus<'_> {
                 self.scalar(*tag, false).is_some()
                     && payloads.iter().all(|payload| self.expressible(payload))
             }
+            // C has no empty union.
+            Shape::Union(members) => {
+                !members.is_empty() && members.iter().all(|member| self.expressible(member))
+            }
         }
     }
 
@@ -209,6 +214,20 @@ impl Corpus<'_> {
                 }
                 name
             }
+            Shape::Union(members) => {
+                let members: Vec<String> =
+                    members.iter().map(|member| self.declare(member)).collect();
+                let name = self.fresh("C");
+                let mut body = String::new();
+                for (index, member) in members.iter().enumerate() {
+                    let _ = write!(body, " {member} m{index};");
+                }
+                let _ = writeln!(self.text, "typedef union {name} {{{body} }} {name};");
+                for (index, offset) in layout.fields.iter().enumerate() {
+                    self.assert(&format!("offsetof({name}, m{index}) == {offset}"));
+                }
+                name
+            }
         };
         self.assert(&format!("sizeof({name}) == {}", layout.size));
         self.assert(&format!("_Alignof({name}) == {}", layout.align));
@@ -235,6 +254,10 @@ fn array(elem: Shape, len: u64) -> Shape {
 
 fn tagged(tag: Scalar, payloads: Vec<Shape>) -> Shape {
     Shape::Tagged { tag, payloads }
+}
+
+fn union(members: Vec<Shape>) -> Shape {
+    Shape::Union(members)
 }
 
 /// The fixed corpus.
@@ -302,6 +325,38 @@ fn corpus() -> Vec<Shape> {
             s(Scalar::Bit8),
         ]),
         array(tagged(Scalar::Bit16, vec![s(Scalar::Bit64)]), 3),
+        // C unions (`tagless either`).
+        union(vec![s(Scalar::Bit8)]),
+        union(vec![s(Scalar::Bit8), s(Scalar::Bit64)]),
+        union(vec![array(s(Scalar::Bit8), 3), s(Scalar::Bit16)]),
+        union(vec![s(Scalar::Float128), s(Scalar::Bit8)]),
+        union(vec![
+            object(vec![s(Scalar::Bit64), s(Scalar::Bit8)]),
+            s(Scalar::Pointer),
+            s(Scalar::Float32),
+        ]),
+        union(vec![
+            s(Scalar::Bit32),
+            object(vec![s(Scalar::Bit32), s(Scalar::Pointer)]),
+            array(s(Scalar::Bit8), 128),
+        ]),
+        object(vec![
+            s(Scalar::Bit8),
+            union(vec![s(Scalar::Bit16), array(s(Scalar::Bit8), 5)]),
+            s(Scalar::Bit8),
+        ]),
+        array(union(vec![s(Scalar::Bit64), s(Scalar::Bit8)]), 3),
+        tagged(
+            Scalar::Bit8,
+            vec![
+                union(vec![s(Scalar::Float64), s(Scalar::Bit8)]),
+                s(Scalar::Bit8),
+            ],
+        ),
+        union(vec![
+            union(vec![s(Scalar::Bit8), s(Scalar::Bit16)]),
+            object(Vec::new()),
+        ]),
     ]);
     shapes.extend(enums());
     shapes
@@ -389,10 +444,11 @@ impl Random {
 
     fn shape(&mut self, depth: u32) -> Shape {
         let tags = [Scalar::Bit8, Scalar::Bit16, Scalar::Bit32];
-        let choice = if depth == 0 { 0 } else { self.below(8) };
+        let choice = if depth == 0 { 0 } else { self.below(9) };
         match choice {
             0..=3 => s(Scalar::ALL[self.index(Scalar::ALL.len())]),
             4 => array(self.shape(depth - 1), 1 + self.below(4)),
+            8 => union((0..=self.below(3)).map(|_| self.shape(depth - 1)).collect()),
             5 => tagged(
                 tags[self.index(tags.len())],
                 (0..self.below(4)).map(|_| self.shape(depth - 1)).collect(),

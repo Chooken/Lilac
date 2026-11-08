@@ -1,7 +1,8 @@
 //! Objects by value across the C ABI, against the C compiler: for every
 //! target that passes aggregates (`Target::passes_c_aggregates`), a corpus
-//! of objects and enums (a fixed-seed random set of structs with nested
-//! structs and arrays, plus hand-written enums, whose C is a tagged union)
+//! of objects, enums and unions (a fixed-seed random set of structs with
+//! nested structs and arrays, plus hand-written enums, whose C is a tagged
+//! union, and `tagless either`s, whose C is a union, alone and in structs)
 //! is declared in Lilac and in C, each with an `extern` taking and returning
 //! it, one taking eight of it (registers run out), one mixing it with
 //! scalars, and an `export` calling each. `lilac emit-llvm` and the
@@ -35,11 +36,13 @@ enum Ty {
     Array(Box<Ty>, u32),
 }
 
-/// A declared type: an object's fields, or an enum's variants (each with
-/// a payload or not).
+/// A declared type: an object's fields, an enum's variants (each with
+/// a payload or not), or a union's members.
 enum Decl {
     Object(Vec<Ty>),
     Enum(Vec<Option<Ty>>),
+    /// A `tagless either`: a C union of its members.
+    Union(Vec<Ty>),
 }
 
 const SCALARS: [(&str, &str); 8] = [
@@ -150,6 +153,31 @@ impl Corpus {
             corpus.decls.push(Decl::Enum(variants));
             corpus.tops.push(corpus.decls.len() - 1);
         }
+        let float_pair = pair(&mut corpus, scalar(4));
+        let double_pair = pair(&mut corpus, scalar(5));
+        let unions = vec![
+            vec![scalar(2), scalar(4)],
+            vec![scalar(4), Ty::Array(Box::new(scalar(4)), 2)],
+            vec![scalar(5), float_pair.clone()],
+            vec![double_pair.clone(), Ty::Array(Box::new(scalar(5)), 2)],
+            vec![scalar(0), Ty::Array(Box::new(scalar(0)), 12)],
+            vec![scalar(3), scalar(6), scalar(7)],
+            vec![float_pair, Ty::Array(Box::new(scalar(1)), 5)],
+            vec![double_pair, scalar(3), Ty::Array(Box::new(scalar(2)), 6)],
+            vec![Ty::Array(Box::new(scalar(0)), 3), scalar(1)],
+        ];
+        let first_union = corpus.decls.len();
+        for members in unions {
+            corpus.decls.push(Decl::Union(members));
+            corpus.tops.push(corpus.decls.len() - 1);
+        }
+        // Unions inside structures.
+        for (at, other) in [(0, scalar(4)), (1, scalar(2)), (4, scalar(5))] {
+            corpus
+                .decls
+                .push(Decl::Object(vec![Ty::Named(first_union + at), other]));
+            corpus.tops.push(corpus.decls.len() - 1);
+        }
         corpus
     }
 
@@ -178,6 +206,12 @@ impl Corpus {
                     let _ = writeln!(src, "T{index}: structure {{");
                     for (at, field) in fields.iter().enumerate() {
                         let _ = writeln!(src, "    f{at}: {}", Self::lilac_ty(field));
+                    }
+                }
+                Decl::Union(members) => {
+                    let _ = writeln!(src, "T{index}: tagless either {{");
+                    for (at, member) in members.iter().enumerate() {
+                        let _ = writeln!(src, "    V{at}: {}", Self::lilac_ty(member));
                     }
                 }
                 Decl::Enum(variants) => {
@@ -229,6 +263,14 @@ impl Corpus {
                         .map(|(at, field)| Self::c_field(field, &format!("f{at}")))
                         .collect();
                     let _ = writeln!(src, "typedef struct {{ {} }} T{index};", fields.join(" "));
+                }
+                Decl::Union(members) => {
+                    let members: Vec<String> = members
+                        .iter()
+                        .enumerate()
+                        .map(|(at, member)| Self::c_field(member, &format!("m{at}")))
+                        .collect();
+                    let _ = writeln!(src, "typedef union {{ {} }} T{index};", members.join(" "));
                 }
                 Decl::Enum(variants) => {
                     let members: Vec<String> = variants

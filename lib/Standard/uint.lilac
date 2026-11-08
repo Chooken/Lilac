@@ -222,35 +222,8 @@ Uint: structure {
         exponent = Uint { data = count }
     }
 
-    /// The number of `1` bits in `self`.
-    count_ones: function (self: Uint) Uint => Uint { data = @bit_count_ones_native(self.data) }
-
-    /// The number of `0` bits in `self`.
-    count_zeros: function (self: Uint) Uint => Uint { data = @bit_count_ones_native(@bit_not_native(self.data)) }
-
-    /// The number of leading `0` bits in `self`.
-    leading_zeros: function (self: Uint) Uint => Uint { data = @bit_leading_zeros_native(self.data) }
-
-    /// The number of trailing `0` bits in `self`.
-    trailing_zeros: function (self: Uint) Uint => Uint { data = @bit_trailing_zeros_native(self.data) }
-
-    /// The number of leading `1` bits in `self`.
-    leading_ones: function (self: Uint) Uint => Uint { data = @bit_leading_zeros_native(@bit_not_native(self.data)) }
-
-    /// The number of trailing `1` bits in `self`.
-    trailing_ones: function (self: Uint) Uint => Uint { data = @bit_trailing_zeros_native(@bit_not_native(self.data)) }
-
-    /// The bits of `self` rotated left by `amount` (modulo the bit width).
-    rotate_left: function (self: Uint, amount: Uint) Uint => Uint { data = @bit_rotate_left_native(self.data, amount.data) }
-
-    /// The bits of `self` rotated right by `amount` (modulo the bit width).
-    rotate_right: function (self: Uint, amount: Uint) Uint => Uint { data = @bit_rotate_right_native(self.data, amount.data) }
-
-    /// The bytes of `self` in reverse order.
-    swap_bytes: function (self: Uint) Uint => Uint { data = @bit_swap_bytes_native(self.data) }
-
-    /// The bits of `self` in reverse order.
-    reverse_bits: function (self: Uint) Uint => Uint { data = @bit_reverse_native(self.data) }
+    /// The bits of `self` as a `Bits64`, zero-extended to 64.
+    to_bits: function (self: Uint) Bits64 => @extend_zero(self.data) as @bit64 as Bits64
 
     /// `self` with its bytes in big-endian (network) order.
     to_big_endian: function (self: Uint) Uint => match @builtin.Target.arch {} else Uint { data = @bit_swap_bytes_native(self.data) }

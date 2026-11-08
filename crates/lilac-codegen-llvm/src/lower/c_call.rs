@@ -82,7 +82,8 @@ impl<'ctx> Lower<'ctx, '_> {
     }
 
     /// A struct as its fields; a tagged union as its tag and the union of
-    /// its payloads, the C `struct { tag; union { … } payload; }`.
+    /// its payloads, the C `struct { tag; union { … } payload; }`; a union
+    /// as its members.
     fn layout_shape(&self, layout: &LirLayout) -> Shape {
         let target = self.lir.target;
         match layout.kind {
@@ -120,6 +121,15 @@ impl<'ctx> Lower<'ctx, '_> {
                     fields,
                 }
             }
+            LirLayoutKind::Union => Shape::Union {
+                size: layout.size,
+                align: layout.align,
+                members: layout
+                    .fields
+                    .iter()
+                    .map(|field| self.shape_of(&field.ty))
+                    .collect(),
+            },
         }
     }
 

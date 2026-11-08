@@ -1,0 +1,12 @@
+// expect-error: E010
+// expect-stderr: error[E010]: `Value` is a `tagless either`, not a structure
+// A tagless either is built one payload at a time.
+
+Value: tagless either {
+    whole: @bit32
+    low: @bit16
+}
+
+main: function () nothing {
+    value: Value = Value { whole = 0x1 }
+}

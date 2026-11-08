@@ -372,7 +372,7 @@ impl Lower<'_> {
     /// `variant` is the enum variant that slot belongs to.
     pub(crate) fn slot_pairs(&self, ty: TypeRef) -> Vec<(u32, String, TypeRef, Option<u32>)> {
         match self.layout(ty.id) {
-            Some(Layout::Object { fields }) => fields
+            Some(Layout::Object { fields } | Layout::Union { variants: fields }) => fields
                 .iter()
                 .enumerate()
                 .map(|(index, (name, ty))| {

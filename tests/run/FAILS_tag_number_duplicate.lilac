@@ -1,0 +1,11 @@
+// expect-error: E020
+// expect-stderr: error[E020]: variants `A` and `C` have the same tag number, 1
+// Two variants never share a tag number, even an implicit one.
+
+Kind: either {
+    A = 1
+    B = 0
+    C
+}
+
+main: function () nothing {}

@@ -472,9 +472,10 @@ impl Lower<'_> {
             let HirPattern::Variant(index) = pattern else {
                 lilac_error::bug!(span, "byte pattern on an either");
             };
-            let Some(Layout::Enum { tag, .. }) = self.layout(ty.id) else {
+            let Some(layout @ Layout::Enum { tag, .. }) = self.layout(ty.id) else {
                 lilac_error::bug!(span, "either without a layout");
             };
+            let number = layout.tag_number(*index);
             let tag = self.lir_ty(TypeRef::value(*tag));
             let value = state.reg();
             state.emit(LirInst::Field {
@@ -485,7 +486,7 @@ impl Lower<'_> {
                 ty: tag.clone(),
                 span,
             });
-            (value, LirConst::Int(u64::from(*index)), tag)
+            (value, LirConst::Int(number), tag)
         } else {
             let HirPattern::Int(bits) = pattern else {
                 lilac_error::bug!(span, "tag pattern on a bit scrutinee");

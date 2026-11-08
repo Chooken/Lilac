@@ -166,13 +166,15 @@ pub(crate) fn print_global(global: &LirGlobal) -> (String, Option<Span>) {
 }
 
 /// Prints one type section (`type #Name size S align A {` with
-/// `name: #ty` members in layout order; a tagged union says `tagged` before
-/// its size; the section order itself is sorted in `to_text`). Type
+/// `name: #ty` members in layout order; a tagged union says `tagged`, and a
+/// union `union`, before its size; the section order itself is sorted in
+/// `to_text`). Type
 /// sections are compiler-generated, so every line carries no span.
 pub(crate) fn print_layout(name: &str, layout: &LirLayout) -> Vec<(String, Option<Span>)> {
     let kind = match layout.kind {
         LirLayoutKind::Struct => "",
         LirLayoutKind::Tagged => "tagged ",
+        LirLayoutKind::Union => "union ",
     };
     let mut lines = vec![(
         format!(

@@ -161,9 +161,9 @@ impl Checker<'_> {
         }
     }
 
-    /// `E010` for each array whose element has an RAII hook, itself or
-    /// inside: arrays copy and drop as plain bytes. Runs once hooks are
-    /// bound.
+    /// `E010` for each array whose element, and each `tagless either`
+    /// payload that, has an RAII hook, itself or inside: both copy and drop
+    /// as plain bytes. Runs once hooks are bound.
     pub(crate) fn check_array_hooks(&mut self) {
         let mut known = HashMap::new();
         for (id, span) in std::mem::take(&mut self.arrays) {
@@ -179,6 +179,28 @@ impl Checker<'_> {
                     )
                     .label(span, true, "arrays hold plain data only")
                     .note("an array copies and drops its elements as plain bytes"),
+                );
+            }
+        }
+        for (id, def) in std::mem::take(&mut self.unions) {
+            let Some(Layout::Union { variants }) = self.out.layouts.get(&id) else {
+                continue;
+            };
+            let variants = variants.clone();
+            let slots = self.res.def(def).slots.clone();
+            for ((name, payload), slot) in variants.into_iter().zip(slots) {
+                if payload.is_ref || !self.has_hooks(payload.id, &mut known) {
+                    continue;
+                }
+                let shown = self.show(payload);
+                let either = self.show_id(id);
+                self.diags.emit(
+                    Diagnostic::error(
+                        codes::E010,
+                        format!("payload `{shown}` of `{either}.{name}` has RAII hooks"),
+                    )
+                    .label(self.res.def(slot).span, true, "a tagless either holds plain data only")
+                    .note("a tagless either has no tag to say which payload to copy or drop, so it copies and drops as plain bytes"),
                 );
             }
         }
@@ -198,7 +220,9 @@ impl Checker<'_> {
                 self.has_hooks(*elem, known)
             } else {
                 let slots: Vec<TypeRef> = match self.out.layouts.get(&id) {
-                    Some(Layout::Object { fields }) => fields.iter().map(|(_, ty)| *ty).collect(),
+                    Some(Layout::Object { fields } | Layout::Union { variants: fields }) => {
+                        fields.iter().map(|(_, ty)| *ty).collect()
+                    }
                     Some(Layout::Enum { variants, .. }) => {
                         variants.iter().filter_map(|(_, ty)| *ty).collect()
                     }

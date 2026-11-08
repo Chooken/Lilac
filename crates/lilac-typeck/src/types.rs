@@ -532,6 +532,9 @@ impl Checker<'_> {
             self.type_states.insert(ty.id, TypeState::Failed);
             return Err(error);
         }
+        if matches!(layout, Layout::Union { .. }) && !self.types.contains_param(ty.id) {
+            self.unions.push((ty.id, def));
+        }
         self.out.layouts.insert(ty.id, layout);
         self.type_states.insert(ty.id, TypeState::Done);
         if !args.is_empty() {
@@ -602,6 +605,9 @@ impl Checker<'_> {
     fn compute_layout(&mut self, def: DefId) -> Result<(Layout, Vec<Span>), ErrorGuaranteed> {
         let slots = self.res.def(def).slots.clone();
         let mut failed = false;
+        if self.res.def(def).tagless {
+            return self.union_layout(def, &slots);
+        }
         if matches!(self.res.def(def).kind, DefKind::Enum) {
             let mut variants = Vec::with_capacity(slots.len());
             let mut spans = vec![self.res.def(def).name_span];
@@ -621,12 +627,20 @@ impl Checker<'_> {
                 };
                 variants.push((name, payload));
             }
-            let tag = Self::tag_type(variants.len());
-            // `resolve_type` reported each failed payload.
-            return if failed {
-                Err(self.diags.already_reported())
-            } else {
-                Ok((Layout::Enum { variants, tag }, spans))
+            let tags = self.either_tags(def, variants.len());
+            // `resolve_type` reported each failed payload, and
+            // `either_tags` each bad tag.
+            return match tags {
+                Some(tags) if !failed => Ok((
+                    Layout::Enum {
+                        variants,
+                        tag: tags.container,
+                        tag_type: tags.tag_type,
+                        numbers: tags.numbers,
+                    },
+                    spans,
+                )),
+                _ => Err(self.diags.already_reported()),
             };
         }
         let mut fields = Vec::with_capacity(slots.len());
@@ -652,6 +666,54 @@ impl Checker<'_> {
         }
     }
 
+    /// The layout of the `tagless either` `def`: every variant's payload,
+    /// overlaid. A variant with no payload is `E010`: a union member is
+    /// some bytes.
+    fn union_layout(
+        &mut self,
+        def: DefId,
+        slots: &[DefId],
+    ) -> Result<(Layout, Vec<Span>), ErrorGuaranteed> {
+        let mut failed = false;
+        let mut variants = Vec::with_capacity(slots.len());
+        let mut spans = Vec::with_capacity(slots.len());
+        for &slot in slots {
+            let variant = self.res.def(slot);
+            let name = variant.name.clone();
+            let (span, name_span) = (variant.span, variant.name_span);
+            let DefKind::Variant(payload) = &variant.kind else {
+                continue;
+            };
+            let Some(ty) = payload.clone() else {
+                let either = self.res.def(def).name.clone();
+                self.diags.emit(
+                    Diagnostic::error(
+                        codes::E010,
+                        format!(
+                            "variant `{name}` of the `tagless either` `{either}` has no payload"
+                        ),
+                    )
+                    .label(name_span, true, "no payload")
+                    .help(format!("give it a type: `{name}: Type`"))
+                    .note("a tagless either has no tag, so a variant is only its payload's bytes"),
+                );
+                failed = true;
+                continue;
+            };
+            let resolved = self.slot_type(&ty, failed);
+            failed |= resolved.is_error();
+            variants.push((name, resolved));
+            spans.push(span);
+        }
+        // `resolve_type` reported each failed payload, and the loop each
+        // missing one.
+        if failed {
+            Err(self.diags.already_reported())
+        } else {
+            Ok((Layout::Union { variants }, spans))
+        }
+    }
+
     /// A field or payload type of a layout being computed. Once a slot
     /// failed, the layout fails, so the later slots are only resolved
     /// (their names checked and reported), not laid out: laying them out
@@ -666,12 +728,13 @@ impl Checker<'_> {
         self.resolve_type(ty)
     }
 
-    /// The smallest bit container holding `count` variant tags.
-    pub(crate) fn tag_type(count: usize) -> TypeId {
-        match count {
-            0..=256 => Builtin::Bit8,
-            257..=65_536 => Builtin::Bit16,
-            _ => Builtin::Bit32,
+    /// The smallest bit container holding the tag number `largest`.
+    pub(crate) fn tag_type(largest: u64) -> TypeId {
+        match largest {
+            0..=0xFF => Builtin::Bit8,
+            0x100..=0xFFFF => Builtin::Bit16,
+            0x1_0000..=0xFFFF_FFFF => Builtin::Bit32,
+            _ => Builtin::Bit64,
         }
         .id()
     }
@@ -776,12 +839,18 @@ impl Checker<'_> {
         })
     }
 
-    /// The fields of an object type: `(name, type, field definition)`.
+    /// The fields of an object type: `(name, type)`, or a `tagless
+    /// either`'s payloads, which read as fields.
     pub(crate) fn fields_of(&self, ty: TypeId) -> Option<Vec<(String, TypeRef)>> {
         match self.out.layouts.get(&ty)? {
-            Layout::Object { fields } => Some(fields.clone()),
+            Layout::Object { fields } | Layout::Union { variants: fields } => Some(fields.clone()),
             Layout::Enum { .. } => None,
         }
+    }
+
+    /// Whether `ty` is a `tagless either`.
+    pub(crate) fn is_union(&self, ty: TypeId) -> bool {
+        matches!(self.out.layouts.get(&ty), Some(Layout::Union { .. }))
     }
 
     /// Whether `field` is a field of the structure `ty` is built from,
@@ -792,10 +861,17 @@ impl Checker<'_> {
             .is_some_and(|member| matches!(self.res.def(member).kind, DefKind::Field(_)))
     }
 
-    /// The variants of an enum type.
+    /// The variants of an enum type (a `tagless either`'s builds them, but
+    /// never matches them).
     pub(crate) fn variants_of(&self, ty: TypeId) -> Option<Vec<(String, Option<TypeRef>)>> {
         match self.out.layouts.get(&ty)? {
             Layout::Enum { variants, .. } => Some(variants.clone()),
+            Layout::Union { variants } => Some(
+                variants
+                    .iter()
+                    .map(|(name, payload)| (name.clone(), Some(*payload)))
+                    .collect(),
+            ),
             Layout::Object { .. } => None,
         }
     }

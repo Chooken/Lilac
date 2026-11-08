@@ -256,35 +256,8 @@ Int32: structure {
         exponent = Int32 { data = count }
     }
 
-    /// The number of `1` bits in `self`.
-    count_ones: function (self: Int32) Int32 => Int32 { data = @bit_count_ones_32(self.data) }
-
-    /// The number of `0` bits in `self`.
-    count_zeros: function (self: Int32) Int32 => Int32 { data = @bit_count_ones_32(@bit_not_32(self.data)) }
-
-    /// The number of leading `0` bits in `self`.
-    leading_zeros: function (self: Int32) Int32 => Int32 { data = @bit_leading_zeros_32(self.data) }
-
-    /// The number of trailing `0` bits in `self`.
-    trailing_zeros: function (self: Int32) Int32 => Int32 { data = @bit_trailing_zeros_32(self.data) }
-
-    /// The number of leading `1` bits in `self`.
-    leading_ones: function (self: Int32) Int32 => Int32 { data = @bit_leading_zeros_32(@bit_not_32(self.data)) }
-
-    /// The number of trailing `1` bits in `self`.
-    trailing_ones: function (self: Int32) Int32 => Int32 { data = @bit_trailing_zeros_32(@bit_not_32(self.data)) }
-
-    /// The bits of `self` rotated left by `amount` (modulo the bit width).
-    rotate_left: function (self: Int32, amount: Int32) Int32 => Int32 { data = @bit_rotate_left_32(self.data, amount.data) }
-
-    /// The bits of `self` rotated right by `amount` (modulo the bit width).
-    rotate_right: function (self: Int32, amount: Int32) Int32 => Int32 { data = @bit_rotate_right_32(self.data, amount.data) }
-
-    /// The bytes of `self` in reverse order.
-    swap_bytes: function (self: Int32) Int32 => Int32 { data = @bit_swap_bytes_32(self.data) }
-
-    /// The bits of `self` in reverse order.
-    reverse_bits: function (self: Int32) Int32 => Int32 { data = @bit_reverse_32(self.data) }
+    /// The bits of `self` as a `Bits32` (two's complement).
+    to_bits: function (self: Int32) Bits32 => self.data as Bits32
 
     /// `self` with its bytes in big-endian (network) order.
     to_big_endian: function (self: Int32) Int32 => match @builtin.Target.arch {} else Int32 { data = @bit_swap_bytes_32(self.data) }

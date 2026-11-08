@@ -1,0 +1,15 @@
+// expect-exit: 101
+// expect-stderr: panic: no variant has this tag number
+// expect-stderr:   at main (from_tag_unknown_number.lilac:14:18)
+// `@from_tag` with a number no variant has panics.
+
+Kind: either(@bit32) {
+    A = 0x1
+    B = 0x5
+}
+
+number: @bit32 = 0x3
+
+main: function () nothing {
+    kind: Kind = @from_tag(Kind, number)
+}

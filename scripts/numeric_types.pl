@@ -1,6 +1,6 @@
 #!/usr/bin/perl
 # Generates lib/Standard's numeric types (math plan phases 2-4, 6): the ten
-# integer files and three float files are this script's output, so change
+# integer files, four bits files and three float files are this script's output, so change
 # the script and rerun it (`perl scripts/numeric_types.pl lib/Standard`)
 # rather than editing them by hand.
 use strict;
@@ -376,38 +376,19 @@ sub int_file {
     $text .= "            count = \@i_add_$s(count, 0x1)\n        }\n";
     $text .= "        exponent = $name { data = count }\n    }\n\n";
 
-    # Bits.
-    $text .= "    /// The number of `1` bits in `self`.\n";
-    $text .= "    count_ones: function (self: $name) $name => $name { data = \@bit_count_ones_$s(self.data) }\n\n";
+    # Bits: the bit operations are `BitsN`'s (an integer is a number), so an
+    # integer only converts to its bits.
+    my $bits_name = $bits eq 'native' ? 'Bits64' : "Bits$bits";
+    my $bits_data = $bits eq 'native'
+        ? resize('self.data', $bits, $signed, 64) . ' as @bit64'
+        : 'self.data';
+    $text .= "    /// The bits of `self` as a `$bits_name`"
+        . ($bits eq 'native' ? ($signed ? ", sign-extended to 64" : ", zero-extended to 64") : ($signed ? " (two's complement)" : ""))
+        . ".\n";
+    $text .= "    to_bits: function (self: $name) $bits_name => $bits_data as $bits_name\n\n";
 
-    $text .= "    /// The number of `0` bits in `self`.\n";
-    $text .= "    count_zeros: function (self: $name) $name => $name { data = \@bit_count_ones_$s(\@bit_not_$s(self.data)) }\n\n";
-
-    $text .= "    /// The number of leading `0` bits in `self`.\n";
-    $text .= "    leading_zeros: function (self: $name) $name => $name { data = \@bit_leading_zeros_$s(self.data) }\n\n";
-
-    $text .= "    /// The number of trailing `0` bits in `self`.\n";
-    $text .= "    trailing_zeros: function (self: $name) $name => $name { data = \@bit_trailing_zeros_$s(self.data) }\n\n";
-
-    $text .= "    /// The number of leading `1` bits in `self`.\n";
-    $text .= "    leading_ones: function (self: $name) $name => $name { data = \@bit_leading_zeros_$s(\@bit_not_$s(self.data)) }\n\n";
-
-    $text .= "    /// The number of trailing `1` bits in `self`.\n";
-    $text .= "    trailing_ones: function (self: $name) $name => $name { data = \@bit_trailing_zeros_$s(\@bit_not_$s(self.data)) }\n\n";
-
-    $text .= "    /// The bits of `self` rotated left by `amount` (modulo the bit width).\n";
-    $text .= "    rotate_left: function (self: $name, amount: $name) $name => $name { data = \@bit_rotate_left_$s(self.data, amount.data) }\n\n";
-
-    $text .= "    /// The bits of `self` rotated right by `amount` (modulo the bit width).\n";
-    $text .= "    rotate_right: function (self: $name, amount: $name) $name => $name { data = \@bit_rotate_right_$s(self.data, amount.data) }\n\n";
-
+    # Byte order.
     my $swapped = $bits eq '8' ? 'self' : "$name { data = \@bit_swap_bytes_$s(self.data) }";
-    $text .= "    /// The bytes of `self` in reverse order.\n";
-    $text .= "    swap_bytes: function (self: $name) $name => $swapped\n\n";
-
-    $text .= "    /// The bits of `self` in reverse order.\n";
-    $text .= "    reverse_bits: function (self: $name) $name => $name { data = \@bit_reverse_$s(self.data) }\n\n";
-
     my $be_expr = $bits eq '8' ? 'self' : "match \@builtin.Target.arch {} else $swapped";
     my $le_expr = $bits eq '8' ? 'self' : "match \@builtin.Target.arch {} else self";
     $text .= "    /// `self` with its bytes in big-endian (network) order.\n";
@@ -1150,6 +1131,120 @@ sub float_file {
     return $text;
 }
 
+# A fixed-width bits type (book friction plan item 36): bits, not a number,
+# so it has bit operations and no arithmetic or ordering. Every method is a
+# `=>` taking `self` by value, so masks are constants.
+sub bits_file {
+    my ($bits) = @_;
+    my $name = "Bits$bits";
+    my $c = container($bits);
+    my $s = $bits;
+    my $u = "Uint$bits";
+    my $i = "Int$bits";
+    my $to_int = sub { resize($_[0], $bits, 0, 'native') . ' as @bit_native as Int' };
+    my $position = resize('index as @bit_native', 'native', 0, $bits);
+    my $text = '';
+    $text .= "/// $bits bits: a fixed-width row of bits, not a number. Bit 0 is the\n";
+    $text .= "/// least significant. It has bit operations and no arithmetic or\n";
+    $text .= "/// ordering; `to_bits()` on `$u` or `$i` gives a number's bits and\n";
+    $text .= "/// `to_" . method_name($u) . "()` takes them back.\n";
+    $text .= "///\n/// ```lilac\n/// READABLE: $name => $name.bit(0)\n/// WRITABLE: $name => $name.bit(1)\n///\n";
+    $text .= "/// mode: $name = READABLE.union(WRITABLE)\n/// can_write: Bool = mode.contains(WRITABLE)\n/// ```\n";
+    $text .= "///\n/// A literal is its bits: `mode: $name = 0b11`.\n";
+    $text .= "$name: structure {\n\n    private {\n        data: $c\n\n";
+    $text .= "        shift_amount: function (index: Int) $c =>\n";
+    $text .= "            if \@builtin.Build.mode == .Debug and (index < 0 or index >= $bits) then \@panic(\"shift amount out of range\") else $position\n\n";
+    $text .= "        bit_index: function (index: Int) $c =>\n";
+    $text .= "            if \@builtin.Build.mode == .Debug and (index < 0 or index >= $bits) then \@panic(\"bit index out of range\") else $position\n";
+    $text .= "    }\n\n";
+
+    $text .= "    /// No bits set.\n    ZERO: $name => $name { data = 0x0 }\n\n";
+    $text .= "    /// Every bit set.\n    ALL: $name => $name { data = \@bit_not_$s(0x0) }\n\n";
+
+    $text .= "    /// Only bit `index` set (0 is the least significant); `index` past\n";
+    $text .= "    /// the width panics in Debug builds.\n";
+    $text .= "    bit: function (index: Int) $name => $name { data = \@bit_shift_left_$s(0x1, bit_index(index)) }\n\n";
+
+    $text .= "    /// The bits set in `self` or `other` (bitwise or).\n";
+    $text .= "    union: function (self: $name, other: $name) $name => $name { data = \@bit_or_$s(self.data, other.data) }\n\n";
+    $text .= "    /// The bits set in both `self` and `other` (bitwise and).\n";
+    $text .= "    intersection: function (self: $name, other: $name) $name => $name { data = \@bit_and_$s(self.data, other.data) }\n\n";
+    $text .= "    /// The bits set in `self` but not in `other`.\n";
+    $text .= "    difference: function (self: $name, other: $name) $name => $name { data = \@bit_and_$s(self.data, \@bit_not_$s(other.data)) }\n\n";
+    $text .= "    /// `self` with the bits set in `other` flipped (bitwise exclusive or).\n";
+    $text .= "    toggle: function (self: $name, other: $name) $name => $name { data = \@bit_xor_$s(self.data, other.data) }\n\n";
+    $text .= "    /// Every bit of `self` flipped (bitwise not).\n";
+    $text .= "    invert: function (self: $name) $name => $name { data = \@bit_not_$s(self.data) }\n\n";
+    $text .= "    /// Whether every bit set in `other` is set in `self`.\n";
+    $text .= "    contains: function (self: $name, other: $name) Bool => \@bit_and_$s(self.data, other.data) == other.data\n\n";
+    $text .= "    /// Whether any bit set in `other` is set in `self`.\n";
+    $text .= "    intersects: function (self: $name, other: $name) Bool => \@bit_and_$s(self.data, other.data) != 0x0\n\n";
+
+    $text .= "    /// Whether bit `index` is set; `index` past the width panics in Debug\n    /// builds.\n";
+    $text .= "    get: function (self: $name, index: Int) Bool => \@bit_and_$s(\@bit_shift_right_u_$s(self.data, bit_index(index)), 0x1) == 0x1\n\n";
+    $text .= "    /// `self` with bit `index` set.\n";
+    $text .= "    set: function (self: $name, index: Int) $name => self.union($name.bit(index))\n\n";
+    $text .= "    /// `self` with bit `index` cleared.\n";
+    $text .= "    clear: function (self: $name, index: Int) $name => self.difference($name.bit(index))\n\n";
+
+    $text .= "    /// The bits moved `amount` places toward the most significant end,\n";
+    $text .= "    /// zeros coming in; an `amount` past the width panics in Debug builds.\n";
+    $text .= "    shift_left: function (self: $name, amount: Int) $name => $name { data = \@bit_shift_left_$s(self.data, shift_amount(amount)) }\n\n";
+    $text .= "    /// The bits moved `amount` places toward the least significant end,\n";
+    $text .= "    /// zeros coming in; an `amount` past the width panics in Debug builds.\n";
+    $text .= "    shift_right: function (self: $name, amount: Int) $name => $name { data = \@bit_shift_right_u_$s(self.data, shift_amount(amount)) }\n\n";
+    my $amount = resize('amount as @bit_native', 'native', 0, $bits);
+    $text .= "    /// The bits rotated `amount` places toward the most significant end\n";
+    $text .= "    /// (modulo the width; a negative `amount` rotates the other way).\n";
+    $text .= "    rotate_left: function (self: $name, amount: Int) $name => $name { data = \@bit_rotate_left_$s(self.data, $amount) }\n\n";
+    $text .= "    /// The bits rotated `amount` places toward the least significant end\n";
+    $text .= "    /// (modulo the width; a negative `amount` rotates the other way).\n";
+    $text .= "    rotate_right: function (self: $name, amount: Int) $name => $name { data = \@bit_rotate_right_$s(self.data, $amount) }\n\n";
+
+    $text .= "    /// The number of `1` bits.\n";
+    $text .= "    count_ones: function (self: $name) Int => " . $to_int->("\@bit_count_ones_$s(self.data)") . "\n\n";
+    $text .= "    /// The number of `0` bits.\n";
+    $text .= "    count_zeros: function (self: $name) Int => " . $to_int->("\@bit_count_ones_$s(\@bit_not_$s(self.data))") . "\n\n";
+    $text .= "    /// The number of `0` bits above the highest `1` bit ($bits for `ZERO`).\n";
+    $text .= "    leading_zeros: function (self: $name) Int => " . $to_int->("\@bit_leading_zeros_$s(self.data)") . "\n\n";
+    $text .= "    /// The number of `1` bits above the highest `0` bit.\n";
+    $text .= "    leading_ones: function (self: $name) Int => " . $to_int->("\@bit_leading_zeros_$s(\@bit_not_$s(self.data))") . "\n\n";
+    $text .= "    /// The number of `0` bits below the lowest `1` bit ($bits for `ZERO`).\n";
+    $text .= "    trailing_zeros: function (self: $name) Int => " . $to_int->("\@bit_trailing_zeros_$s(self.data)") . "\n\n";
+    $text .= "    /// The number of `1` bits below the lowest `0` bit.\n";
+    $text .= "    trailing_ones: function (self: $name) Int => " . $to_int->("\@bit_trailing_zeros_$s(\@bit_not_$s(self.data))") . "\n\n";
+
+    my $swapped = $bits eq '8' ? 'self' : "$name { data = \@bit_swap_bytes_$s(self.data) }";
+    $text .= "    /// The bytes in reverse order.\n";
+    $text .= "    swap_bytes: function (self: $name) $name => $swapped\n\n";
+    $text .= "    /// The bits in reverse order.\n";
+    $text .= "    reverse_bits: function (self: $name) $name => $name { data = \@bit_reverse_$s(self.data) }\n\n";
+
+    $text .= "    /// The bits as an unsigned number.\n";
+    $text .= "    to_" . method_name($u) . ": function (self: $name) $u => self.data as $u\n\n";
+    $text .= "    /// The bits as a signed number (two's complement).\n";
+    $text .= "    to_" . method_name($i) . ": function (self: $name) $i => self.data as $i\n\n";
+
+    $text .= "    \@conversion: function (from: $c) $name => $name { data = from }\n";
+    $text .= "    \@conversion: function (from: $name) $c => from.data\n\n";
+
+    my $bits64 = $bits eq '64' ? 'self.data' : '@extend_zero(self.data)';
+    $text .= "    /// Every bit, most significant first, after `0b`: `0b" . ('0' x ($bits - 3)) . "101`.\n";
+    $text .= "    \@format: function (self, out: ref Formatter) nothing {\n";
+    $text .= "        write_bits(out, $bits64, 0x" . sprintf('%X', $bits) . ")\n    }\n\n";
+    $text .= "    /// The bits in hexadecimal, no leading zeros: `{bits.hex()}`.\n";
+    $text .= "    hex: function (self: $name) Hex => Hex { value = $bits64 }\n\n";
+    $text .= "    /// The bits in binary, no leading zeros: `{bits.binary()}`.\n";
+    $text .= "    binary: function (self: $name) Binary => Binary { value = $bits64 }\n}\n";
+    return $text;
+}
+
+for my $b (8, 16, 32, 64) {
+    my $file = "$out/bits$b.lilac";
+    open my $fh, '>', $file or die "$file: $!";
+    print $fh $header, bits_file($b);
+    close $fh;
+}
 for my $t (@ints) {
     my $file = "$out/" . lc($t->[0]) . ".lilac";
     open my $fh, '>', $file or die "$file: $!";

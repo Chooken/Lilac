@@ -880,12 +880,24 @@ impl Checker<'_> {
         HirExpr::poison(hir.span)
     }
 
-    /// A `match` scrutinee: references are matched through.
+    /// A `match` scrutinee: references are matched through. A `tagless
+    /// either` is `E010`: it has no tag to say which payload it holds.
     pub(crate) fn check_scrutinee(&mut self, fcx: &mut FnCx, scrutinee: &Expr) -> HirExpr {
         let bit8 = Builtin::Bit8.id();
         let expected = matches!(scrutinee, Expr::Number(..)).then_some(bit8);
         let hir = self.check_expr(fcx, scrutinee, expected);
-        self.auto_deref(hir)
+        let hir = self.auto_deref(hir);
+        if self.is_union(hir.ty.id) {
+            let shown = self.show_id(hir.ty.id);
+            self.diags.emit(
+                Diagnostic::error(codes::E010, format!("`{shown}` has no tag to match on"))
+                    .label(hir.span, true, "a `tagless either`")
+                    .note("a tagless either does not record which payload it holds")
+                    .help("read the payload you know it holds as a field (`value.name`), or keep a tag beside it in a structure"),
+            );
+            return HirExpr::poison(hir.span);
+        }
+        hir
     }
 
     /// Records the tag of `arm`, at `span`: the variants of `scrutinee`

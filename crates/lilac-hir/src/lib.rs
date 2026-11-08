@@ -129,6 +129,7 @@ impl HirExpr {
                 HirExprKind::Call { .. }
                     | HirExprKind::CompileError { .. }
                     | HirExprKind::Move(_)
+                    | HirExprKind::FromTag(_)
                     | HirExprKind::Poison
             );
         });
@@ -148,8 +149,24 @@ pub enum Layout {
     Enum {
         /// `(name, payload)` per variant.
         variants: Vec<(String, Option<TypeRef>)>,
-        /// The tag's bit container: the smallest `@bitN` holding the count.
+        /// The tag's bit container: the declared tag type's integer
+        /// (`either(Uint32)` has a `@bit32` tag), else the smallest `@bitN`
+        /// holding every variant's number.
         tag: TypeId,
+        /// The declared tag type (`either(T)`), else `tag`: what `@tag`
+        /// reads and `@from_tag` takes.
+        tag_type: TypeRef,
+        /// Each variant's tag number, at the tag's width (a negative one
+        /// in two's complement): the `= n` written, else the previous
+        /// variant's plus one, from 0.
+        numbers: Vec<u64>,
+    },
+    /// A `tagless either`: the C union of its payloads, every one at
+    /// offset 0 and no tag. Its payloads read as fields (`event.key`) and
+    /// build as variants (`Event.key(k)`); it is never matched.
+    Union {
+        /// `(name, payload)` per variant, in declaration order.
+        variants: Vec<(String, TypeRef)>,
     },
 }
 
@@ -158,13 +175,14 @@ impl Layout {
     /// out as a C struct; an enum's tag (named `tag`), then each payload by
     /// its variant's name, laid out as a tagged union (the C
     /// `struct { tag; union { payloads… } payload; }`, so every payload
-    /// starts at one offset). Typeck sizes types from this and lowering
+    /// starts at one offset); a union's payloads by name, laid out as the
+    /// C union. Typeck sizes types from this and lowering
     /// lays them out from it, so the two agree.
     #[must_use]
     pub fn slots(&self) -> Vec<(String, TypeRef)> {
         match self {
-            Self::Object { fields } => fields.clone(),
-            Self::Enum { variants, tag } => {
+            Self::Object { fields } | Self::Union { variants: fields } => fields.clone(),
+            Self::Enum { variants, tag, .. } => {
                 std::iter::once(("tag".to_owned(), TypeRef::value(*tag)))
                     .chain(
                         variants
@@ -173,6 +191,19 @@ impl Layout {
                     )
                     .collect()
             }
+        }
+    }
+
+    /// The tag number of an either's variant `index` (the index itself
+    /// for an object, which has none).
+    #[must_use]
+    pub fn tag_number(&self, index: u32) -> u64 {
+        match self {
+            Self::Enum { numbers, .. } => numbers
+                .get(index as usize)
+                .copied()
+                .unwrap_or(u64::from(index)),
+            Self::Object { .. } | Self::Union { .. } => u64::from(index),
         }
     }
 }
@@ -687,6 +718,20 @@ pub enum HirExprKind {
     RefOf(Box<HirExpr>),
     /// A pointer reinterpretation (`as ref unknown` / `as ref T`).
     Retype(Box<HirExpr>),
+    /// `@tag(value)`: an either's tag number, as its tag type.
+    Tag(Box<HirExpr>),
+    /// `@from_tag(T, number)`: the payload-less variant of `T` (the
+    /// expression's type) whose tag number is `number`; it panics when no
+    /// variant has it.
+    FromTag(Box<HirExpr>),
+    /// `@is_tag(T, number)` (`@bit8`): whether a variant of `either` has
+    /// the tag number `number`.
+    IsTag {
+        /// The tag number, as the either's tag type.
+        number: Box<HirExpr>,
+        /// The either.
+        either: TypeId,
+    },
     /// `lhs == rhs` (bit equality, `@bit8`).
     Eq(Box<HirExpr>, Box<HirExpr>),
     /// The `@bit8` negation of a condition: 1 when it is 0, else 0 (`not c`;
@@ -798,6 +843,9 @@ impl HirExpr {
             | HirExprKind::RefOf(base)
             | HirExprKind::Not(base)
             | HirExprKind::Retype(base)
+            | HirExprKind::Tag(base)
+            | HirExprKind::FromTag(base)
+            | HirExprKind::IsTag { number: base, .. }
             | HirExprKind::Assumed {
                 base: Some(base), ..
             } => base.walk(f),

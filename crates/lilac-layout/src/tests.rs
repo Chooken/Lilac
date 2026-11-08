@@ -1,6 +1,9 @@
 use lilac_target::{Scalar, Target};
 
-use crate::{array_layout, layout, struct_layout, tagged_layout, Layout, Part, Shape, SizeAlign};
+use crate::{
+    array_layout, layout, struct_layout, tagged_layout, union_layout, Layout, Part, Shape,
+    SizeAlign,
+};
 
 fn target(triple: &str) -> Target {
     Target::parse(triple).expect("valid triple")
@@ -318,4 +321,25 @@ fn nested_errors_are_the_innermost() {
     .expect_err("too large");
     assert_eq!(error.part, Part::Length);
     assert_eq!(error.size, 0x8000_0000);
+}
+
+#[test]
+fn unions_overlay_their_members() {
+    let target = x86_64();
+    let union = of(
+        target,
+        &Shape::Union(vec![
+            s(Scalar::Bit8),
+            Shape::Array(Box::new(s(Scalar::Bit8)), 5),
+            s(Scalar::Bit32),
+        ]),
+    );
+    assert_eq!(
+        (union.size, union.align, union.fields),
+        (8, 4, vec![0, 0, 0])
+    );
+    let empty = union_layout(&target, &[]).expect("fits");
+    assert_eq!((empty.size, empty.align), (0, 1));
+    let too_large = union_layout(&target, &[sized(1, 1), sized(u64::MAX, 1)]);
+    assert_eq!(too_large.map_err(|error| error.part), Err(Part::Field(1)));
 }

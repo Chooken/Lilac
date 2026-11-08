@@ -11,6 +11,7 @@ typedef struct { double d; uint32_t i; } Mixed;
 typedef struct { uint64_t a, b, c; } Big;
 typedef struct { uint8_t tag; union { uint32_t i; float f; } payload; } Num;
 typedef struct { Vec2 position; Color tint; } Sprite;
+typedef union { uint32_t bits; float real; Vec2 pair; } Pun;
 
 Vec2 vec2_add(Vec2 a, Vec2 b) { return (Vec2){a.x + b.x, a.y + b.y}; }
 
@@ -57,6 +58,19 @@ uint64_t call_lilac(void) {
     Rgb r = lilac_rgb_swap((Rgb){1, 2, 3});
     Big b = lilac_big_twice((Big){1, 2, 3}, 2);
     return r.a * 100u + r.b * 10u + r.c + (b.a + b.b + b.c) * 1000u;
+}
+
+Pun pun_halve(Pun p) {
+    p.pair.y = p.pair.x * 0.5f;
+    return p;
+}
+
+uint32_t lilac_pun_bits(Pun);
+
+uint32_t call_pun(void) {
+    Pun p = {0};
+    p.real = 1.0f;
+    return lilac_pun_bits(p);
 }
 
 // Lilac functions passed as C function pointers.

@@ -74,7 +74,14 @@ fn source() -> String {
          Holder: structure {\n    a: @bit8\n    m: Mixed\n    b: @bit8\n    \
          list: @array(Aligned, 0x3)\n    c: @bit16\n    odd: Odd\n}\n\
          Many: either {\n    List: @array(Mixed, 0x2)\n    One: Lone\n    Held: Holder\n}\n\
-         Maybe[T]: either {\n    Some: T\n    None\n}\n",
+         Maybe[T]: either {\n    Some: T\n    None\n}\n\
+         Fixed: either(@bit32) {\n    Byte: @bit8 = 0x5\n    Empty = 0x100\n}\n\
+         Tag16: structure {\n    value: @bit16\n}\n\
+         Tag: structure {\n    inner: Tag16\n}\n\
+         Wrapped: either(Tag) {\n    First = 0x7\n    Word: @bit64\n    Pair: Point\n}\n\
+         NativeTag: either(@bit_native) {\n    Byte: @bit8\n    Short: @bit16\n}\n\
+         Sparse: either {\n    Low: @bit8\n    High = 0x10000\n}\n\
+         Huge: either {\n    Half: @bit16 = 0x1_0000_0000\n}\n",
     );
     // 257 variants: a 16-bit tag.
     src.push_str("Wide: either {\n    First: @bit64\n    Second: @bit8\n");
@@ -258,9 +265,26 @@ fn enum_layouts_match_clang_on_every_target() {
         for name in names {
             corpus.declare(name);
         }
-        // 10 enums and 8 instances of `Maybe`, each declared as its C
+        // 15 enums and 8 instances of `Maybe`, each declared as its C
         // struct-with-union.
-        assert_eq!(corpus.enums_declared, 18, "{target}");
+        assert_eq!(corpus.enums_declared, 23, "{target}");
+        // A declared tag type fixes the tag (a wrapper's scalar, and
+        // `@bit_native` its width); otherwise the largest number picks it.
+        let native = if target.arch.is_64_bit() { 64 } else { 32 };
+        for (name, bits) in [
+            ("Fixed", 32),
+            ("Wrapped", 16),
+            ("NativeTag", native),
+            ("Sparse", 32),
+            ("Huge", 64),
+            ("Plain", 8),
+        ] {
+            assert_eq!(
+                module.layouts[name].fields[0].ty,
+                LirTy::Bit(bits),
+                "{target}: the tag of `{name}`"
+            );
+        }
         assert!(corpus.asserts > 100, "{target}: {} asserts", corpus.asserts);
         let file = scratch.join(format!("{target}.c"));
         std::fs::write(&file, &corpus.text).expect("write the corpus");

@@ -49,6 +49,7 @@ impl Checker<'_> {
                     "variant",
                 )
             }
+            Layout::Union { .. } => (lilac_layout::union_layout(&self.target, &parts), "variant"),
         };
         match placed {
             Ok(placed) => {

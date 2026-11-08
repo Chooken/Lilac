@@ -1,0 +1,15 @@
+// expect-error: E010
+// expect-stderr: error[E010]: `Value` has no tag to match on
+// A tagless either records no tag, so it is never matched.
+
+Value: tagless either {
+    whole: @bit32
+    low: @bit16
+}
+
+main: function () nothing {
+    value: Value = Value.whole(0x1)
+    match value {
+        .whole -> w: @bit32 => {}
+    }
+}

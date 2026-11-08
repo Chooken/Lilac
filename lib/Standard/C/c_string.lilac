@@ -1,4 +1,4 @@
 
 CString: structure {
-    data: ref Int8
+    data: ref CChar
 }

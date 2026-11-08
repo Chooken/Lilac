@@ -28,6 +28,7 @@ mod globals;
 mod intrinsics;
 mod ownership;
 mod symbols;
+mod tags;
 
 pub use symbols::check_extern_signatures;
 use symbols::extern_symbol;
@@ -318,6 +319,7 @@ impl<'a> Lower<'a> {
         let kind = match layout {
             Layout::Object { .. } => LirLayoutKind::Struct,
             Layout::Enum { .. } => LirLayoutKind::Tagged,
+            Layout::Union { .. } => LirLayoutKind::Union,
         };
         match LirLayout::new(kind, fields, &self.module.layouts, &self.target) {
             Ok(layout) => {
@@ -732,10 +734,15 @@ impl Lower<'_> {
         self.hir.layouts.get(&ty)
     }
 
-    /// LIR field index and name of a payload variant.
+    /// LIR field index and name of a payload variant: after the tag and
+    /// the payloads before it, or a `tagless either`'s own index.
     fn payload_field(&self, ty: TypeId, variant: u32) -> (u32, String) {
-        let Some(Layout::Enum { variants, .. }) = self.layout(ty) else {
-            lilac_error::bug!(Span::dummy(), "payload of a non-either type");
+        let variants = match self.layout(ty) {
+            Some(Layout::Enum { variants, .. }) => variants,
+            Some(Layout::Union { variants }) => {
+                return (variant, variants[variant as usize].0.clone());
+            }
+            _ => lilac_error::bug!(Span::dummy(), "payload of a non-either type"),
         };
         let before = variants[..variant as usize]
             .iter()
@@ -749,7 +756,9 @@ impl Lower<'_> {
 
     fn field_name(&self, ty: TypeId, index: u32) -> (String, TypeRef) {
         match self.layout(ty) {
-            Some(Layout::Object { fields }) => fields[index as usize].clone(),
+            Some(Layout::Object { fields } | Layout::Union { variants: fields }) => {
+                fields[index as usize].clone()
+            }
             _ => lilac_error::bug!(Span::dummy(), "field of a non-structure type"),
         }
     }
@@ -757,7 +766,9 @@ impl Lower<'_> {
     /// Field or payload types of an aggregate.
     fn slot_types(&self, ty: TypeId) -> Vec<TypeRef> {
         match self.layout(ty) {
-            Some(Layout::Object { fields }) => fields.iter().map(|(_, ty)| *ty).collect(),
+            Some(Layout::Object { fields } | Layout::Union { variants: fields }) => {
+                fields.iter().map(|(_, ty)| *ty).collect()
+            }
             Some(Layout::Enum { variants, .. }) => {
                 variants.iter().filter_map(|(_, ty)| *ty).collect()
             }

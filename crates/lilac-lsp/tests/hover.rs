@@ -342,3 +342,78 @@ main: function () nothing {
     shutdown(&client);
     handle.join().expect("server thread");
 }
+
+/// An either's hover shows its tag type and the numbers its variants
+/// state; a variant's shows its own.
+#[test]
+fn hover_shows_tag_types_and_numbers() {
+    let (client, handle) = start_server();
+    initialize(&client);
+    let uri = Url::parse("file:///c:/main.lilac").expect("uri");
+    let text = "\
+Event: either(@bit32) {
+    QUIT = 0x100
+    KEY_UP
+    LOW = -0x1
+}
+main: function () nothing {
+    e: Event = Event.QUIT
+}
+";
+    did_open(&client, &uri, text);
+    let _ = publish_for(&client, &uri);
+
+    let markdown = |line, character| {
+        let hover = hover_at(&client, &uri, line, character).expect("hover present");
+        let HoverContents::Markup(markup) = hover.contents else {
+            panic!("markup: {hover:?}");
+        };
+        markup.value
+    };
+    assert_eq!(
+        markdown(6, 8),
+        "```lilac\nEvent: either(@bit32) {\n    QUIT = 0x100\n    KEY_UP\n    LOW = -0x1\n}\n```"
+    );
+    let quit = markdown(6, 22);
+    assert!(quit.starts_with("```lilac\nQUIT = 0x100\n```"), "{quit}");
+
+    shutdown(&client);
+    handle.join().expect("server thread");
+}
+
+/// A `tagless either`'s hover says so, and its payloads hover as fields.
+#[test]
+fn hover_shows_tagless_eithers() {
+    let (client, handle) = start_server();
+    initialize(&client);
+    let uri = Url::parse("file:///c:/main.lilac").expect("uri");
+    let text = "\
+Word: tagless either {
+    whole: @bit32
+    low: @bit16
+}
+main: function () nothing {
+    w: Word = Word.whole(0x1)
+    l: @bit16 = w.low
+}
+";
+    did_open(&client, &uri, text);
+    let _ = publish_for(&client, &uri);
+
+    let markdown = |line, character| {
+        let hover = hover_at(&client, &uri, line, character).expect("hover present");
+        let HoverContents::Markup(markup) = hover.contents else {
+            panic!("markup: {hover:?}");
+        };
+        markup.value
+    };
+    assert_eq!(
+        markdown(5, 7),
+        "```lilac\nWord: tagless either {\n    whole: @bit32\n    low: @bit16\n}\n```"
+    );
+    let low = markdown(6, 18);
+    assert!(low.starts_with("```lilac\nlow: @bit16\n```"), "{low}");
+
+    shutdown(&client);
+    handle.join().expect("server thread");
+}

@@ -544,7 +544,7 @@ impl<'a> Lower<'a> {
     }
 
     /// Width of an integer type, or `None` for anything else.
-    fn int_width(&self, ty: TypeRef) -> Option<u32> {
+    pub(crate) fn int_width(&self, ty: TypeRef) -> Option<u32> {
         match self.lir_ty(ty) {
             LirTy::Bit(bits) => Some(u32::from(bits)),
             LirTy::BitNative => Some(self.native_bits()),
@@ -567,7 +567,20 @@ impl<'a> Lower<'a> {
         }
     }
 
-    fn eval(&mut self, eval: &mut Eval, expr: &HirExpr) -> Option<Value> {
+    /// `@size_of(ty)` or `@align_of(ty)`, as `expr`'s type.
+    fn eval_size(&mut self, expr: &HirExpr, ty: TypeRef) -> Option<Value> {
+        let lir = self.lir_ty(ty);
+        let sized = self.lir_size_align(&lir);
+        let value = if matches!(expr.kind, HirExprKind::SizeOf(_)) {
+            sized.size
+        } else {
+            sized.align
+        };
+        let width = self.int_width(expr.ty)?;
+        Some(Value::Int(value & mask_of(width), width))
+    }
+
+    pub(crate) fn eval(&mut self, eval: &mut Eval, expr: &HirExpr) -> Option<Value> {
         if matches!(
             expr.kind,
             HirExprKind::FuncRef(_) | HirExprKind::RefOf(_) | HirExprKind::Retype(_)
@@ -585,17 +598,7 @@ impl<'a> Lower<'a> {
                 Some(Value::Int(bits & mask_of(width), width))
             }
             HirExprKind::Float(bits) => Some(Value::Float(*bits)),
-            HirExprKind::SizeOf(ty) | HirExprKind::AlignOf(ty) => {
-                let lir = self.lir_ty(*ty);
-                let sized = self.lir_size_align(&lir);
-                let value = if matches!(expr.kind, HirExprKind::SizeOf(_)) {
-                    sized.size
-                } else {
-                    sized.align
-                };
-                let width = self.int_width(expr.ty)?;
-                Some(Value::Int(value & mask_of(width), width))
-            }
+            HirExprKind::SizeOf(ty) | HirExprKind::AlignOf(ty) => self.eval_size(expr, *ty),
             HirExprKind::Const(def) => {
                 let hir = self.hir;
                 self.expand(eval, *def, HashMap::new(), hir.consts.get(def)?)
@@ -621,6 +624,9 @@ impl<'a> Lower<'a> {
                 _ => None,
             },
             HirExprKind::Eq(lhs, rhs) => self.eval_eq(eval, lhs, rhs),
+            HirExprKind::Tag(_) | HirExprKind::IsTag { .. } | HirExprKind::FromTag(_) => {
+                self.eval_tag(eval, expr)
+            }
             HirExprKind::Not(inner) => {
                 let truthy = self.eval(eval, inner)?.truthy()?;
                 Some(Value::Int(u64::from(!truthy), 8))

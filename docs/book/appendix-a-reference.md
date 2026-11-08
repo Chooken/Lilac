@@ -10,6 +10,7 @@ chapter that explains each.
 | `function` | declares a function, or a function type | 3, 13 |
 | `structure` | declares a structure | 5 |
 | `scoped` | before `structure`: a structure that borrows, like a view | 15 |
+| `tagless` | before `either`: a C union, every payload in the same bytes, never matched | 18 |
 | `either` | declares an either: one of several variants | 6 |
 | `alias` | another name for a type: `Name: alias Type` | 10 |
 | `using` | makes a namespace's names visible; `using A as B` names it | 1, 7 |
@@ -39,6 +40,8 @@ chapter that explains each.
 Name: structure { field: Type ... }             // a structure
 Name: scoped structure { ... }                  // a structure that borrows
 Name: either { Plain  WithValue: Type ... }     // an either
+Name: either(Uint32) { QUIT = 0x100  NEXT }     // an either with C's tag numbers
+Name: tagless either { a: A  b: B }             // a C union: payloads as fields
 Name: alias Type                                // another name for a type
 name: function (a: A, b: ref B) out: C { ... }  // a function, outs named
 name: function (a: A) C => expression           // a one-expression function
@@ -89,10 +92,20 @@ loop if view.next() -> item: T { }  // loop while something is found
 
 An operator finds its hook by the exact types on both sides: `Int + Int`
 and `Int + Int8` are different hooks. There are no bit operators (`&`,
-`|`, `<<`). The integer types have bit methods (`count_ones`,
-`rotate_left`, `swap_bytes`, ...), but and, or, xor and shifts are
-only intrinsics today: `@bit_and_64(x as @bit64, y as @bit64)` (chapter
-18).
+`|`, `<<`), and the integer types have no bit operations: a number isn't
+a row of bits. `Bits8`, `Bits16`, `Bits32` and `Bits64` are, with
+methods instead of operators (chapter 18):
+
+| Method | Meaning |
+| --- | --- |
+| `a.union(b)`, `a.intersection(b)` | or, and |
+| `a.difference(b)`, `a.toggle(b)`, `a.invert()` | and not, xor, not |
+| `a.contains(b)`, `a.intersects(b)` | every bit of `b` set, any bit of `b` set |
+| `Bits8.bit(i)`, `a.get(i)`, `a.set(i)`, `a.clear(i)` | single bits |
+| `a.shift_left(n)`, `a.shift_right(n)` | shifts (zeros in) |
+| `a.rotate_left(n)`, `a.rotate_right(n)` | rotations |
+| `a.count_ones()`, `a.leading_zeros()`, `a.trailing_zeros()`, ... | counts, as `Int` |
+| `n.to_bits()`, `a.to_uint8()`, `a.to_int8()` | to and from numbers |
 
 ## Literals
 
@@ -134,6 +147,7 @@ to: `@entry` (the program starts), `@exit` (it ends), `@compiler_print`
 | `@move(x)` | move `x` out on purpose | 4 |
 | `@builtin.Target.os`, `.arch`, `@builtin.Build.mode` | the build | 14, 18 |
 | `@has_method(T, name, type)` and friends | ask about a type | 18 |
+| `@tag(x)`, `@is_tag(T, n)`, `@from_tag(T, n)` | an either's tag number: read it, test one, build from one | 18 |
 
 ## Commands
 

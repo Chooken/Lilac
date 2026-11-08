@@ -399,7 +399,7 @@ impl Lower<'_> {
 
     /// Panics with `panic`'s message when `cond` (a `#bit8`) is nonzero;
     /// emission continues where it is zero.
-    fn panic_when(
+    pub(crate) fn panic_when(
         &mut self,
         state: &mut FnState,
         func: &HirFunc,
@@ -691,7 +691,13 @@ impl Lower<'_> {
 }
 
 /// A `#bit8` register: whether `reg` (of type `lir`) equals `value`.
-fn equals_const(state: &mut FnState, reg: &Reg, value: u64, lir: &LirTy, span: Span) -> Reg {
+pub(crate) fn equals_const(
+    state: &mut FnState,
+    reg: &Reg,
+    value: u64,
+    lir: &LirTy,
+    span: Span,
+) -> Reg {
     let constant = state.reg();
     state.emit(LirInst::Const {
         dst: constant.clone(),

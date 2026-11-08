@@ -122,6 +122,9 @@ impl Checker<'_> {
             | HirExprKind::Move(base)
             | HirExprKind::Not(base)
             | HirExprKind::Retype(base)
+            | HirExprKind::Tag(base)
+            | HirExprKind::FromTag(base)
+            | HirExprKind::IsTag { number: base, .. }
             | HirExprKind::Assumed {
                 base: Some(base), ..
             } => self.expr_indices(base, guarded, bad),

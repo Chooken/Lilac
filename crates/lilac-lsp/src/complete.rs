@@ -246,9 +246,12 @@ impl<'a> Scope<'a> {
         }
     }
 
-    /// A value's fields with their types when the type was laid out.
+    /// A value's fields with their types when the type was laid out (a
+    /// `tagless either`'s payloads are its fields).
     fn fields(&self, ty: TypeRef) -> Vec<(String, Option<TypeRef>)> {
-        if let Some(Layout::Object { fields }) = self.analysis.hir.layouts.get(&ty.id) {
+        if let Some(Layout::Object { fields } | Layout::Union { variants: fields }) =
+            self.analysis.hir.layouts.get(&ty.id)
+        {
             return fields
                 .iter()
                 .map(|(name, ty)| (name.clone(), Some(*ty)))

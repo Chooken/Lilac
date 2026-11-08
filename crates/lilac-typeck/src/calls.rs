@@ -1319,6 +1319,9 @@ impl Checker<'_> {
                 self.check_memory(fcx, intrinsic, name, args, span, expected)
             }
             Intrinsic::Panic => self.check_panic(fcx, name, args, span),
+            Intrinsic::Tag | Intrinsic::FromTag | Intrinsic::IsTag => {
+                self.check_tag_intrinsic(fcx, intrinsic, name, args, span)
+            }
             Intrinsic::TestCount | Intrinsic::TestName | Intrinsic::TestFunction => {
                 self.check_test_intrinsic(fcx, intrinsic, name, args, span)
             }

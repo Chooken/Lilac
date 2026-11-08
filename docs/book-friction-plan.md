@@ -160,6 +160,11 @@ or with changes: 7, 14, 16, 23, 25, 36, 38.
 
 ### 36. Integers have no and, or, xor or shifts
 
+- **Done** (2026-11-08): `Bits8`–`Bits64`. `and`, `or` and `not` are
+  keywords, so the methods are `union`, `intersection`, `difference`,
+  `toggle` and `invert`, plus `contains`/`intersects` and `ZERO`/`ALL`;
+  counts, shift amounts and bit indices are `Int`.
+
 - **Where:** appendix A; the book had no way to show bit flags.
 - **Decided:** `Int` is a number, and a number has no bits to operate
   on, so it gets no bitwise operations, and its existing bit methods

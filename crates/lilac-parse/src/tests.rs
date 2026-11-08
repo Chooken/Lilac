@@ -1047,6 +1047,110 @@ fn enum_payloads_parse() {
 }
 
 #[test]
+fn either_tag_type_and_numbers_parse() {
+    let src = "Event: either(Uint32) {\n    QUIT = 0x100\n    KEY_UP\n    Data: @bit8 = -2\n    LETTER = 'a'\n}\n";
+    let (program, diags, _) = parse(src);
+    assert!(
+        !diags.has_errors(),
+        "unexpected errors: {:?}",
+        diags.diagnostics()
+    );
+    let ItemKind::Enum {
+        variants, tag_type, ..
+    } = &program.items[0].kind
+    else {
+        panic!("expected either, got {:?}", program.items[0].kind);
+    };
+    assert!(tag_type.is_some());
+    assert_eq!(variants.len(), 4);
+    assert!(matches!(&variants[0].tag, Some(Expr::Number(text, _)) if text == "0x100"));
+    assert!(variants[1].tag.is_none());
+    assert!(variants[2].payload.is_some());
+    assert!(matches!(&variants[2].tag, Some(Expr::Call { .. })));
+    assert!(matches!(&variants[3].tag, Some(Expr::Char(..))));
+}
+
+#[test]
+fn either_without_tag_type_parses() {
+    let src = "Plain: either {\n    A\n}\n";
+    let (program, _, _) = parse(src);
+    let ItemKind::Enum { tag_type, .. } = &program.items[0].kind else {
+        panic!("expected either, got {:?}", program.items[0].kind);
+    };
+    assert!(tag_type.is_none());
+}
+
+#[test]
+fn tagless_either_parses() {
+    let src = "Event: tagless either {
+    type: Uint32
+    key: KeyEvent
+}
+tagless: either {
+    A
+}
+";
+    let (program, diags, _) = parse(src);
+    assert!(
+        !diags.has_errors(),
+        "unexpected errors: {:?}",
+        diags.diagnostics()
+    );
+    let ItemKind::Enum {
+        variants, tagless, ..
+    } = &program.items[0].kind
+    else {
+        panic!("expected either, got {:?}", program.items[0].kind);
+    };
+    assert!(*tagless);
+    assert_eq!(variants.len(), 2);
+    // `tagless` is a word only before `either`: here it is a name.
+    assert_eq!(program.items[1].name, "tagless");
+    assert!(matches!(
+        &program.items[1].kind,
+        ItemKind::Enum { tagless: false, .. }
+    ));
+}
+
+#[test]
+fn tagless_either_refuses_tags() {
+    let src = "A: tagless either(@bit8) {
+    x: @bit8
+}
+B: tagless either {
+    x: @bit8 = 1
+}
+";
+    let (program, diags, _) = parse(src);
+    let messages: Vec<String> = diags
+        .diagnostics()
+        .iter()
+        .map(|diagnostic| diagnostic.msg.to_string())
+        .collect();
+    assert_eq!(
+        messages,
+        [
+            "a `tagless either` has no tag type",
+            "a `tagless either` has no tag numbers",
+        ]
+    );
+    // Both still declare their union, with no tag.
+    assert_eq!(program.items.len(), 2);
+    for item in &program.items {
+        let ItemKind::Enum {
+            tagless,
+            tag_type,
+            variants,
+            ..
+        } = &item.kind
+        else {
+            panic!("expected either, got {:?}", item.kind);
+        };
+        assert!(*tagless && tag_type.is_none() && variants[0].tag.is_none());
+    }
+}
+
+#[test]
 fn lowercase_ident_brace_is_not_structlit() {
     // `if x {` and `match number {` must not parse the trailing block
     // as a struct literal (struct literals name a `Type`).

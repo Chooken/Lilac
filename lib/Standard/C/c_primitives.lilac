@@ -1,5 +1,8 @@
 
+CBool: alias Bool
+CChar: alias Int8
 CInt: alias Int32
+CUint: alias Uint32
 
 if @builtin.Target.os == .Windows {
     CLong: alias Int32

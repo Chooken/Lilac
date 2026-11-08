@@ -1,0 +1,8 @@
+// expect-error: E001
+// expect-stderr: error[E001]: a `tagless either` has no tag numbers
+
+Value: tagless either {
+    whole: @bit32 = 1
+}
+
+main: function () nothing {}

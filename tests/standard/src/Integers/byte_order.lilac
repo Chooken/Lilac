@@ -1,0 +1,18 @@
+// Integer byte order: the endian conversions. The bit operations are the
+// `BitsN` types' (`tests/standard/src/Bits`).
+
+using Standard
+using Standard.Testing
+
+const_be: Uint16 = (0x1234 as Uint16).to_big_endian()
+
+test "endian conversions" {
+    v: Uint32 = 0x12345678
+    be: Uint32 = v.to_big_endian()
+    le: Uint32 = v.to_little_endian()
+    expect_text($"{be.hex()} {le.hex()} {Uint32.from_big_endian(be).hex()} {be.from_big_endian().hex()} {(0x5A as Int8).to_big_endian().hex()}", "78563412 12345678 12345678 12345678 5a")
+}
+
+test "byte order in global initializers" {
+    expect_text($"{const_be.hex()}", "3412")
+}

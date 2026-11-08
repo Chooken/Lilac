@@ -9,7 +9,8 @@
 //! array: its elements in a row, each the element's (padded) size apart.
 //!
 //! A tagged union ([`tagged_layout`]) is the C
-//! `struct { uintN_t tag; union { P0 p0; P1 p1; … } payload; }`.
+//! `struct { uintN_t tag; union { P0 p0; P1 p1; … } payload; }`, and a C
+//! union ([`union_layout`]) is that payload area alone.
 //!
 //! Every size is checked against the target's limit
 //! ([`Target::max_object_size`]): a layout past it is [`TooLarge`], never a
@@ -69,8 +70,8 @@ impl Layout {
 #[derive(Copy, Clone, PartialEq, Eq, Hash, Debug)]
 pub enum Part {
     /// The part at this index of [`Layout::fields`]: a struct's field (the
-    /// last one when only the trailing padding crosses), or a tagged
-    /// union's tag (0) or payload (`1 + index`).
+    /// last one when only the trailing padding crosses), a tagged union's
+    /// tag (0) or payload (`1 + index`), or a union's largest member.
     Field(usize),
     /// An array's length: the elements together cross it.
     Length,
@@ -118,6 +119,8 @@ pub enum Shape {
         /// One per variant that has a payload.
         payloads: Vec<Shape>,
     },
+    /// A C union of these members, every one at offset 0.
+    Union(Vec<Shape>),
 }
 
 /// Lays out `shape` on `target`. An error is that of the innermost shape
@@ -148,6 +151,10 @@ pub fn layout(target: &Target, shape: &Shape) -> Result<Layout, TooLarge> {
         Shape::Tagged { tag, payloads } => {
             let payloads = parts(*target, payloads)?;
             tagged_layout(target, *tag, &payloads)
+        }
+        Shape::Union(members) => {
+            let members = parts(*target, members)?;
+            union_layout(target, &members)
         }
     }
 }
@@ -239,6 +246,32 @@ pub fn tagged_layout(
         size: narrow(size),
         align,
         fields,
+    })
+}
+
+/// The C union of `members`: every one at offset 0, the size the largest
+/// member's rounded up to the strictest alignment (at least 1). No members
+/// is size 0, alignment 1, like an empty struct.
+pub fn union_layout(target: &Target, members: &[SizeAlign]) -> Result<Layout, TooLarge> {
+    let align = members.iter().map(|member| member.align).max().unwrap_or(1);
+    let Some(largest) = members
+        .iter()
+        .enumerate()
+        .max_by(|(a_index, a), (b_index, b)| a.size.cmp(&b.size).then(b_index.cmp(a_index)))
+        .map(|(index, _)| index)
+    else {
+        return Ok(Layout {
+            size: 0,
+            align: 1,
+            fields: Vec::new(),
+        });
+    };
+    let size = align_up(u128::from(members[largest].size), align);
+    check(size, target.max_object_size(), Part::Field(largest))?;
+    Ok(Layout {
+        size: narrow(size),
+        align,
+        fields: vec![0; members.len()],
     })
 }
 

@@ -1,0 +1,11 @@
+// expect-error: E060
+// expect-stderr: error[E060]: a tag number is an integer literal
+// A tag number is a literal, not a constant expression.
+
+FIRST: @bit32 => 0x100
+
+Kind: either(@bit32) {
+    A = FIRST
+}
+
+main: function () nothing {}

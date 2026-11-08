@@ -11,10 +11,13 @@
 // expect-stdout: apply 12 13 14
 // expect-stdout: apply 5 8
 // expect-stdout: value 9 10 11 4 6
+// expect-stdout: pun 3 1.5 1077936128
+// expect-stdout: pun export 1065353216
 // Structures by value through the C ABI, against C compiled by Clang
 // (`objects.c`): floats in vector registers, bytes packed in an integer,
 // an odd-sized struct, a mixed pair, large structs in memory with the
-// registers used up, an either as its tagged union, a nested struct, and
+// registers used up, an either as its tagged union, a `tagless either` as
+// its C union (an integer and floats in one eightbyte), a nested struct, and
 // C calling Lilac exports by name and through function pointers.
 
 using Standard
@@ -60,6 +63,12 @@ Num: either {
     Real: Float32
 }
 
+Pun: tagless either {
+    bits: Uint32
+    real: Float32
+    pair: Vec2
+}
+
 Sprite: structure {
     position: Vec2
     tint: Color
@@ -74,6 +83,8 @@ big_sum: extern function (a: Big, b: Big, c: Big, d: Big, scale: @bit32) r: Big
 num_double: extern function (n: Num) r: Num
 sprite_move: extern function (s: Sprite, by: Vec2) r: Sprite
 call_lilac: extern function () r: Uint64
+pun_halve: extern function (p: Pun) r: Pun
+call_pun: extern function () r: Uint32
 apply_vec3: extern function (f: ref export function (v: Vec3, s: Float32) r: Vec3, v: Vec3, s: Float32) r: Vec3
 apply_mixed: extern function (f: ref export function (m: Mixed) r: Mixed, m: Mixed) r: Mixed
 
@@ -83,6 +94,10 @@ rgb_swap: export "lilac_rgb_swap" function (c: Rgb) r: Rgb {
 
 big_twice: export "lilac_big_twice" function (b: Big, by: @bit32) r: Big {
     r = Big { a = b.a * 2, b = b.b * 2, c = b.c * 2 }
+}
+
+pun_bits: export "lilac_pun_bits" function (p: Pun) r: Uint32 {
+    r = p.bits
 }
 
 shift: export function (v: Vec3, s: Float32) r: Vec3 {
@@ -136,4 +151,7 @@ main: function () nothing {
     q: Vec3 = g(Vec3 { x = 1.0, y = 2.0, z = 3.0 }, 8.0)
     n: Mixed = h(Mixed { d = 3.0, i = 3 })
     print_line($"value {q.x} {q.y} {q.z} {n.d} {n.i}")
+    pun: Pun = pun_halve(Pun.pair(Vec2 { x = 3.0, y = 0.0 }))
+    print_line($"pun {pun.pair.x} {pun.pair.y} {pun.bits}")
+    print_line($"pun export {call_pun()}")
 }

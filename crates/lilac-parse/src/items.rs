@@ -150,8 +150,15 @@ impl Parser {
         let scoped = kind_token.kind == TokenKind::Ident
             && kind_token.text == "scoped"
             && self.peek().kind == TokenKind::KwStructure;
-        if scoped {
+        // `tagless either`, the same way before `either`.
+        let tagless = kind_token.kind == TokenKind::Ident
+            && kind_token.text == "tagless"
+            && self.peek().kind == TokenKind::KwEither;
+        if scoped || tagless {
             kind_token = self.bump();
+        }
+        if tagless {
+            return self.parse_either(diags, name, name_span, generic_params, true);
         }
         if let Some(kind) = self.old_type_keyword(&kind_token) {
             let keyword = if kind == TokenKind::KwStructure {
@@ -290,6 +297,66 @@ impl Parser {
         Ok(ItemKind::Alias { ty })
     }
 
+    /// What follows `name: either` (or `name: tagless either`): the tag
+    /// type `(T)`, then the body. A tagless either has no tag, so a tag
+    /// type or a tag number on one is an error (the body still parses).
+    fn parse_either(
+        &mut self,
+        diags: &mut lilac_error::Diags,
+        name: String,
+        name_span: Span,
+        generic_params: Vec<String>,
+        tagless: bool,
+    ) -> Result<Item, ErrorGuaranteed> {
+        // `either(@bit32) { … }`: the tag's type.
+        let tag_type = if self.peek().kind == TokenKind::LParen {
+            let open = self.bump();
+            let ty = self.parse_type(diags);
+            self.expect(diags, TokenKind::RParen, "`)` after the tag type")?;
+            if tagless {
+                diags.emit(
+                    Diagnostic::error(codes::E001, "a `tagless either` has no tag type")
+                        .label(
+                            join_spans(open.span, self.prev_span()),
+                            true,
+                            "no tag to type",
+                        )
+                        .help("remove the `(…)`, or remove `tagless` to keep a tag"),
+                );
+                None
+            } else {
+                Some(ty)
+            }
+        } else {
+            None
+        };
+        let (mut variants, members) = self.parse_enum_body(diags)?;
+        if tagless {
+            for variant in &mut variants {
+                if let Some(tag) = variant.tag.take() {
+                    diags.emit(
+                        Diagnostic::error(codes::E001, "a `tagless either` has no tag numbers")
+                            .label(tag.span(), true, "no tag to number")
+                            .help("remove the `= …`, or remove `tagless` to keep a tag"),
+                    );
+                }
+            }
+        }
+        Ok(Item {
+            doc: None,
+            span: join_spans(name_span, self.prev_span()),
+            name,
+            kind: ItemKind::Enum {
+                variants,
+                members,
+                tag_type,
+                tagless,
+                generic_params,
+                generic_spans: Vec::new(),
+            },
+        })
+    }
+
     pub(crate) fn parse_item_tail(
         &mut self,
         diags: &mut lilac_error::Diags,
@@ -300,18 +367,7 @@ impl Parser {
         in_object: bool,
     ) -> Result<Item, ErrorGuaranteed> {
         if kind_token.kind == TokenKind::KwEither {
-            let (variants, members) = self.parse_enum_body(diags)?;
-            Ok(Item {
-                doc: None,
-                span: join_spans(name_span, self.prev_span()),
-                name,
-                kind: ItemKind::Enum {
-                    variants,
-                    members,
-                    generic_params,
-                    generic_spans: Vec::new(),
-                },
-            })
+            self.parse_either(diags, name, name_span, generic_params, false)
         } else {
             let mut ty = self.parse_type_starting(diags, kind_token)?;
             if self.peek().kind == TokenKind::FatArrow {
@@ -771,11 +827,22 @@ impl Parser {
                 members.push(item);
                 continue;
             }
-            let end = payload.as_ref().map_or(name_span, |ty| ty.span);
+            // `QUIT = 0x100`: the variant's tag number.
+            let tag = if self.peek().kind == TokenKind::Eq {
+                self.bump();
+                Some(self.parse_expr(diags)?)
+            } else {
+                None
+            };
+            let end = tag.as_ref().map_or_else(
+                || payload.as_ref().map_or(name_span, |ty| ty.span),
+                Expr::span,
+            );
             variants.push(EnumVariant {
                 doc,
                 name: ident.text,
                 payload,
+                tag,
                 span: join_spans(name_span, end),
                 name_span,
             });

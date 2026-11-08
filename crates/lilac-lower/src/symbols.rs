@@ -176,17 +176,18 @@ fn c_slot_problem(
 }
 
 impl Lower<'_> {
-    /// Whether a value of `ty` holds no bytes: an object of empty fields
-    /// (or none), or an array of none or of empty elements. C has no such
+    /// Whether a value of `ty` holds no bytes: an object (or `tagless
+    /// either`) of empty fields (or none), or an array of none or of empty elements. C has no such
     /// type, so it cannot cross the C ABI.
     fn is_empty_type(&self, ty: TypeRef) -> bool {
         if ty.is_ref {
             return false;
         }
         match self.hir.layouts.get(&ty.id) {
-            Some(lilac_hir::Layout::Object { fields }) => {
-                fields.iter().all(|(_, field)| self.is_empty_type(*field))
-            }
+            Some(
+                lilac_hir::Layout::Object { fields }
+                | lilac_hir::Layout::Union { variants: fields },
+            ) => fields.iter().all(|(_, field)| self.is_empty_type(*field)),
             Some(lilac_hir::Layout::Enum { .. }) => false,
             None => match self.types.kind(ty.id) {
                 TypeKind::Array { elem, len } => {

@@ -1,0 +1,12 @@
+// expect-error: E010
+// expect-stderr: error[E010]: `@from_tag` builds a variant with no payload; `Kind` has payloads
+// `@from_tag` cannot make up a payload.
+
+Kind: either(@bit8) {
+    Empty
+    Full: @bit32
+}
+
+main: function () nothing {
+    kind: Kind = @from_tag(Kind, 0x0)
+}
