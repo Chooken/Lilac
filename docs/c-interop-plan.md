@@ -166,7 +166,7 @@ unresolved link is a faded hint. Indented code blocks are shown as
 The conventions are `docs/doc-comments.md`. Checked examples and
 `lilac doc` are still later.
 
-## Step 4: `lilac-bindgen` (L, about two weeks)
+## Step 4: `lilac-bindgen` (L, done)
 
 A separate binary, `lilac-bindgen`, since bindings are generated once and
 checked in. It reads headers through libclang, using the safe `clang`
@@ -232,6 +232,50 @@ reader:
   They're skipped without libclang, like `c_conformance.rs` without
   Clang.
 
+As built (`crates/lilac-bindgen`):
+- `lilac-bindgen [<bindings.toml or folder>] [--check]` writes the
+  bindings, `SKIPPED.md` and the layout tests. Files it wrote before and
+  no longer writes are removed; it knows its own files by their first
+  line. `--check` writes nothing and fails when a file is missing,
+  differs or is stale.
+- `config.rs` is the schema of `bindings.toml`: `[bindings]` (`headers`,
+  `include`, `prefixes`, `targets`, `clang-args`, `flags`, `skip`),
+  `[output]` (`dir`, `namespace`, `tests`), and `[constants]` and
+  `[rename]`, each keyed by a name. A key it does not know, or a wrong
+  value, is `E081`.
+- Headers are read with `-nostdinc` over the stub C headers in
+  `stubs.rs` (written from Clang's predefined macros), so the installed C
+  library, or the lack of one, never changes the output.
+- Macros are read through a probe file: a second parse appends `static
+  __auto_type lilac_probe_N = NAME;` for each object-like macro, and
+  libclang evaluates each one. A value C writes in hex stays hex. The
+  macros after a flags typedef take its type while they share its group
+  prefix (`SDL_WINDOW_`).
+- What the table above does not cover:
+  - **A function typedef, or a function-pointer typedef,** is `F: alias
+    export function (…) …`, and a use of it is `ref F`.
+  - **A pointer typedef has no alias,** since Lilac has none of a `ref`:
+    each use is the pointer written out, and `SKIPPED.md` says what to
+    write.
+  - **A pointer held by an array, or behind another pointer,** is
+    `Standard.C`'s `CPointer[T]` or `CVoidPointer`. C's `T **` is `ref
+    CPointer[T]`.
+  - **A string macro** is `CString.literal("…\x00")`.
+  - **A global variable** is skipped, since Lilac has no `extern`
+    variables.
+  - **A flexible array member** is left out, and the doc says so.
+  - **A C11 anonymous union or struct** is a field named `anonymous`
+    of a type named `Parent_anonymous`.
+- `Standard.C` gained the rest of C's scalars (`CSchar` to `CUlongLong`,
+  `CWchar`), and `CLong` is 32 bits on 32-bit targets too.
+- Tests: `crates/lilac-bindgen/tests/fixtures/basic` is a header that
+  covers each rule, with its output checked in.
+  `crates/lilac-bindgen/tests/bindgen.rs` checks the output is current
+  and that `layout_test.c` compiles on every target.
+  `crates/lilac-cli/tests/bindgen.rs` checks the bindings on every target
+  and runs the layout tests on the host. After changing the generator,
+  rerun it on the fixture and review the difference.
+
 ## Step 5: SDL3 (M)
 
 - `libraries/SDL/C/`: the generated bindings for SDL3's public headers
@@ -253,8 +297,6 @@ extraction half can start at once. Step 5 needs all of them.
 
 ## Open questions
 
-- Should `lilac-bindgen` be its own binary (the proposal) or a
-  `lilac bind` command? Its own binary keeps libclang out of `lilac`.
 - Do `@tag`, `@is_tag` and `@from_tag` get method spellings on every
   either with a tag type (`x.tag()`, `T.from_tag(n)`)? For now they stay
   intrinsics, since a method on every either would be the compiler

@@ -1,16 +1,63 @@
+// C's scalar types on the target, as Lilac's. A binding names these, so
+// the same declaration fits every target.
 
+/// C's `_Bool` (`bool`).
 CBool: alias Bool
+
+/// C's `char`. Signed here on every target; only its bits reach C.
 CChar: alias Int8
+
+/// C's `signed char`.
+CSchar: alias Int8
+
+/// C's `unsigned char`.
+CUchar: alias Uint8
+
+/// C's `short`.
+CShort: alias Int16
+
+/// C's `unsigned short`.
+CUshort: alias Uint16
+
+/// C's `int`.
 CInt: alias Int32
+
+/// C's `unsigned int`.
 CUint: alias Uint32
 
-if @builtin.Target.os == .Windows {
+if @builtin.Target.os == .Windows or @builtin.Target.pointer_size == 0x4 {
+    /// C's `long`: 32 bits on Windows and on 32-bit targets.
     CLong: alias Int32
+
+    /// C's `unsigned long`: 32 bits on Windows and on 32-bit targets.
+    CUlong: alias Uint32
 } else {
+    /// C's `long`: 64 bits off Windows on 64-bit targets.
     CLong: alias Int64
+
+    /// C's `unsigned long`: 64 bits off Windows on 64-bit targets.
+    CUlong: alias Uint64
 }
 
+/// C's `long long`.
 CLongLong: alias Int64
 
+/// C's `unsigned long long`.
+CUlongLong: alias Uint64
+
+if @builtin.Target.os == .Windows {
+    /// C's `wchar_t`: a UTF-16 unit on Windows.
+    CWchar: alias Uint16
+} else if @builtin.Target.os == .Linux and (@builtin.Target.arch == .Aarch64 or @builtin.Target.arch == .Arm) {
+    /// C's `wchar_t`: unsigned on Arm Linux.
+    CWchar: alias Uint32
+} else {
+    /// C's `wchar_t`.
+    CWchar: alias Int32
+}
+
+/// C's `float`.
 CFloat: alias Float32
+
+/// C's `double`.
 CDouble: alias Float64

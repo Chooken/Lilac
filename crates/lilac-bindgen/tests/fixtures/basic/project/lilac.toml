@@ -1,0 +1,10 @@
+# The fixture's layout tests: `lilac test` checks the generated bindings'
+# sizes and alignments on the host (`crates/lilac-cli/tests/bindgen.rs`).
+
+[project]
+name = "bindgen-basic"
+root = "src"
+
+[libraries]
+Standard = "../../../../../../lib/Standard"
+Lib = "../Lib"

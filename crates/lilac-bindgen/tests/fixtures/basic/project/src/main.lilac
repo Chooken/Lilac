@@ -1,0 +1,6 @@
+// The layout tests' project. `lilac test` runs them on the host; this
+// `main` gives `lilac check --target=…` a root, so each target checks the
+// bindings without the rest of `Standard`.
+
+main: function () nothing {
+}

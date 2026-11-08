@@ -71,6 +71,7 @@ that type: read from the bottom to find your own call.
 | `E025` | module load error | a `using` names a folder that doesn't exist |
 | `E032` | no `main` | the project has no `main: function () nothing` |
 | `E075`, `E076` | a problem in `lilac.toml` | a typo in a section or key; the help suggests the right one |
+| `E081` | a problem in `bindings.toml` | a typo in a `lilac-bindgen` setting; the help suggests the right one |
 | `E038` | a global's initializer is not constant | a global set to something only known while running, like a new `List` |
 
 "linking failed" with `undefined symbol` means an `extern` function was

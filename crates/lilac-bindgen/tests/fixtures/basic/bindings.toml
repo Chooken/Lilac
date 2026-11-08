@@ -1,0 +1,13 @@
+# The fixture `crates/lilac-bindgen/tests/bindgen.rs` regenerates and
+# compares; `crates/lilac-cli/tests/bindgen.rs` checks what it wrote.
+
+[bindings]
+headers = ["lib/lib_core.h"]
+include = ["include"]
+prefixes = ["Lib_", "LIB_"]
+targets = ["x86_64-pc-windows-msvc", "x86_64-unknown-linux-gnu", "aarch64-apple-darwin"]
+
+[output]
+dir = "Lib/C"
+namespace = "Lib.C"
+tests = "project/src"

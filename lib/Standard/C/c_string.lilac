@@ -1,4 +1,9 @@
-
+/// A C string: the address of its first `char`, ending at a zero byte.
+/// It owns nothing.
 CString: structure {
     data: ref CChar
+
+    /// A C string over `text`'s bytes, which must end in a zero byte
+    /// (`CString.literal("name\x00")`).
+    literal: function (text: @byte_buffer) CString => CString { data = @byte_buffer_ptr(text) as ref unknown as ref CChar }
 }

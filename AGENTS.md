@@ -894,6 +894,43 @@
   structures pass their field),
   and `check_c_function_types` makes a non-C slot or `>1` out `E028`.
 
+## C bindings (`lilac-bindgen`)
+
+- `lilac-bindgen` (`crates/lilac-bindgen`, `docs/c-interop-plan.md`
+  step 4) is a separate binary that generates checked-in bindings from
+  C headers. **The `clang` crate (and `clang-sys`) is confined to it**,
+  as `inkwell` is to `lilac-codegen-llvm`. No compiler crate depends on
+  it, and it uses no `unsafe`. libclang is loaded at run time: from
+  `LIBCLANG_PATH`, else clang-sys's search (`llvm-config`, `PATH`). The
+  tests set `LIBCLANG_PATH` from `LLVM_SYS_181_PREFIX`. Only one `Clang`
+  may exist in a process, which `generate`'s mutex enforces.
+- `bindings.toml` (`config.rs`) is read with `lilac-manifest`'s TOML
+  reader. Syntax errors are `E075`; an unknown key or a wrong value is
+  `E081`, with did-you-mean fixes.
+- For each target, the headers are parsed with `-nostdinc` over the
+  stub C headers in `stubs.rs`. `extract.rs` (and `extract/`: `items`,
+  `records`, `types`, `macros`) writes each declaration as a
+  `merge::Unit`. `merge.rs` writes a declaration that is the same on
+  every target once, and puts one that differs under a top-level `if
+  @builtin.Target.os == …` (`#if defined(…)` in `layout_test.c`).
+  `docs.rs` converts Doxygen by `docs/doc-comments.md`.
+- The output is one file per header, starting with `HEADER_LINE`.
+  `SKIPPED.md` lists what has no binding. `layout_test.c` and
+  `layout_test.lilac` are written when `[output]` names `tests` and
+  `namespace`.
+- Bindings use `Standard.C`'s scalars (`CInt`, `CUlong`, `CWchar`, …),
+  `CString` (`CString.literal`) and `CPointer[T]`/`CVoidPointer` for
+  pointers held by arrays or behind pointers.
+- Tests: the fixture `crates/lilac-bindgen/tests/fixtures/basic` (a
+  header, its `bindings.toml` and the checked-in output).
+  `crates/lilac-bindgen/tests/bindgen.rs` runs `--check` on it and
+  compiles `layout_test.c` for each target, skipping without libclang
+  or clang. `crates/lilac-cli/tests/bindgen.rs` runs `lilac check` on
+  each target and `lilac test` on the host over the fixture's `project`
+  (which has an empty `main`, so `check` has a root). After changing
+  the generator, run `cargo run -p lilac-bindgen --
+  crates/lilac-bindgen/tests/fixtures/basic` and review the difference.
+
 ## Build and link
 
 - `lilac build [<file-or-dir>]` compiles, writes an object file

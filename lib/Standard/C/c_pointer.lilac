@@ -1,0 +1,13 @@
+/// A C `T *` held where Lilac takes no `ref`: as an array element
+/// (`@array(CPointer[T], n)`), or behind another pointer (C's `T **` is
+/// `ref CPointer[T]`). It owns nothing.
+CPointer[T]: structure {
+    address: ref T
+}
+
+/// A C `void *`, or a function pointer, held where Lilac takes no `ref`:
+/// as an array element, or behind another pointer (C's `void **` is
+/// `ref CVoidPointer`). It owns nothing.
+CVoidPointer: structure {
+    address: ref unknown
+}
