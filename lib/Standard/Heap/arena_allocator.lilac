@@ -16,8 +16,8 @@ ArenaAllocator: structure {
         current_block: ref ArenaBlock
 
         // One allocation each; `reset` unmaps them.
-        first_custom_block: Optional[ref ArenaBlock]
-        current_custom_block: Optional[ref ArenaBlock]
+        first_custom_block: Link[ArenaBlock]
+        current_custom_block: Link[ArenaBlock]
 
         block_size: Int
     }
@@ -50,11 +50,11 @@ ArenaAllocator: structure {
             @panic("Out of memory.")
         }
 
-        arena_block: ref ArenaBlock = allocate_block(real_size)
+        arena_block: ref ArenaBlock = ref allocate_block(real_size)
 
         allocator = ArenaAllocator {
-            first_block = arena_block
-            current_block = arena_block
+            first_block = ref arena_block
+            current_block = ref arena_block
 
             first_custom_block = .None
             current_custom_block = .None
@@ -65,16 +65,16 @@ ArenaAllocator: structure {
 
     /// Bytes the allocations take, alignment padding included (walks the
     /// blocks).
-    get_used: function (self) Int => used_of(.Some(self.first_block)) + used_of(self.first_custom_block)
+    get_used: function (self) Int => used_of(Link[ArenaBlock].to(ref self.first_block)) + used_of(self.first_custom_block)
 
     /// Bytes mapped for allocations: every block, less its header (walks
     /// the blocks).
-    get_capacity: function (self) Int => capacity_of(.Some(self.first_block)) + capacity_of(self.first_custom_block)
+    get_capacity: function (self) Int => capacity_of(Link[ArenaBlock].to(ref self.first_block)) + capacity_of(self.first_custom_block)
 
     /// A new allocation holding `value`, moved in.
     create[T]: function (self, value: T) allocation: ref T {
         allocation = self.allocate_raw(@size_of(T), @align_of(T)) as ref T
-        @write(allocation, value)
+        @write(ref allocation, value)
     }
 
     /// Drops the value at `allocation`; its bytes stay used until `reset`.
@@ -104,7 +104,7 @@ ArenaAllocator: structure {
     reallocate[T]: function (self, memory: UnsafeSlice[T], new_count: Int) allocation: UnsafeSlice[T] {
         allocation = UnsafeSlice[T].new(
             self.reallocate_raw(
-                memory.base() as ref unknown, 
+                ref memory.base() as ref unknown, 
                 array_size(@size_of(T), memory.get_count()), 
                 array_size(@size_of(T), new_count), 
                 @align_of(T)
@@ -138,21 +138,21 @@ ArenaAllocator: structure {
 
         // The address is aligned, not the offset: a large alignment may
         // be more than the mapping's.
-        base_address: Int = @ptr_to_address(self.current_block as ref unknown)
+        base_address: Int = @ptr_to_address(ref self.current_block as ref unknown)
         start: Int = align_up(base_address.wrapping_add(self.current_block.used), alignment).wrapping_subtract(base_address)
 
         if size > self.block_size - start {
 
             if self.current_block.next.get() -> block: ref ArenaBlock {
-                self.current_block = block
+                self.current_block = ref block
             } else {
                 self.add_new_general_block()
             }
-            base_address = @ptr_to_address(self.current_block as ref unknown)
+            base_address = @ptr_to_address(ref self.current_block as ref unknown)
             start = align_up(base_address.wrapping_add(self.current_block.used), alignment).wrapping_subtract(base_address)
         }
 
-        allocation = @ptr_add(self.current_block as ref unknown, start as @bit_native)
+        allocation = @ptr_add(ref self.current_block as ref unknown, start as @bit_native)
         self.current_block.used = start + size
     }
 
@@ -178,8 +178,8 @@ ArenaAllocator: structure {
         // The current block's last allocation ends at its `used`. Any
         // other block's allocation is out of this range (blocks never
         // overlap), so only this one is checked.
-        block: ref ArenaBlock = self.current_block
-        offset: Int = @i_sub_native(@ptr_to_address(ptr), @ptr_to_address(block as ref unknown))
+        block: ref ArenaBlock = ref self.current_block
+        offset: Int = @i_sub_native(@ptr_to_address(ptr), @ptr_to_address(ref block as ref unknown))
         if offset >= @size_of(ArenaBlock) and offset <= block.used and old_size == block.used - offset and new_size <= block.size - offset {
             // Bytes it gives back go back to zero.
             if new_size < old_size {
@@ -208,7 +208,7 @@ ArenaAllocator: structure {
     /// the allocations after it; each custom block is unmapped.
     reset: function (self) nothing {
 
-        optional_next: Optional[ref ArenaBlock] = .Some(self.first_block)
+        optional_next: Link[ArenaBlock] = Link[ArenaBlock].to(ref self.first_block)
 
         loop if optional_next.get() -> block: ref ArenaBlock {
 
@@ -216,12 +216,12 @@ ArenaAllocator: structure {
 
             // Only the bytes used need zeroing; the header stays.
             header: Int = @size_of(ArenaBlock)
-            @memset(@ptr_add(block as ref unknown, header as @bit_native), 0x0, block.used - header)
+            @memset(@ptr_add(ref block as ref unknown, header as @bit_native), 0x0, block.used - header)
             block.used = header
 
         }
 
-        self.current_block = self.first_block
+        self.current_block = ref self.first_block
 
         unmap_blocks(self.first_custom_block)
         self.first_custom_block = .None
@@ -229,7 +229,7 @@ ArenaAllocator: structure {
     }
 
     @on_drop: function (self) nothing {
-        unmap_blocks(.Some(self.first_block))
+        unmap_blocks(Link[ArenaBlock].to(ref self.first_block))
         unmap_blocks(self.first_custom_block)
     }
 
@@ -243,10 +243,10 @@ ArenaAllocator: structure {
         }
 
         add_new_general_block: function (self) nothing {
-            arena_block: ref ArenaBlock = allocate_block(self.block_size)
+            arena_block: ref ArenaBlock = ref allocate_block(self.block_size)
 
-            self.current_block.next = .Some(arena_block)
-            self.current_block = arena_block
+            self.current_block.next = Link[ArenaBlock].to(ref arena_block)
+            self.current_block = ref arena_block
         }
 
         add_new_custom_block: function (self, size: Int, alignment: Int) allocation: ref unknown {
@@ -259,32 +259,32 @@ ArenaAllocator: structure {
                 @panic("Out of memory.")
             }
 
-            arena_block: ref ArenaBlock = allocate_block(align_up(overhead + size, page))
+            arena_block: ref ArenaBlock = ref allocate_block(align_up(overhead + size, page))
 
-            base_address: Int = @ptr_to_address(arena_block as ref unknown)
+            base_address: Int = @ptr_to_address(ref arena_block as ref unknown)
             start: Int = align_up(base_address.wrapping_add(@size_of(ArenaBlock)), alignment).wrapping_subtract(base_address)
 
             if self.current_custom_block.get() -> value: ref ArenaBlock {
-                value.next = .Some(arena_block)
+                value.next = Link[ArenaBlock].to(ref arena_block)
             } else {
-                self.first_custom_block = .Some(arena_block)
+                self.first_custom_block = Link[ArenaBlock].to(ref arena_block)
             }
 
-            self.current_custom_block = .Some(arena_block)
+            self.current_custom_block = Link[ArenaBlock].to(ref arena_block)
 
-            allocation = @ptr_add(arena_block as ref unknown, start as @bit_native)
+            allocation = @ptr_add(ref arena_block as ref unknown, start as @bit_native)
             arena_block.used = start + size
         }
 
         allocate_block: function (size: Int) block: ref ArenaBlock {
 
-            ptr: ref unknown = Os.map_pages(size).get() else {
+            ptr: ref unknown = Os.map_pages(size) else {
                 @panic("Out of memory.")
             }
 
             block = ptr as ref ArenaBlock
 
-            @write(block, ArenaBlock {
+            @write(ref block, ArenaBlock {
                 size = size
                 used = @size_of(ArenaBlock)
                 next = .None
@@ -295,19 +295,19 @@ ArenaAllocator: structure {
 
 private {
     /// Unmaps `first` and every block after it.
-    unmap_blocks: function (first: Optional[ref ArenaBlock]) nothing {
-        optional_next: Optional[ref ArenaBlock] = first
+    unmap_blocks: function (first: Link[ArenaBlock]) nothing {
+        optional_next: Link[ArenaBlock] = first
         loop if optional_next.get() -> block: ref ArenaBlock {
             // Read before the unmap takes the header with it.
             optional_next = block.next
-            Os.unmap_pages(block as ref unknown, block.size)
+            Os.unmap_pages(ref block as ref unknown, block.size)
         }
     }
 
     /// The bytes taken past the headers of `first` and every block after it.
-    used_of: function (first: Optional[ref ArenaBlock]) total: Int {
+    used_of: function (first: Link[ArenaBlock]) total: Int {
         total = 0
-        optional_next: Optional[ref ArenaBlock] = first
+        optional_next: Link[ArenaBlock] = first
         loop if optional_next.get() -> block: ref ArenaBlock {
             optional_next = block.next
             total = total + (block.used - @size_of(ArenaBlock))
@@ -315,9 +315,9 @@ private {
     }
 
     /// The bytes past the headers of `first` and every block after it.
-    capacity_of: function (first: Optional[ref ArenaBlock]) total: Int {
+    capacity_of: function (first: Link[ArenaBlock]) total: Int {
         total = 0
-        optional_next: Optional[ref ArenaBlock] = first
+        optional_next: Link[ArenaBlock] = first
         loop if optional_next.get() -> block: ref ArenaBlock {
             optional_next = block.next
             total = total + (block.size - @size_of(ArenaBlock))
@@ -329,7 +329,7 @@ private {
     ArenaBlock: structure {
         size: Int
         used: Int
-        next: Optional[ref ArenaBlock]
+        next: Link[ArenaBlock]
     }
 
     arena_allocator_table: AllocatorTable[ArenaAllocator] = AllocatorTable {

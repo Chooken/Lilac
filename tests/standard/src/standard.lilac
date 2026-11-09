@@ -7,5 +7,5 @@ using Standard.Testing
 test "a hex escape is one byte" {
     text: @byte_buffer = "\xFF"
     expect(@byte_buffer_len(text) == 0x1)
-    expect(@load_u8(@byte_buffer_ptr(text), 0x0) == 0xFF)
+    expect(@load_u8(ref @byte_buffer_ptr(text), 0x0) == 0xFF)
 }

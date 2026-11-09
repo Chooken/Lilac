@@ -2,11 +2,16 @@
 // slot inside the matched value: writes through it change the value in
 // place, on a local, a global, a field, through a `ref`, and in an either
 // with its own `@on_drop`. `v = value` drops the old payload once;
-// `v = ref other` rebinds `v` and leaves the either alone. On an
-// `Optional[ref X]`, `get_ref` is the stored reference.
+// `v = ref other` rebinds `v` and leaves the either alone. On a payload
+// that is a reference, the capture is the stored reference.
 
 using Standard
 using Transcript
+
+Pointer: either {
+    None
+    Some: ref @bit32
+}
 
 Leaf: structure {
     c: @bit32
@@ -109,11 +114,13 @@ program: function () nothing {
     }
     print("\n")
 
-    // `Optional[ref X]`: the stored reference.
+    // A reference payload: the stored reference.
     target: @bit32 = 'q'
-    pointer: Optional[ref @bit32] = .Some(ref target)
-    if pointer.get_ref() -> c: ref @bit32 {
-        c = 'r'
+    pointer: Pointer = .Some(ref target)
+    match pointer {
+        .Some -> c: ref @bit32 {
+            c = 'r'
+        }
     }
     print($"{target as Scalar}")
     print("\n")
@@ -122,7 +129,7 @@ program: function () nothing {
     nested: Optional[Optional[@bit32]] = .Some(.Some('l'))
     match nested {
         .Some -> inner: ref Optional[@bit32] {
-            bump(inner)
+            bump(ref inner)
         }
     }
     match nested {
@@ -149,7 +156,7 @@ program: function () nothing {
         }
         print("|")
         match guarded {
-            .Held -> c: ref @bit32 => print($"{@read(c) as Scalar}")
+            .Held -> c: ref @bit32 => print($"{@read(ref c) as Scalar}")
         }
     }
     print("\n")

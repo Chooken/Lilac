@@ -196,7 +196,8 @@ unsigned variants; float variants. Unsigned comparisons bind
 | `Unit` | alias for `nothing`-shaped empty structure | for generic uniformity |
 
 > **Today:** `Optional[T]` (`Some`, `None`; `get: value: T else nothing`,
-> `get_ref: value: ref T else nothing` (the value in place),
+> `get_ref: value: ref T else nothing` (the value in place, to change),
+> `read: value: readonly T else nothing` (in place, to read),
 > `unwrap_or`, `unwrap_or_default`), a first `Result[T, E]` (`Ok`,
 > `Error`; `is_ok`, `get: value: T else error: E`, `error: error: E else
 > nothing`, `unwrap_or`), and `Ordering` (`Less`, `Equal`, `Greater`;
@@ -437,7 +438,8 @@ Char) to: String`, and `@format(ref T, ref String)` for the types it formats.
 
 > **Today:** `Standard.Collections.List[T]` owns its elements in one
 > allocation from an `Allocator` (`new`, `new_using`): `add`,
-> `add_slice` (copies, through `@on_copy`), `insert`, `get` (a `ref T`),
+> `add_slice` (copies, through `@on_copy`), `insert`, `get` (a `ref T`,
+> to change in place), `read` (a `readonly T`, on a readonly list),
 > `pop() Optional[T]`, `remove`, `remove_range`, `reserve`, `trim`,
 > `get_count`, `get_capacity`; its drop drops each element and frees
 > the memory, and its copy copies each element (through `@on_copy`)
@@ -448,12 +450,13 @@ Char) to: String`, and `@format(ref T, ref String)` for the types it formats.
 > assignable, so `list.get(i) = v` and `list.get(i) += 1` write in
 > place. `list.view()` (and `view_range(range)`, `Memory.view()`) is a
 > `MemoryView[T]`, the safe way to pass a run of elements on: a scoped
-> structure (`docs/views-plan.md`) that reads through the container on
-> every access, so it sees a list's memory move as it grows and panics
-> once the list shrinks below it; `next`/`next_back` walk it
+> structure (`docs/views-plan.md`) that only reads: it reads through
+> the container on every access (`read(i)`, a `readonly T`), so it sees
+> a list's memory move as it grows and panics once the list shrinks
+> below it; `next`/`next_back` walk it
 > (`loop if view.next() -> x { … }`), and `List.add_view` copies one in,
 > even of the same list. `UnsafeSlice[T]` is the expert's unowned run,
-> checked never again (`new(ptr, count)`, `get`, `slice(range)`, `base`,
+> checked never again (`new(ptr, count)`, `get`, `read`, `slice(range)`, `base`,
 > `copy_to`, which copies through `@on_copy`, and `move_to`, which moves
 > bytes and may overlap; `list.get_unsafe_slice()`,
 > `view.unsafe_slice()`), and `Range` is a half-open `Int` range
@@ -604,9 +607,10 @@ exists, else a compile error):
   `seek(handle, offset, SeekFrom) Result[@bit64, Error]`, `size`,
   `remove_file(path) Optional[Error]`.
 * **Memory:** `allocate(size)` (zeroed) and `reallocate(memory, size)`
-  (both `Result[ref unknown, Error]`; a failed `reallocate` leaves
-  `memory` as it was), `deallocate(memory)`; `map_pages(size)
-  Result[ref unknown, Error]` and `unmap_pages(memory, size)
+  (both give a `ref unknown` or fail with an `Error`; a failed
+  `reallocate` leaves `memory` as it was), `deallocate(memory)`;
+  `map_pages(size) memory: ref unknown else why: Error` and
+  `unmap_pages(memory, size)
   Optional[Error]` (always the OS), `page_size()`.
 * **Process:** `exit(code)`; `argument_count`, `argument_vector`,
   `environment_vector` (stored by `@entry`);

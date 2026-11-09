@@ -13,7 +13,7 @@ Out: structure {
         loop {
             write_bytes(@format_args_piece(text, index))
             if index == last { break }
-            @format_args_hole(text, index, self)
+            @format_args_hole(text, index, ref self)
             index = @i_add_native(index, 0x1)
         }
     }

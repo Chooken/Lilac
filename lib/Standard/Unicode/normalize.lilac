@@ -48,7 +48,7 @@ Normalizer: structure {
         /// Whether the decomposer has run out.
         ended: Bool
 
-        scalar_at: function (self: readonly Normalizer, index: Int) ref Uint32 => @array_at(ref self.scalars, index as @bit_native)
+        scalar_at: function (self, index: Int) ref Uint32 => ref @array_at(ref self.scalars, index as @bit_native)
 
         /// The next composed scalar; fails at the end.
         next_composed: function (self) value: Uint32 else nothing {
@@ -266,7 +266,7 @@ canonical_hash: function (bytes: UnsafeSlice[Byte]) hash: @bit64 {
     }
     hasher: Hash.Wyhash = Hash.Wyhash.new(0x0)
     chunk: @array(Byte, 64) = @array(Byte, 64) {}
-    whole: UnsafeSlice[Byte] = UnsafeSlice[Byte].new(@array_at(ref chunk, 0x0), 64)
+    whole: UnsafeSlice[Byte] = UnsafeSlice[Byte].new(ref @array_at(ref chunk, 0x0), 64)
     filled: Int = 0
     normalizer: Normalizer = Normalizer.of(bytes, .Nfc)
     loop if normalizer.next() -> scalar: Scalar {
@@ -420,7 +420,7 @@ private {
                 return
             }
             at: @bit_native = @extend_zero(@i_sub_32(entry, 0x1))
-            parts: @bit_native = @extend_zero(@load_u8(@byte_buffer_ptr(DECOMPOSITIONS), at))
+            parts: @bit_native = @extend_zero(@load_u8(ref @byte_buffer_ptr(DECOMPOSITIONS), at))
             part: @bit_native = 0x0
             loop if @i_less_than_u_native(part, parts) {
                 value: Uint32 = read3(DECOMPOSITIONS, @i_add_native(@i_add_native(at, 0x1), @i_mul_native(part, 0x3)))
@@ -452,9 +452,9 @@ private {
 
     /// Swaps elements `at - 1` and `at` of `array`.
     swap_at[T]: function (array: ref @array(T, 36), at: Int) nothing {
-        before: T = @array_at(array, (at - 1) as @bit_native)
-        @array_at(array, (at - 1) as @bit_native) = @array_at(array, at as @bit_native)
-        @array_at(array, at as @bit_native) = before
+        before: T = @array_at(ref array, (at - 1) as @bit_native)
+        @array_at(ref array, (at - 1) as @bit_native) = @array_at(ref array, at as @bit_native)
+        @array_at(ref array, at as @bit_native) = before
     }
 
     /// How many marks `scalar` decomposes to before its first starter: 0
@@ -471,7 +471,7 @@ private {
         at: @bit_native = @extend_zero(@i_sub_32(entry, 0x1))
         first: Uint32 = read3(DECOMPOSITIONS, @i_add_native(at, 0x1))
         if combining_class(first) != 0x0 {
-            parts: Uint8 = @load_u8(@byte_buffer_ptr(DECOMPOSITIONS), at)
+            parts: Uint8 = @load_u8(ref @byte_buffer_ptr(DECOMPOSITIONS), at)
             count = parts as Int
         }
     }
@@ -510,10 +510,10 @@ private {
 
     /// The 3 bytes from byte `at` of `data`, little-endian.
     read3: function (data: @byte_buffer, at: @bit_native) value: Uint32 {
-        bytes: ref @bit8 = @byte_buffer_ptr(data)
-        low: @bit32 = @extend_zero(@load_u8(bytes, at))
-        middle: @bit32 = @extend_zero(@load_u8(bytes, @i_add_native(at, 0x1)))
-        high: @bit32 = @extend_zero(@load_u8(bytes, @i_add_native(at, 0x2)))
+        bytes: ref @bit8 = ref @byte_buffer_ptr(data)
+        low: @bit32 = @extend_zero(@load_u8(ref bytes, at))
+        middle: @bit32 = @extend_zero(@load_u8(ref bytes, @i_add_native(at, 0x1)))
+        high: @bit32 = @extend_zero(@load_u8(ref bytes, @i_add_native(at, 0x2)))
         value = @bit_or_32(low, @bit_or_32(@bit_shift_left_32(middle, 0x8), @bit_shift_left_32(high, 0x10)))
     }
 }

@@ -121,7 +121,7 @@ Styled: scoped structure {
     text: Format
 
     @format: function (self, out: ref Formatter) nothing {
-        write_styled(out, ref self.style, self.text)
+        write_styled(ref out, ref self.style, self.text)
     }
 }
 
@@ -212,13 +212,13 @@ private {
             current = added(around as ref Style, style)
         }
 
-        write_sequence(out, style, depth)
+        write_sequence(ref out, ref style, depth)
         out.style = (ref current) as ref unknown
         out.write(text)
         out.style = around
         out.write_bytes("\x1B[0m")
         if @ptr_to_address(around) != 0x0 {
-            write_sequence(out, around as ref Style, depth)
+            write_sequence(ref out, around as ref Style, depth)
         }
     }
 
@@ -241,7 +241,7 @@ private {
         if style.is_plain() {
             return
         }
-        parameters: SgrParameters = SgrParameters { out = out, count = 0 }
+        parameters: SgrParameters = SgrParameters { out = ref out, count = 0 }
         out.write_bytes("\x1B[")
         if style.is_bold { parameters.add(1) }
         if style.is_dim { parameters.add(2) }
@@ -263,7 +263,7 @@ private {
             }
             .Palette -> index: Uint8 {
                 if depth == .Basic {
-                    write_basic(parameters, palette_to_basic(index), background)
+                    write_basic(ref parameters, palette_to_basic(index), background)
                     return
                 }
                 parameters.add(if background then 48 else 38)
@@ -283,12 +283,12 @@ private {
                     parameters.add(5)
                     parameters.add(nearest_palette(rgb) as Int)
                 } else {
-                    write_basic(parameters, nearest_basic(rgb), background)
+                    write_basic(ref parameters, nearest_basic(rgb), background)
                 }
                 return
             }
         }
-        write_basic(parameters, basic_index(color), background)
+        write_basic(ref parameters, basic_index(color), background)
     }
 
     /// The basic color `index` (0 to 15) as a foreground, `30` to `37`

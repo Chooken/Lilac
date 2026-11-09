@@ -320,9 +320,9 @@ private {
     log_table_entry: function (index: Int32) (c: Float64, t: Dd) {
         view: ref @array(@fbit64, 138) = (ref log_table) as ref unknown as ref @array(@fbit64, 138)
         base: @bit_native = (index * 3).to_uint_wrapping() as @bit_native
-        raw_c: @fbit64 = @array_at(view, base)
-        raw_h: @fbit64 = @array_at(view, @i_add_native(base, 0x1))
-        raw_l: @fbit64 = @array_at(view, @i_add_native(base, 0x2))
+        raw_c: @fbit64 = @array_at(ref view, base)
+        raw_h: @fbit64 = @array_at(ref view, @i_add_native(base, 0x1))
+        raw_l: @fbit64 = @array_at(ref view, @i_add_native(base, 0x2))
         c = raw_c as Float64
         t = Dd.new(raw_h as Float64, raw_l as Float64)
     }
@@ -859,9 +859,9 @@ private {
     exp_table_entry: function (j: Int32) (a: Float64, b: Float64, l: Float64) {
         view: ref @array(@fbit64, 384) = (ref exp_table) as ref unknown as ref @array(@fbit64, 384)
         base: @bit_native = (j * 3).to_uint_wrapping() as @bit_native
-        raw_a: @fbit64 = @array_at(view, base)
-        raw_b: @fbit64 = @array_at(view, @i_add_native(base, 0x1))
-        raw_l: @fbit64 = @array_at(view, @i_add_native(base, 0x2))
+        raw_a: @fbit64 = @array_at(ref view, base)
+        raw_b: @fbit64 = @array_at(ref view, @i_add_native(base, 0x1))
+        raw_l: @fbit64 = @array_at(ref view, @i_add_native(base, 0x2))
         a = raw_a as Float64
         b = raw_b as Float64
         l = raw_l as Float64
@@ -1402,9 +1402,9 @@ private {
     ln_table_entry: function (j: Int32) (r: Float64, t: Dd) {
         view: ref @array(@fbit64, 384) = (ref ln_table) as ref unknown as ref @array(@fbit64, 384)
         base: @bit_native = (j * 3).to_uint_wrapping() as @bit_native
-        raw_r: @fbit64 = @array_at(view, base)
-        raw_h: @fbit64 = @array_at(view, @i_add_native(base, 0x1))
-        raw_l: @fbit64 = @array_at(view, @i_add_native(base, 0x2))
+        raw_r: @fbit64 = @array_at(ref view, base)
+        raw_h: @fbit64 = @array_at(ref view, @i_add_native(base, 0x1))
+        raw_l: @fbit64 = @array_at(ref view, @i_add_native(base, 0x2))
         r = raw_r as Float64
         t = Dd.new(raw_h as Float64, raw_l as Float64)
     }
@@ -1511,7 +1511,7 @@ private {
     /// Word `index` (0-based) of `2 / pi`'s bits.
     two_over_pi_word: function (index: @bit_native) res: @bit64 {
         view: ref @array(@bit64, 24) = (ref two_over_pi) as ref unknown as ref @array(@bit64, 24)
-        res = @array_at(view, index)
+        res = @array_at(ref view, index)
     }
 
     /// The limbs of the `Mp` constants, 6 to a constant, most significant first.
@@ -1572,7 +1572,7 @@ private {
     /// Word `index` (0-based) of the `Mp` constants.
     mp_word: function (index: Int) res: @bit64 {
         view: ref @array(@bit64, 24) = (ref mp_words) as ref unknown as ref @array(@bit64, 24)
-        res = @array_at(view, index as @bit_native)
+        res = @array_at(ref view, index as @bit_native)
     }
 
     /// `ln 2` to 384 bits (truncated).
@@ -1806,8 +1806,8 @@ private {
     atan_table_entry: function (j: Int32) res: Dd {
         view: ref @array(@fbit64, 130) = (ref atan_table) as ref unknown as ref @array(@fbit64, 130)
         base: @bit_native = (j * 2).to_uint_wrapping() as @bit_native
-        raw_h: @fbit64 = @array_at(view, base)
-        raw_l: @fbit64 = @array_at(view, @i_add_native(base, 0x1))
+        raw_h: @fbit64 = @array_at(ref view, base)
+        raw_l: @fbit64 = @array_at(ref view, @i_add_native(base, 0x1))
         res = Dd.new(raw_h as Float64, raw_l as Float64)
     }
 

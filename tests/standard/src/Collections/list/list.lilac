@@ -48,11 +48,11 @@ program: function () nothing {
         show(ref list)
 
         slots: UnsafeSlice[Leaf] = get_default_allocator().allocate[Leaf](2)
-        @write(slots.get(0), Leaf { c = 'e' })
-        @write(slots.get(1), Leaf { c = 'f' })
+        @write(ref slots.get(0), Leaf { c = 'e' })
+        @write(ref slots.get(1), Leaf { c = 'f' })
         list.add_slice(slots)
-        @drop(slots.get(0))
-        @drop(slots.get(1))
+        @drop(ref slots.get(0))
+        @drop(ref slots.get(1))
         get_default_allocator().deallocate[Leaf](slots)
         show(ref list)
 

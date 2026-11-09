@@ -76,7 +76,7 @@ name: function (event: EventType) code: Int {
 
 // The byte at `offset` of `value`.
 byte_at: function (value: ref Packet, offset: @bit_native) byte: @bit8 {
-    byte = @load_u8(value as ref unknown as ref @bit8, offset)
+    byte = @load_u8(ref value as ref unknown as ref @bit8, offset)
 }
 
 test "numbers" {

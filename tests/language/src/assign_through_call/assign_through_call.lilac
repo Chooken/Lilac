@@ -28,7 +28,7 @@ calls: Int = 0
 
 first: function (list: ref List[Int]) value: ref Int {
     calls += 1
-    value = list.get(0)
+    value = ref list.get(0)
 }
 
 program: function () nothing {

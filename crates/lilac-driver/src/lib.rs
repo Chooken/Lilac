@@ -1435,7 +1435,7 @@ main: function () nothing {}
         let module = session
             .compile_lir(
                 "string.lilac",
-                "main: function () nothing {\n    s: @byte_buffer = \"hello\"\n    p: ref @bit8 = @byte_buffer_ptr(s)\n}\n",
+                "main: function () nothing {\n    s: @byte_buffer = \"hello\"\n    p: ref @bit8 = ref @byte_buffer_ptr(s)\n}\n",
             )
             .expect("string should compile");
         let names: Vec<&str> = module.funcs.iter().map(|f| f.name.as_str()).collect();
@@ -1451,7 +1451,7 @@ main: function () nothing {}
         let module = session
             .compile_lir(
                 "byte_access.lilac",
-                "main: function () nothing {\n    s: @byte_buffer = \"hello\"\n    p: ref @bit8 = @byte_buffer_ptr(s)\n    c: @bit8 = @load_u8(p, 0x0)\n    @store_u8(p, 0x0, 0x41)\n}\n",
+                "main: function () nothing {\n    s: @byte_buffer = \"hello\"\n    p: ref @bit8 = ref @byte_buffer_ptr(s)\n    c: @bit8 = @load_u8(ref p, 0x0)\n    @store_u8(ref p, 0x0, 0x41)\n}\n",
             )
             .expect("byte access should compile");
         let names: Vec<&str> = module.funcs.iter().map(|f| f.name.as_str()).collect();

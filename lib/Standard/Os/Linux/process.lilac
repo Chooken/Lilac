@@ -19,7 +19,7 @@ tgkill: function (tgid: @bit32, tid: @bit32, sig: @bit32) @bit_native => @linux_
 wait4: function (pid: @bit32, wstatus: ref unknown, options: @bit32, rusage: ref unknown) @bit_native => @linux_syscall(call_number(61, 260), @extend_sign(pid), @ptr_to_address(wstatus), @extend_zero(options), @ptr_to_address(rusage), 0x0, 0x0)
 
 /// `argv` and `envp` are null-terminated arrays of NUL-terminated strings.
-execve: function (pathname: ref @bit8, argv: ref unknown, envp: ref unknown) @bit_native => @linux_syscall(call_number(59, 221), @ptr_to_address(pathname as ref unknown), @ptr_to_address(argv), @ptr_to_address(envp), 0x0, 0x0, 0x0)
+execve: function (pathname: ref @bit8, argv: ref unknown, envp: ref unknown) @bit_native => @linux_syscall(call_number(59, 221), @ptr_to_address(ref pathname as ref unknown), @ptr_to_address(argv), @ptr_to_address(envp), 0x0, 0x0, 0x0)
 
 /// The raw `clone`, in x86-64's argument order (64-bit Arm swaps `tls` and
 /// `child_tid`; this does it for you). A child on a new `stack` resumes

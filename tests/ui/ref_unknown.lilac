@@ -7,7 +7,7 @@ Store: structure {
 
 put: function (b: ref unknown, v: @bit8) nothing {
     p: ref @bit8 = b as ref @bit8
-    @store_u8(p, 0x0, v)
+    @store_u8(ref p, 0x0, v)
 }
 
 main: function () nothing {

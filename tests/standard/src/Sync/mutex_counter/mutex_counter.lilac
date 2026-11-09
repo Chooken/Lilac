@@ -37,13 +37,13 @@ program: function () nothing {
             Transcript.fail_with(0x1)
             return
         }
-        stored: ref Os.Thread = @array_at(running, index)
+        stored: ref Os.Thread = ref @array_at(ref running, index)
         stored = thread
         index = @i_add_native(index, 0x1)
     }
     index = 0x0
     loop if index != 0x4 {
-        match Os.join(@array_at(running, index)) {
+        match Os.join(@array_at(ref running, index)) {
             .Some => Transcript.fail_with(0x2)
         }
         index = @i_add_native(index, 0x1)

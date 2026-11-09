@@ -163,27 +163,27 @@ def lookup(name, doc, prefix, values, width=1):
     mask = (1 << shift) - 1
     if entry_bytes == 1:
         block = (
-            f"    block: @bit_native = @extend_zero(@load_u8(@byte_buffer_ptr({prefix}_STAGE1), entry))\n"
+            f"    block: @bit_native = @extend_zero(@load_u8(ref @byte_buffer_ptr({prefix}_STAGE1), entry))\n"
         )
     else:
         block = (
-            f"    stage1: ref @bit8 = @byte_buffer_ptr({prefix}_STAGE1)\n"
+            f"    stage1: ref @bit8 = ref @byte_buffer_ptr({prefix}_STAGE1)\n"
             "    at: @bit_native = @i_mul_native(entry, 0x2)\n"
-            "    low: @bit_native = @extend_zero(@load_u8(stage1, at))\n"
-            "    high: @bit_native = @extend_zero(@load_u8(stage1, @i_add_native(at, 0x1)))\n"
+            "    low: @bit_native = @extend_zero(@load_u8(ref stage1, at))\n"
+            "    high: @bit_native = @extend_zero(@load_u8(ref stage1, @i_add_native(at, 0x1)))\n"
             "    block: @bit_native = @bit_or_native(low, @bit_shift_left_native(high, 0x8))\n"
         )
     if width == 1:
         out = "property: @bit8"
-        read = f"    property = @load_u8(@byte_buffer_ptr({prefix}_STAGE2), offset)\n"
+        read = f"    property = @load_u8(ref @byte_buffer_ptr({prefix}_STAGE2), offset)\n"
         unit = "property bytes"
     else:
         out = "property: @bit32"
         read = (
-            f"    stage2: ref @bit8 = @byte_buffer_ptr({prefix}_STAGE2)\n"
+            f"    stage2: ref @bit8 = ref @byte_buffer_ptr({prefix}_STAGE2)\n"
             "    at: @bit_native = @i_mul_native(offset, 0x2)\n"
-            "    low: @bit32 = @extend_zero(@load_u8(stage2, at))\n"
-            "    high: @bit32 = @extend_zero(@load_u8(stage2, @i_add_native(at, 0x1)))\n"
+            "    low: @bit32 = @extend_zero(@load_u8(ref stage2, at))\n"
+            "    high: @bit32 = @extend_zero(@load_u8(ref stage2, @i_add_native(at, 0x1)))\n"
             "    property = @bit_or_32(low, @bit_shift_left_32(high, 0x8))\n"
         )
         unit = "two-byte properties"

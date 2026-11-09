@@ -39,7 +39,7 @@ wide: function () value: Wide {
 
 // The byte at `offset` of `value`.
 byte_at: function (value: ref Mixed, offset: @bit_native) byte: @bit8 {
-    byte = @load_u8(value as ref unknown as ref @bit8, offset)
+    byte = @load_u8(ref value as ref unknown as ref @bit8, offset)
 }
 
 // Every byte of `value` past the small payload (offset 8) is zero.
@@ -49,7 +49,7 @@ rest_is_zero: function (value: ref Mixed) zero: @bit8 {
     loop {
         if @i_less_than_u_native(offset, 0x20) {
             if offset == 0x8 {
-            } else if byte_at(value, offset) == 0x0 {
+            } else if byte_at(ref value, offset) == 0x0 {
             } else {
                 zero = 0x0
             }

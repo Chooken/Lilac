@@ -112,8 +112,10 @@ a the fox dog over lazy quick brown jumps
 a brown dog fox jumps lazy over quick the
 ```
 
-One `sort_by`, any order. `items.get(j)` is already a reference to the
-item, so it's passed to `less` as it is.
+One `sort_by`, any order. `items.get(j)` names the item where it sits,
+and `less` takes it `readonly`, so it reads the item in place. The
+swap copies: `items.get(j - 1) = items.get(j)` writes one item's value
+over the other's.
 
 ## Storing functions
 

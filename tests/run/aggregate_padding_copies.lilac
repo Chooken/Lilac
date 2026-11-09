@@ -26,7 +26,7 @@ check: function (ok: @bit8, code: @bit32) nothing {
 
 // The padding byte at offset 3 of `value` (`b` sits at offset 8).
 padding: function (value: ref Padded) byte: @bit8 {
-    byte = @load_u8(value as ref unknown as ref @bit8, 0x3)
+    byte = @load_u8(ref value as ref unknown as ref @bit8, 0x3)
 }
 
 through: function (value: Padded) out: Padded {

@@ -6,7 +6,7 @@
 using Standard.Os
 
 main: function () nothing {
-    memory: ref unknown = map_pages(0x8).get() else {
+    memory: ref unknown = map_pages(0x8) else {
         @panic("out of memory")
     }
     value: @bit64 = @read(memory)

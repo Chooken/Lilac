@@ -1,0 +1,14 @@
+// expect-error: E010
+// expect-stderr: error[E010]: a generic argument cannot be a reference, found `ref @bit8`
+// A generic function's arguments are refused the same way as a type's.
+
+using Standard
+
+keep[T]: function (value: T) out: T {
+    out = value
+}
+
+main: function () nothing {
+    value: @bit8 = 0x1
+    kept: ref @bit8 = keep[ref @bit8](ref value)
+}

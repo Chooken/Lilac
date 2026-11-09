@@ -205,7 +205,7 @@ Canvas: structure {
             cell = blank_cell()
             return
         }
-        cell = self.cells.get(self.index_of(x, y))
+        cell = self.cells.read(self.index_of(x, y))
     }
 
     /// How many pixels wide it is: one a column.
@@ -223,7 +223,7 @@ Canvas: structure {
             return
         }
         row: Int = y / 2
-        at: ref Cell = self.cells.get(self.index_of(x, row))
+        at: ref Cell = ref self.cells.get(self.index_of(x, row))
         top: Color = .Default
         bottom: Color = .Default
         if at.is_pixel {
@@ -245,7 +245,7 @@ Canvas: structure {
         if y < 0 or not self.contains(x, y / 2) {
             return
         }
-        cell: ref Cell = self.cells.get(self.index_of(x, y / 2))
+        cell: readonly Cell = ref self.cells.read(self.index_of(x, y / 2))
         if not cell.is_pixel {
             return
         }
@@ -395,7 +395,7 @@ Canvas: structure {
 
         /// Makes the cell at `at` a space, keeping its style.
         blank: function (self, at: Int) nothing {
-            cell: ref Cell = self.cells.get(at)
+            cell: ref Cell = ref self.cells.get(at)
             cell.character = space()
             cell.continued = false
             cell.is_pixel = false
@@ -415,7 +415,7 @@ Canvas: structure {
                 }
                 // A wide character cut in half at the new edge goes.
                 if kept_columns > 0 and kept_columns < self.width and self.cells.get(self.index_of(kept_columns, row)).continued {
-                    edge: ref Cell = cells.get(row * columns + kept_columns - 1)
+                    edge: ref Cell = ref cells.get(row * columns + kept_columns - 1)
                     edge.character = space()
                 }
                 row += 1
@@ -455,7 +455,7 @@ Canvas: structure {
                         continue
                     }
                     self.shown.get(at) = self.cells.get(at)
-                    cell: ref Cell = self.cells.get(at)
+                    cell: ref Cell = ref self.cells.get(at)
                     if cell.continued {
                         column += 1
                         continue
@@ -467,11 +467,11 @@ Canvas: structure {
                     if look != current {
                         if support.colors != .None {
                             out.write_bytes("\x1B[0m")
-                            write_sequence(out, ref look, support.colors)
+                            write_sequence(ref out, ref look, support.colors)
                         }
                         current = look
                     }
-                    write_glyph(out, cell)
+                    write_glyph(ref out, ref cell)
                     cursor_x = column + 1
                     if column + 1 < self.width and self.cells.get(at + 1).continued {
                         cursor_x = column + 2

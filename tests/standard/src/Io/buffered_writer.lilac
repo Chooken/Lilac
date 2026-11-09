@@ -10,8 +10,8 @@ Recorder: structure {
     failing: Bool
     bytes: @array(Byte, 0x4000)
 
-    written: function (self) UnsafeSlice[Byte] => UnsafeSlice[Byte].new(@array_at(ref self.bytes, 0x0), self.used)
-    whole: function (self) UnsafeSlice[Byte] => UnsafeSlice[Byte].new(@array_at(ref self.bytes, 0x0), @array_len(self.bytes))
+    written: function (self) UnsafeSlice[Byte] => UnsafeSlice[Byte].new(ref @array_at(ref self.bytes, 0x0), self.used)
+    whole: function (self) UnsafeSlice[Byte] => UnsafeSlice[Byte].new(ref @array_at(ref self.bytes, 0x0), @array_len(self.bytes))
 }
 
 recorder_write: function (recorder: ref Recorder, bytes: UnsafeSlice[Byte]) result: Result[Int, Error] {
@@ -74,7 +74,7 @@ test "A write as large as the buffer goes straight through" {
     buffered: BufferedWriter = BufferedWriter.over(Writer.over[Recorder](ref recorder, ref recorder_table), false)
     writer: Writer = buffered.writer()
     space: @array(Byte, 0x2000) = @array(Byte, 0x2000) {}
-    big: UnsafeSlice[Byte] = filled(UnsafeSlice[Byte].new(@array_at(ref space, 0x0), @array_len(space)), BUFFER_COUNT, 0x61)
+    big: UnsafeSlice[Byte] = filled(UnsafeSlice[Byte].new(ref @array_at(ref space, 0x0), @array_len(space)), BUFFER_COUNT, 0x61)
     writer.write_bytes("ab") else -> error: Error {
         expect_with(false, $"write failed: {error}")
         return
@@ -94,7 +94,7 @@ test "A write that overflows the buffer writes the buffer out first" {
     buffered: BufferedWriter = BufferedWriter.over(Writer.over[Recorder](ref recorder, ref recorder_table), false)
     writer: Writer = buffered.writer()
     space: @array(Byte, 0x2000) = @array(Byte, 0x2000) {}
-    whole: UnsafeSlice[Byte] = UnsafeSlice[Byte].new(@array_at(ref space, 0x0), @array_len(space))
+    whole: UnsafeSlice[Byte] = UnsafeSlice[Byte].new(ref @array_at(ref space, 0x0), @array_len(space))
     writer.write_bytes(filled(whole, BUFFER_COUNT - 10, 0x61)) else -> error: Error {
         expect_with(false, $"write failed: {error}")
         return

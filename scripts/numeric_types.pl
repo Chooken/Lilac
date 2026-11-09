@@ -592,7 +592,7 @@ sub int_file {
         $text .= "        value = $name { data = $trunc_from64 }\n    }\n\n";
 
         $text .= "    /// Signed decimal.\n    \@format: function (self: readonly $name, out: ref Formatter) nothing {\n";
-        $text .= "        write_signed(out, " . ($bits eq '64' ? 'self.data' : '@extend_sign(self.data)') . ")\n    }\n\n";
+        $text .= "        write_signed(ref out, " . ($bits eq '64' ? 'self.data' : '@extend_sign(self.data)') . ")\n    }\n\n";
     } else {
         $text .= "    /// Parses an unsigned integer in decimal, `0x` hexadecimal or `0b` binary\n";
         $text .= "    /// (`_` separators allowed).\n";
@@ -602,7 +602,7 @@ sub int_file {
         $text .= "        value = $name { data = $trunc_from64 }\n    }\n\n";
 
         $text .= "    /// Unsigned decimal.\n    \@format: function (self: readonly $name, out: ref Formatter) nothing {\n";
-        $text .= "        write_unsigned(out, " . ($bits eq '64' ? 'self.data' : '@extend_zero(self.data)') . ", 0xA)\n    }\n\n";
+        $text .= "        write_unsigned(ref out, " . ($bits eq '64' ? 'self.data' : '@extend_zero(self.data)') . ", 0xA)\n    }\n\n";
     }
     my $bits64 = $bits eq '64' ? 'self.data' : '@extend_zero(self.data)';
     $text .= "    /// The bits in hexadecimal, at this type's width: `{n.hex()}`.\n";
@@ -1113,7 +1113,7 @@ sub float_file {
 
     $text .= "    /// Shortest decimal string that reads back to the same `$name` bits.\n";
     $text .= "    \@format: function (self: readonly $name, out: ref Formatter) nothing {\n";
-    $text .= "        write_float_shortest(out, $bits64, $bits)\n    }\n\n";
+    $text .= "        write_float_shortest(ref out, $bits64, $bits)\n    }\n\n";
 
     $text .= "    /// Formatted with `precision` digits after the decimal point: `{x.fixed(3)}`.\n";
     $text .= "    fixed: function (self: $name, precision: Uint32) Fixed =>\n";
@@ -1231,7 +1231,7 @@ sub bits_file {
     my $bits64 = $bits eq '64' ? 'self.data' : '@extend_zero(self.data)';
     $text .= "    /// Every bit, most significant first, after `0b`: `0b" . ('0' x ($bits - 3)) . "101`.\n";
     $text .= "    \@format: function (self: readonly $name, out: ref Formatter) nothing {\n";
-    $text .= "        write_bits(out, $bits64, 0x" . sprintf('%X', $bits) . ")\n    }\n\n";
+    $text .= "        write_bits(ref out, $bits64, 0x" . sprintf('%X', $bits) . ")\n    }\n\n";
     $text .= "    /// The bits in hexadecimal, no leading zeros: `{bits.hex()}`.\n";
     $text .= "    hex: function (self: $name) Hex => Hex { value = $bits64 }\n\n";
     $text .= "    /// The bits in binary, no leading zeros: `{bits.binary()}`.\n";

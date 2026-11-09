@@ -56,13 +56,13 @@ Text: structure {
         loop {
             if index == bytes.get_count() or self.used == @array_len(self.bytes) { break }
             byte: Byte = bytes.get(index)
-            @store_u8(@array_at(ref self.bytes, 0x0), self.used, byte as @bit8)
+            @store_u8(ref @array_at(ref self.bytes, 0x0), self.used, byte as @bit8)
             self.used = @i_add_native(self.used, 0x1)
             index += 1
         }
     }
 
-    view: function (self) @byte_buffer => @byte_buffer_from(@array_at(ref self.bytes, 0x0), self.used)
+    view: function (self) @byte_buffer => @byte_buffer_from(ref @array_at(ref self.bytes, 0x0), self.used)
 }
 
 empty_text: function () Text => Text { used = 0x0, bytes = @array(@bit8, 0x1000) {} }
@@ -206,11 +206,11 @@ case16: function (raw: @bit16) nothing {
 // digit in `LILAC_SHARD`.
 shard: function () k: @bit32 {
     text: @array(@bit8, 4) = @array(@bit8, 4) {}
-    data: ref @bit8 = @array_at(ref text, 0x0)
-    match Os.environment_variable("LILAC_SHARD", data, @array_len(text)) {
+    data: ref @bit8 = ref @array_at(ref text, 0x0)
+    match Os.environment_variable("LILAC_SHARD", ref data, @array_len(text)) {
         .Some -> length: @bit_native {
             if length == 0x1 {
-                k = @extend_zero(@i_sub_8(@load_u8(data, 0x0), 0x30))
+                k = @extend_zero(@i_sub_8(@load_u8(ref data, 0x0), 0x30))
                 return
             }
         }

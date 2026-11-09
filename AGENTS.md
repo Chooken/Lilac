@@ -307,7 +307,8 @@
   before it. `new` maps the size classes' table (panicking when out of
   memory), so no allocator state depends on zeroed memory; only the
   links (`SizeClass.free`/`slab`, `Slab.next`, `LargeHeader.next`/
-  `previous`) are `Optional`s of their real types. `free` picks the
+  `previous`) are `Link`s of their real types (`Heap/link.lilac`, private:
+  an either over a reference, `None` when zeroed). `free` picks the
   class from the size and alignment it is given, so the two must match
   the allocation's. One `Sync.RawMutex` guards every
   call; Debug builds keep a live flag per slot after the slab header,
@@ -323,14 +324,15 @@
   by element with `@write` from a `ref T`, so `@on_copy` runs;
   `move_to` is a `@memmove` that leaves the source slots empty.
   `MemoryView[T]` (`Memory/memory_view.lilac`, `docs/views-plan.md`) is
-  the safe run: a scoped structure holding `ref Memory[T]` and a `ref`
-  to the live count (a list's, or the memory's own), which every access
-  checks `back` against, so `List.view`/`view_range`, `Memory.view` and
+  the safe run: a scoped structure holding `readonly Memory[T]` and a
+  `readonly` live count (a list's, or the memory's own), which every
+  access checks `back` against; it only reads (`read`, `next`,
+  `first`, ...), so `List.view`/`view_range`, `Memory.view` and
   `List.add_view` never read past the elements (`Memory.free` zeroes the
   count); `get_unsafe_slice`/`unsafe_slice` are the explicit way out.
   `String.bytes()`/`scalars()` are the same over a string
-  (`string_views.lilac`: `StringByteView`, `StringScalarView`, a `ref
-  String` and byte offsets, checked against the string's count on every
+  (`string_views.lilac`: `StringByteView`, `StringScalarView`, a
+  `readonly String` and byte offsets, checked against the string's count on every
   access); the scalar view decodes with the checked `Unicode.decode`
   and panics on a broken scalar, since an edit can move boundaries
   under it. `String.characters()` (`StringCharacterView`) walks
@@ -646,11 +648,12 @@
   the limit is `E067` at the field or array length that crossed it, through
   `emit_requirement` (`Requirement::Size`), so a generic instance folds it
   into `E042`. Templates are never laid out. A `ref`'s referent met
-  while a type is laid out waits in `Checker::deferred_refs` until that
-  type is `Done`, then is laid out with it still on `type_stack` (so
-  growth through a `ref` still meets `E051`): laid out inside, it would
-  find the holder's own field types `Active` and report a false `E053`
-  (`Holder { a: Optional[ref Node] }` before `Node`).
+  while a type is laid out waits in `Checker::deferred_refs` until the
+  whole by-value nest holding it is `Done`, then is laid out with the
+  nest's outermost type still on `type_stack` (so growth through a `ref`
+  still meets `E051`): laid out inside, it would find the nest's field
+  types `Active` and report a false `E053` (`Holder { a:
+  Optional[NodeRef] }` before `Node`, where `NodeRef` holds a `ref Node`).
 - Lowering fills `LirModule::layouts` (`LirLayout`: kind, size, align, and
   each field's offset) once, from `lilac-layout`; everything after reads it
   (`lilac_ir::size_align` is a lookup, global initializers use the field
@@ -1508,8 +1511,7 @@ Where things live:
   owner's type) takes its receiver by value (`Checker::method_call`);
   bare `self` is `ref T` (`lilac_ast::Param::is_receiver`).
 - Reference captures (`docs/ref-captures-plan.md`): `-> v: ref P` on a
-  `P` payload (typeck's `check_pattern`, decided per instance, so a
-  generic `ref T` with `T = ref X` is the plain copying capture) sets
+  `P` payload (typeck's `check_pattern`) sets
   `HirArm::by_ref`/`HirValueArm::by_ref`: the capture holds the payload
   slot's address. The ownership pass skips it (`arm.moves` stays false,
   the either stays full), lowering binds it with `Binding::Address`
@@ -1518,37 +1520,75 @@ Where things live:
   is `E010` through `emit_requirement` (`check_ref_capture`,
   `Requirement::Ownership`), so it is dependent in templates and `E042`
   in instances.
-- Readonly parameters (`lilac-typeck/src/readonly.rs`, SPEC §5
+- `ref` variables (SPEC "A `ref` variable stands for what it points
+  at", `docs/book-friction-plan.md` item 38): a `ref` local, parameter,
+  field, global, capture, call result or stand-in names its value
+  wherever it is read (`Checker::implicit_deref`, run by `check_expr`
+  after `check_named`, never under `Expr::RefOf`: it wraps the
+  expression in a `HirExprKind::Deref`), so `r + 1`, `r.method()` and
+  `$"{r}"` read through it. `ref r` takes the `Deref` off again
+  (`check_ref_of`; `readonly::borrow`), so it is the held reference,
+  never a double one, and is how a `ref` slot is given one: a bare `r`
+  for a `ref` parameter is `E010` "expected `ref T`, found `T`" with a
+  fix inserting `ref ` (`Checker::ref_mismatch`, at a place of the
+  type), and a `ref` local, structure literal field or `=>` out set from
+  a value is `E010` "a `ref` variable is set with `ref`"
+  (`Checker::hold`, `readonly::Slot`; the fix only at a place, else a
+  help to name the value first). Assigning to a named `ref` variable
+  writes through it, unless the value is itself a reference: then it
+  rebinds (`assign_checked`, `is_variable`: `r = ref other`,
+  `slot = ref list.get(i)`). Opaque references (`ref unknown`,
+  function references) are the reference itself: never dereferenced,
+  passed and assigned bare. A generic argument is never a reference
+  (`E010`, `Checker::generic_argument` and the arguments of
+  `resolve_named`, for `ref`s of every kind, opaque ones too), so a
+  generic parameter is always a by-value type and a `ref T` always one
+  reference: `@size_of(T)` slots and `@write` through a `ref T` agree in
+  every instance. A reference goes in a generic through a structure with
+  a `ref` field (`CPointer`, `Heap`'s private `Link`), or the value is
+  owned through `Shared`. Intrinsics' `ref` results (`@array_at`,
+  `@byte_buffer_ptr`) read through like any call's, so passing or
+  holding one is `ref @array_at(ref a, i)`.
+- Readonly references (`lilac-typeck/src/readonly.rs`, SPEC §5
   "Readonly parameters"): `readonly T` (a contextual word, parsed by
   `parse_readonly_type`: `AstType::is_readonly`, which sets `is_ref`
   too) is `TypeRef::is_readonly`, always with `is_ref`, so lowering,
   LIR and the C ABI see a plain pointer; only the symbol differs (`O`
-  for `R`, `mangle.rs`; the demangler prints `readonly `). Only a
-  parameter's type resolves it (`resolve_param_syntax`, from `sigs.rs`
-  and function types); anywhere else is `E082`
-  (`readonly_outside_param`), and on an opaque `ref` too. The bare
-  `self` stays `ref T`; a reading method opts in with `self: readonly
-  T`. A readonly slot takes its argument with no `ref`
-  (`readonly_arg`): a `ref` of the type passes as it is, a place is
-  borrowed in place and any other value becomes a statement temporary
-  (`borrow`), after converting. Readonly spreads by value: a place is
-  readonly when read through one (`is_readonly_place`, through fields
-  and `Deref`s), `ref` of it is readonly (`expr.rs`), a call with a
-  readonly argument hands back readonly `ref` outs (`Called::
-  inherit_readonly`; operator results too), and a local takes it from
-  its initializer, a capture from its scrutinee. `E082` sinks:
-  assignment (`readonly_assign`), a `ref` slot (`readonly_as_ref`), a
+  for `R`, `mangle.rs`; the demangler prints `readonly `). Nothing is
+  readonly unless written so: a slot that declares a reference
+  resolves it (`resolve_slot_syntax`/`resolve_slot_type`: parameters,
+  outs, locals, captures, function types' slots, a scoped structure's
+  fields); `resolve_syntax` elsewhere (an ordinary field, a payload, a
+  global) is `E082` (`readonly_misplaced`), and on an opaque `ref`
+  too. The bare `self` stays `ref T`; a reading method opts in with
+  `self: readonly T`. Only a parameter takes its argument with no
+  `ref` (`readonly_arg`): a `ref` of the type passes as it is, a place
+  is borrowed in place and any other value becomes a statement
+  temporary (`borrow`), after converting. Every other readonly slot is
+  set with `ref` as a `ref` one is (`Checker::hold`: a `ref` or readonly
+  of the type, else `E010` "a `readonly` variable is set with `ref`"
+  with a fix inserting `ref `), and assigning one rebinds it to a
+  reference or writes through it (`assign_checked`), which is `E082`.
+  A call's outs are what they declare, never inherited from its
+  arguments, so `Standard`'s accessors pair `get` (bare `self`, a
+  `ref T`) with `read` (`self: readonly …`, a `readonly T`). A place
+  is readonly when reached through one (`is_readonly_place`, through
+  fields and `Deref`s; `@array_at` of a readonly array hands back a
+  readonly element), and `ref` of it is readonly (`expr.rs`). `E082`
+  sinks: assignment (`readonly_assign`), anything declared `ref`
+  (`readonly_as_ref`: a `ref` parameter; `readonly_into_ref`: a `ref`
+  out, local or scoped field, and a cast to its own `ref` type;
+  `readonly_capture`: a `ref` capture of a readonly scrutinee), a
   bare-`self` method (`readonly_receiver`), a hook whose operand is a
   plain `ref` (`readonly_operand`: operators, `@format` holes; hooks
   opt in), `@write`/`@read`/`@drop` and non-load atomics
   (`readonly_write`); each names the parameter it came from
-  (`readonly_origin`). A `ref` out may be set to one, a scoped
-  structure literal's `ref` field takes one (views are sharp: a view of
-  a readonly value is an ordinary view) and a cast through `ref
-  unknown` drops it. `function_fits`/`slots_fit` let a function whose
-  parameter is `readonly T` stand where a `ref T` one is stated
-  (function-value coercion, reflection's stated types). The ownership
-  pass treats a readonly parameter like a `ref` one (no sources, never
+  (`readonly_origin`). A cast through `ref unknown` drops it (the
+  explicit way out). `function_fits`/`slots_fit`/`outs_fit` let a
+  function whose parameter is `readonly T` stand where a `ref T` one
+  is stated, and one whose out is a `ref T` where a `readonly T` one
+  is (function-value coercion, reflection's stated types). The
+  ownership pass treats a readonly like a `ref` (no sources, never
   moved out of).
 
 Run tests live in `tests/run/` (a file, or a folder with `main.lilac`):

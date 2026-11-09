@@ -1,10 +1,11 @@
-// expect-error: E082
-// expect-stderr: error[E082]: `readonly` is written only on a parameter's type
-// A local holds a plain `ref`: `readonly` is written only on a parameter.
+// expect-error: E010
+// expect-stderr: error[E010]: a `readonly` variable is set with `ref`
+// A readonly local is bound as a `ref` one is, to a reference: `ref count`
+// here. Only a parameter borrows what it is given unasked.
 
 using Standard
 
 main: function () nothing {
     count: Int = 3
-    view: readonly Int = ref count
+    view: readonly Int = count
 }

@@ -1,9 +1,6 @@
 // A reference capture in a generic body (`-> v: ref T` on an
-// `Optional[T]`) is decided per instance: a value `T` gives the payload's
-// slot, so writes change the optional in place; `T = ref X` gives the
-// stored reference (`ref ref X` does not exist), so `v = value` rebinds
-// `v` and writes through `v` reach `X`. `get_ref` works for both, and a
-// temporary scrutinee is fine when `T` is a reference.
+// `Optional[T]`) gives the payload's slot, so writes change the optional
+// in place. `get_ref` gives the same slot.
 
 using Standard
 using Transcript
@@ -28,28 +25,16 @@ set_some[T]: function (optional: ref Optional[T], value: T) nothing {
 /// The `Some` value's reference, through `get_ref`.
 peek[T]: function (optional: ref Optional[T]) value: ref T {
     if optional.get_ref() -> found: ref T {
-        value = found
+        value = ref found
         return
     }
     @panic("peek of None")
 }
 
-fresh[T]: function (value: T) Optional[T] => .Some(value)
-
-/// A reference capture on a temporary: allowed only when `T` is itself
-/// a reference, since that capture copies.
-through_fresh[T]: function (value: T) nothing {
-    match fresh[T](value) {
-        .Some -> found: ref T {
-            found = 't'
-        }
-    }
-}
-
 program: function () nothing {
     letter: Optional[@bit32] = .Some('a')
     set_some[@bit32](ref letter, 'b')
-    print($"{@read(peek[@bit32](ref letter)) as Scalar}")
+    print($"{@read(ref peek[@bit32](ref letter)) as Scalar}")
     print("\n")
 
     {
@@ -58,27 +43,9 @@ program: function () nothing {
         print("|")
     }
     print("\n")
-
-    // `T = ref @bit32`: `slot = value` rebinds the capture, so the
-    // optional still refers to `target`; `peek` gives that reference.
-    target: @bit32 = 'q'
-    other: @bit32 = 'o'
-    pointer: Optional[ref @bit32] = .Some(ref target)
-    set_some[ref @bit32](ref pointer, ref other)
-    print($"{@read(peek[ref @bit32](ref pointer)) as Scalar}")
-    print("|")
-    reference: ref @bit32 = peek[ref @bit32](ref pointer)
-    reference = 'r'
-    print($"{target as Scalar}")
-    print("\n")
-
-    written: @bit32 = 's'
-    through_fresh[ref @bit32](ref written)
-    print($"{written as Scalar}")
-    print("\n")
 }
 
 test "ref_capture_generic" {
     program()
-    Transcript.expect_printed("b\nx|y\nq|r\nt\n")
+    Transcript.expect_printed("b\nx|y\n")
 }

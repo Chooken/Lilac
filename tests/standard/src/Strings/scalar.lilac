@@ -13,7 +13,7 @@ round_trip: function (value: Uint32, length: Int) nothing {
     expect(scalar.utf8_length() == length)
 
     bytes: @array(Byte, 4) = @array(Byte, 4) {}
-    view: UnsafeSlice[Byte] = UnsafeSlice[Byte].new(@array_at(ref bytes, 0x0), 4)
+    view: UnsafeSlice[Byte] = UnsafeSlice[Byte].new(ref @array_at(ref bytes, 0x0), 4)
     expect(encode(scalar, view) == length)
 
     written: UnsafeSlice[Byte] = view.slice(Range.of(0, length))

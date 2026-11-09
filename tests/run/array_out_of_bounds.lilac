@@ -6,7 +6,7 @@
 using Standard.Process
 
 read: function (values: ref @array(@bit32, 4), index: @bit_native) value: @bit32 {
-    value = @array_at(values, index)
+    value = @array_at(ref values, index)
 }
 
 main: function () nothing {

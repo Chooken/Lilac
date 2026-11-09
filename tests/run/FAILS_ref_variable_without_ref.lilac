@@ -1,0 +1,15 @@
+// expect-error: E010
+// expect-stderr: error[E010]: a `ref` variable is set with `ref`
+// expect-stderr:   --> FAILS_ref_variable_without_ref.lilac:13:21
+// expect-stderr:    = help: write `ref` to point it here
+// A `ref` local holds a reference, so there is nowhere yet to write a
+// value: it is set with `ref` of a place (`ref total`), and the fix
+// inserts the `ref`.
+
+using Standard
+
+main: function () nothing {
+    total: Int = 0
+    slot: ref Int = total
+    slot = 3
+}

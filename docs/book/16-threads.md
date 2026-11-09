@@ -55,7 +55,7 @@ main: function () nothing {
     threads: List[Os.Thread] = List[Os.Thread].new()
     i: Int = 0
     loop if i < jobs.get_count() {
-        thread: Os.Thread = Os.spawn(ref add_up, jobs.get(i) as ref unknown).get() else {
+        thread: Os.Thread = Os.spawn(ref add_up, ref jobs.get(i) as ref unknown).get() else {
             print_line("couldn't start a thread")
             return
         }
@@ -143,7 +143,7 @@ main: function () nothing {
     threads: List[Os.Thread] = List[Os.Thread].new()
     i: Int = 0
     loop if i < visitors.get_count() {
-        thread: Os.Thread = Os.spawn(ref visit, visitors.get(i) as ref unknown).get() else {
+        thread: Os.Thread = Os.spawn(ref visit, ref visitors.get(i) as ref unknown).get() else {
             return
         }
         threads.add(thread)

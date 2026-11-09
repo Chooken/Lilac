@@ -1,9 +1,9 @@
 main: function () nothing {
     s: @byte_buffer = "hello"
-    p: ref @bit8 = @byte_buffer_ptr(s)
-    c: @bit8 = @load_u8(p, 0x0)
+    p: ref @bit8 = ref @byte_buffer_ptr(s)
+    c: @bit8 = @load_u8(ref p, 0x0)
     cell: @bit8 = 0x0
     q: ref @bit8 = ref cell
-    @store_u8(q, 0x0, c)
-    d: @bit8 = @load_u8(q, 0x0)
+    @store_u8(ref q, 0x0, c)
+    d: @bit8 = @load_u8(ref q, 0x0)
 }

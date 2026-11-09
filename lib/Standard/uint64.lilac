@@ -550,7 +550,7 @@ Uint64: structure {
 
     /// Unsigned decimal.
     @format: function (self: readonly Uint64, out: ref Formatter) nothing {
-        write_unsigned(out, self.data, 0xA)
+        write_unsigned(ref out, self.data, 0xA)
     }
 
     /// The bits in hexadecimal, at this type's width: `{n.hex()}`.

@@ -342,7 +342,7 @@ private {
     /// Whether the word at byte `at` (word-aligned, a whole word left) is
     /// ASCII with no CR (0x0D): a zero byte of `word ^ CRs` is a CR.
     word_is_simple: function (bytes: UnsafeSlice[Byte], at: Int) simple: @bit8 {
-        word: @bit_native = bytes.get(at) as ref unknown as ref @bit_native
+        word: @bit_native = ref bytes.get(at) as ref unknown as ref @bit_native
         crs: @bit_native = @bit_xor_native(word, @i_mul_native(LOW_BITS, 0xD))
         zero: @bit_native = @bit_and_native(@bit_and_native(@i_sub_native(crs, LOW_BITS), @bit_not_native(crs)), HIGH_BITS)
         simple = @bit_or_native(@bit_and_native(word, HIGH_BITS), zero) == 0x0

@@ -394,11 +394,9 @@ impl Checker<'_> {
         if let Some(receiver) = receiver {
             // Only a method type that takes the owner first is assumed.
             let receiver = match params.first() {
-                Some(first) if first.is_ref && !receiver.ty.is_ref => HirExpr {
-                    ty: TypeRef::reference(receiver.ty.id),
-                    span: receiver.span,
-                    kind: HirExprKind::RefOf(Box::new(receiver)),
-                },
+                Some(first) if first.is_ref && !receiver.ty.is_ref => {
+                    crate::readonly::borrow(receiver)
+                }
                 Some(first) if first.is_ref => receiver,
                 _ => self.auto_deref(receiver),
             };
@@ -802,7 +800,7 @@ impl Checker<'_> {
                 .func()
                 .is_some_and(|decl| decl.failures.is_some());
             crate::readonly::slots_fit(&hook.sig.params, &params)
-                && hook.sig.returns == returns
+                && crate::readonly::outs_fit(&hook.sig.returns, &returns)
                 && !fails
         });
         if let Some(hook) = &found {

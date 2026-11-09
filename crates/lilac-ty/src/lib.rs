@@ -505,10 +505,16 @@ impl Types {
             done.insert(ty.id, value);
             value
         };
+        // A generic argument is never a reference (`E010`,
+        // `Checker::generic_argument`), so `value` is by value.
+        debug_assert!(
+            !value.is_ref || value.is_error(),
+            "a reference as a generic argument"
+        );
         TypeRef {
             id: value.id,
-            is_ref: ty.is_ref || value.is_ref,
-            is_readonly: ty.is_readonly || value.is_readonly,
+            is_ref: ty.is_ref,
+            is_readonly: ty.is_readonly,
         }
     }
 

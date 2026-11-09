@@ -314,7 +314,7 @@ Out: structure {
         loop {
             write_bytes(@format_args_piece(text, index))
             if index == last { break }
-            @format_args_hole(text, index, self)
+            @format_args_hole(text, index, ref self)
             index = @i_add_native(index, 0x1)
         }
     }
@@ -988,12 +988,12 @@ on a payload that does not copy. Writes through it change the matched
 value in place (`name.field = x`; `name = value` drops the old payload and
 stores the new one, as an assignment to any `ref` does), and
 `name = ref other` rebinds `name`, leaving the value alone. On a payload
-that is already a reference (`Optional[ref X]`, or `T = ref X` in a generic
-body) `ref P` is `P` itself (there is no `ref ref`), so the capture is
-the stored reference, copied as before. The matched value must be in
-memory: a temporary (`match make() { .Some -> v: ref P … }`) is `E010`,
-since it is gone when the arm ends; in a generic body that is decided per
-instance (`E042` for a value `T`). A capture names the payload's own type
+that is already a reference (a variant declared `Some: ref X`) `ref P` is
+`P` itself (there is no `ref ref`), so the capture is the stored
+reference, copied as before. The matched value must be in memory: a
+temporary (`match make() { .Some -> v: ref P … }`) is `E010`, since it is
+gone when the arm ends; in a generic body it is `E042` where an instance
+is made. A capture names the payload's own type
 (`ref` of another is `E010`). Like every `ref`, it is not valid after its
 value changes variant (`optional = .None`) or ends.
 
@@ -1122,41 +1122,51 @@ of `R` in a symbol), but the caller writes no `ref`: a place (a local, a
 field, a `ref` call's referent) is borrowed where it is, and any other
 value (a literal, a call's result, an operator's) is converted to `T`
 if needed and kept in a statement temporary, so `String.words("a b")`
-and `area(rectangle)` copy nothing. A `ref T` value passes as it is. A
-method opts in with `self: readonly T`; the bare `self` stays `ref T`.
+and `area(rectangle)` copy nothing. A `ref T` or `readonly T` value
+passes as it is. A method opts in with `self: readonly T`; the bare
+`self` stays `ref T`.
 
-`readonly` is written only on a parameter's type, a function's or a
-function type's (`ref function (readonly T) Bool`), and takes a value
-type: on any other slot (a local, a field, an out), or on `ref unknown`
-or a function reference, it is `E082`, and `readonly ref T`, `readonly
-readonly T` and `readonly function (…)` are parse errors (`E001`). It is deep: what a
-readonly reference reaches, through fields and through `ref` fields, is
-readonly too. These values are readonly:
+Nothing is readonly unless it is written so. `readonly T` may be
+declared wherever a reference is: a parameter, an out, a local, a
+capture (`.Some -> value: readonly T`), a function type's slot (`ref
+function (readonly T) Bool`) and a scoped structure's field. On any
+other slot (an ordinary structure's field, a payload, a global), or on
+`ref unknown` or a function reference, it is `E082`; `readonly ref T`,
+`readonly readonly T` and `readonly function (…)` are parse errors
+(`E001`).
 
-* a readonly parameter, and a local initialized or rebound with a
-  readonly value (rebinding the local itself is allowed);
-* `ref` of a readonly place, and a field or `ref` field read through one;
-* a `ref` a call hands back (an out or a `ref` result) when any argument
-  was readonly, so `items.get(0)` of a readonly `items` is readonly;
-  operator results the same way;
-* a capture from a readonly scrutinee, and a same-type `ref` cast of a
-  readonly value.
+Only a parameter borrows what it is given unasked. Every other readonly
+slot is set with `ref`, as a `ref` one is (see References below):
+`held: readonly Loud = ref loud`, `item: readonly T = ref
+items.read(i)`. A plain value there is `E010`, with a fix that writes
+the `ref`. Like a `ref` variable, a readonly one stands for what it
+points at: `view = ref other` rebinds it, and `view = value` would write
+through it, which is `E082`.
+
+It is deep: what a readonly reference reaches, through fields, through
+`ref` fields and through `@array_at` of an array inside it, is readonly
+too, and so is `ref` of such a place. A call never makes its results
+readonly: what it hands back is what its outs declare, so a function
+that reads its argument and hands back a reference into it declares a
+`readonly` out. `Standard`'s accessors come in pairs on this rule: `get`
+takes the bare `self` and hands back a `ref T` to change in place, and
+`read` takes `self: readonly …` and hands back a `readonly T`.
 
 Changing a readonly value is `E082`: assigning it or anything inside it;
-passing it to a `ref` parameter, as the receiver of a bare-`self`
-method, or as the operand of a hook whose parameter is a `ref` (hooks
-opt in: `@eql: function (a: readonly T, b: readonly T) Bool`, `@format:
-function (self: readonly T, out: ref W) nothing`); and `@write`,
-`@read`, `@drop` or a non-load atomic through it. Exceptions: a `ref`
-out may be set to a readonly value (the caller receives it readonly
-when what it passed was), a scoped structure's `ref` field takes one, so
-a view built from a readonly value is an ordinary view, and a cast
-through `ref unknown` forgets readonly (the explicit way out).
+giving it to anything declared `ref` (a `ref` parameter, out, local,
+capture or scoped field, the receiver of a bare-`self` method, the
+operand of a hook whose parameter is a `ref`, a cast to its own `ref`
+type); and `@write`, `@read`, `@drop` or a non-load atomic through it.
+Hooks opt in: `@eql: function (a: readonly T, b: readonly T) Bool`,
+`@format: function (self: readonly T, out: ref W) nothing`. A cast
+through `ref unknown` forgets readonly: references are sharp, and that
+cast is the explicit way out. A view (`MemoryView[T]`, `String`'s
+views) holds readonly references and only reads.
 
 A function value whose parameter is `readonly T` fits a stated `ref T`
 slot (a `ref function (ref T) Bool` parameter, a reflection test's
-stated type): it takes whatever a `ref` takes. The reverse does not
-hold.
+stated type), since it takes whatever a `ref` takes, and one whose out
+is a `ref T` fits a stated `readonly T` out. The reverse does not hold.
 
 ### References & Auto-Dereferencing
 
@@ -1167,11 +1177,50 @@ variable: @bit32 = 0x0
 reference: ref @bit32 = ref variable
 ```
 
-References **auto-dereference by default**. Operators act on the underlying value, not the memory address:
+**A `ref` variable stands for what it points at**, in every use. A
+"variable" here is any named place of a `ref T` type: a local, a
+parameter, an out, a capture, a field, a global, and a call that hands
+back a `ref T` (`items.get(0)`). The reference itself is reached only by
+writing `ref`:
 
-* `ptr + 1` invokes `@add` on the underlying `@bit32`, incrementing the integer value by `1`.
+* Reads: `reference + 0x1`, `twice(reference)`, `$"{reference}"` and
+  `reference.method()` use the `@bit32` it points at. `reference + 0x1`
+  invokes `@add` on the underlying value; there is no pointer
+  arithmetic (a raw address is a `@bit_native`, through
+  `@ptr_to_address`).
+* Assignment: `reference = 0x5` writes through it, and `reference = ref
+  other` rebinds it. So `items.get(0) = items.get(1)` copies an item,
+  and `slot = ref items.get(1)` points `slot` at one.
+* Arguments: a `ref T` parameter is given `ref place`, and `ref
+  reference` is the reference `reference` holds (never a double
+  reference), so `bump(ref reference)` passes it on. `bump(reference)`
+  is `E010` "expected `ref @bit32`, found `@bit32`", with a fix that
+  writes the `ref`, exactly as for a plain `@bit32` variable: a call
+  site always shows which arguments it lends. A `readonly T` parameter
+  is the exception: it borrows a place unasked (above).
+* Declarations, structure literal fields and outs of a `ref` type are
+  set with `ref`: `slot: ref Int = ref items.get(0)`, `Visitor { log =
+  ref log }`, `out = ref place`. A value there is `E010` "a `ref`
+  variable is set with `ref`" (with the fix when it is a place, since
+  there is nowhere yet to write the value).
 
-* It does **not** perform pointer arithmetic. To manipulate raw memory addresses, a reference must be explicitly converted to `@bit_native`.
+```lilac
+swap: function (a: ref Int, b: ref Int) nothing {
+    kept: Int = a
+    a = b
+    b = kept
+}
+
+main: function () nothing {
+    items: List[Int] = List[Int].new()
+    items.add(1)
+    items.add(2)
+    swap(ref items.get(0), ref items.get(1))
+}
+```
+
+Opaque references never dereference: a `ref unknown` and a function
+reference (below) are the reference, passed and assigned bare.
 
 **Function references are never dereferenced.** A `ref function (…)`
 points at code, so, like `ref unknown`, it does not auto-dereference:
@@ -1263,7 +1312,7 @@ ListView: scoped structure {
 }
 
 first_view: function (list: ref List[Int]) view: ListView {
-    view = ListView { list = list, front = 0 }    // borrows the caller's list
+    view = ListView { list = ref list, front = 0 }    // borrows the caller's list
 }
 ```
 
@@ -1556,7 +1605,8 @@ payload, padded to the either's alignment (the larger of the tag's and the
 payloads'). For example `{ A: @array(@bit8, 0x100), B: @array(@bit8,
 0x100), C: @array(@bit8, 0x100) }` is 257 bytes, aligned 1, and
 `Result[@bit32, @bit8]` is 8 bytes, aligned 4. There are no niche layouts:
-`Optional[ref T]` keeps its tag (16 bytes on a 64-bit target). An either
+an either of a `ref` payload and no other keeps its tag (16 bytes on a
+64-bit target). An either
 crosses an `extern` behind a `ref` as a pointer to that C struct.
 
 Like every value, an either starts zeroed, which is its **first** variant
@@ -1643,7 +1693,11 @@ that is instantiated is checked only through its instances.
 
 Type arguments are **explicit**: v1 has no type-argument inference, so every
 generic reference spells its arguments (`gen_function[@bit32]`,
-`GenObject[@bit32]`). Applying a generic with the wrong number of arguments —
+`GenObject[@bit32]`). A type argument is never a reference, of any kind
+(`List[ref X]` and `Optional[ref unknown]` are `E010`), so `T` is always a
+by-value type and a `ref T` always one reference. To keep a reference in a
+generic, wrap it in a structure with a `ref` field, or own the value
+through `Shared`. Applying a generic with the wrong number of arguments —
 too few, too many, or any argument on a non-generic declaration — is `E044`;
 the bogus application is never built. In expression position `Name[args]`
 may be followed by `(` (a generic call), `.` (a static member,
@@ -1855,7 +1909,7 @@ main: function (v: @bit32) nothing {
     b: @bit16 = 0x1 as @bit16                        // literal pins, no conversion
     c: @bit16 = a as @bit16                          // identity (already @bit16)
     p: ref @bit32 = ref v
-    q: ref @bit32 = (p as ref unknown) as ref @bit32 // no-op pointer round-trip
+    q: ref @bit32 = (ref p as ref unknown) as ref @bit32 // no-op pointer round-trip
 }
 ```
 

@@ -235,7 +235,7 @@ fn a_library_file_checks_clean_and_highlights_generic_bodies() {
             assert_eq!(out.token_type, VARIABLE, "{out:?}");
             let data = token_after(&tokens, &text, "data)", 0);
             assert_eq!(data.token_type, PARAMETER, "{data:?}");
-            let this = token_after(&tokens, &text, "destroy[T](self", 11);
+            let this = token_after(&tokens, &text, "destroy[T](ref self", 15);
             assert_eq!(this.token_type, PARAMETER, "{this:?}");
         }
     }

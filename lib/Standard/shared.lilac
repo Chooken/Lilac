@@ -26,7 +26,7 @@ Shared[T]: structure {
     /// must stay in place until the last `Shared` and `Weak` of it are gone.
     new_using: function (value: T, allocator: Heap.Allocator) result: Shared[T] {
         result = Shared[T] {
-            ptr = allocator.create[SharedData[T]](SharedData[T] {
+            ptr = ref allocator.create[SharedData[T]](SharedData[T] {
                 strong_references = Sync.AtomicInt.new(1)
                 weak_references = Sync.AtomicInt.new(1)
                 allocator = allocator
@@ -35,9 +35,14 @@ Shared[T]: structure {
         }
     }
 
-    /// The shared value. Every owner sees the same value, so a change
-    /// through one is seen through all of them.
-    value: function (self: readonly Shared[T]) value: ref T {
+    /// The shared value, to read or write. Every owner sees the same
+    /// value, so a change through one is seen through all of them.
+    value: function (self) value: ref T {
+        value = ref self.ptr.data
+    }
+
+    /// The shared value, to read.
+    read: function (self: readonly Shared[T]) value: readonly T {
         value = ref self.ptr.data
     }
 
@@ -45,12 +50,12 @@ Shared[T]: structure {
     /// holds it, but does not keep it alive.
     new_weak: function (self) weak: Weak[T] {
         self.ptr.weak_references.increment()
-        weak = Weak[T] { ptr = self.ptr }
+        weak = Weak[T] { ptr = ref self.ptr }
     }
 
     @on_copy: function (self) to: Shared[T] {
         self.ptr.strong_references.increment()
-        to = Shared[T] { ptr = self.ptr }
+        to = Shared[T] { ptr = ref self.ptr }
     }
 
     @on_drop: function (self) nothing {
@@ -59,7 +64,7 @@ Shared[T]: structure {
             // The last owner: the value goes now, its memory once no
             // `Weak` needs to look at the counts.
             @drop(ref self.ptr.data)
-            release[T](self.ptr)
+            release[T](ref self.ptr)
         }
     }
 }
@@ -89,7 +94,7 @@ Weak[T]: structure {
             // Another thread may drop or copy an owner meanwhile: count up
             // only from a count still above zero, never back from zero.
             if self.ptr.strong_references.compare_and_swap(count, count + 1) {
-                shared = Shared[T] { ptr = self.ptr }
+                shared = Shared[T] { ptr = ref self.ptr }
                 return
             } else -> actual: Int {
                 count = actual
@@ -99,11 +104,11 @@ Weak[T]: structure {
 
     @on_copy: function (self) to: Weak[T] {
         self.ptr.weak_references.increment()
-        to = Weak[T] { ptr = self.ptr }
+        to = Weak[T] { ptr = ref self.ptr }
     }
 
     @on_drop: function (self) nothing {
-        release[T](self.ptr)
+        release[T](ref self.ptr)
     }
 }
 
@@ -125,7 +130,7 @@ private {
         value: Int = shared_data.weak_references.decrement()
         if value == 1 as Int {
             allocator: Heap.Allocator = shared_data.allocator
-            allocator.free[SharedData[T]](shared_data)
+            allocator.free[SharedData[T]](ref shared_data)
         }
     }
 }

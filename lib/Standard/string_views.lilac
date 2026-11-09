@@ -8,7 +8,7 @@
 StringByteView: scoped structure {
 
     private {
-        string: ref String
+        string: readonly String
         front: Int
         back: Int
 
@@ -26,7 +26,7 @@ StringByteView: scoped structure {
     /// The view of every byte of `string`.
     of: function (string: readonly String) view: StringByteView {
         view = StringByteView {
-            string = string
+            string = ref string
             front = 0
             back = string.byte_slice().get_count()
         }
@@ -57,7 +57,7 @@ StringByteView: scoped structure {
         }
 
         view = StringByteView {
-            string = self.string
+            string = ref self.string
             front = self.front + range.min()
             back = self.front + range.max()
         }
@@ -146,7 +146,7 @@ StringByteView: scoped structure {
 StringScalarView: scoped structure {
 
     private {
-        string: ref String
+        string: readonly String
         /// Byte offsets, each at the start of a scalar or the end.
         front: Int
         back: Int
@@ -196,7 +196,7 @@ StringScalarView: scoped structure {
     /// The view of every scalar of `string`.
     of: function (string: readonly String) view: StringScalarView {
         view = StringScalarView {
-            string = string
+            string = ref string
             front = 0
             back = string.byte_slice().get_count()
         }
@@ -287,7 +287,7 @@ StringScalarView: scoped structure {
 StringCharacterView: scoped structure {
 
     private {
-        string: ref String
+        string: readonly String
         /// Byte offsets, each at the start of a character or the end.
         front: Int
         back: Int
@@ -324,7 +324,7 @@ StringCharacterView: scoped structure {
     /// The view of every character of `string`.
     of: function (string: readonly String) view: StringCharacterView {
         view = StringCharacterView {
-            string = string
+            string = ref string
             front = 0
             back = string.byte_slice().get_count()
         }

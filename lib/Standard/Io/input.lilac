@@ -18,7 +18,7 @@ StandardInput: structure {
     /// the end of the input, `.Some(.InvalidData)` for a line that is not
     /// UTF-8.
     read_line: function (self, into: ref String) nothing else error: Optional[Error] {
-        read_input_line(into, false) else -> line_error: Optional[Error] {
+        read_input_line(ref into, false) else -> line_error: Optional[Error] {
             error = line_error
             fail
         }
@@ -26,7 +26,7 @@ StandardInput: structure {
 
     /// `read_line`, but bytes that are not UTF-8 become U+FFFD.
     read_line_lossy: function (self, into: ref String) nothing else error: Optional[Error] {
-        read_input_line(into, true) else -> line_error: Optional[Error] {
+        read_input_line(ref into, true) else -> line_error: Optional[Error] {
             error = line_error
             fail
         }
@@ -40,7 +40,7 @@ StandardInput: structure {
     /// out without waiting for input.
     has_buffered: function (self: readonly StandardInput) buffered: Bool {
         guard: Sync.MutexGuard[Optional[StandardInputState]] = standard_in.lock()
-        input: ref StandardInputState = set_up_input(guard.value())
+        input: ref StandardInputState = ref set_up_input(ref guard.value())
         buffered = input.buffer.start < input.buffer.end or input.source.start < input.source.end
     }
 
@@ -52,7 +52,7 @@ StandardInput: structure {
     read_raw: function (self, into: UnsafeSlice[Byte]) result: Result[Int, Error] {
         flush_standard()
         guard: Sync.MutexGuard[Optional[StandardInputState]] = standard_in.lock()
-        input: ref StandardInputState = set_up_input(guard.value())
+        input: ref StandardInputState = ref set_up_input(ref guard.value())
         if input.buffer.start < input.buffer.end {
             result = input.buffer.read(into)
             return
@@ -88,12 +88,12 @@ private {
                 source = @move(source)
                 buffer = BufferedReader.over(placeholder)
             })
-            input = state.get_ref_unchecked()
+            input = ref state.get_ref_unchecked()
             input.buffer = BufferedReader.over(input.source.reader())
             return
         }
 
-        input = state.get_ref_unchecked()
+        input = ref state.get_ref_unchecked()
     }
 
     /// A line from standard input into `into`, under the lock, after
@@ -102,15 +102,15 @@ private {
 
         flush_standard()
         guard: Sync.MutexGuard[Optional[StandardInputState]] = standard_in.lock()
-        input: ref StandardInputState = set_up_input(guard.value())
+        input: ref StandardInputState = ref set_up_input(ref guard.value())
 
         if lossy {
-            input.buffer.read_line_lossy(into) else -> line_error: Optional[Error] {
+            input.buffer.read_line_lossy(ref into) else -> line_error: Optional[Error] {
                 error = line_error
                 fail
             }
         } else {
-            input.buffer.read_line(into) else -> line_error: Optional[Error] {
+            input.buffer.read_line(ref into) else -> line_error: Optional[Error] {
                 error = line_error
                 fail
             }
@@ -128,7 +128,7 @@ private {
     input_read: function (_target: ref StandardInputTarget, into: UnsafeSlice[Byte]) result: Result[Int, Error] {
         flush_standard()
         guard: Sync.MutexGuard[Optional[StandardInputState]] = standard_in.lock()
-        result = set_up_input(guard.value()).buffer.read(into)
+        result = set_up_input(ref guard.value()).buffer.read(into)
     }
 
     /// `StandardInput.reader()`'s functions.
@@ -172,7 +172,7 @@ private {
             }
         }
 
-        reader: function (self) Reader => Reader.over[InputSource](self, ref input_source_table)
+        reader: function (self) Reader => Reader.over[InputSource](ref self, ref input_source_table)
 
         /// The table's `read`: one system call, or converted console
         /// input.
@@ -183,7 +183,7 @@ private {
         read_with: function (self, into: UnsafeSlice[Byte], raw: Bool) result: Result[Int, Error] {
 
             if not self.console {
-                got: @bit_native = Os.read(self.handle, into.base() as ref unknown, into.get_count() as @bit_native).get() else -> error: Error {
+                got: @bit_native = Os.read(self.handle, ref into.base() as ref unknown, into.get_count() as @bit_native).get() else -> error: Error {
                     result = .Error(error)
                     return
                 }
@@ -209,7 +209,7 @@ private {
         }
 
         /// The whole pending buffer.
-        pending_view: function (self) UnsafeSlice[Byte] => UnsafeSlice[Byte].new(@array_at(ref self.pending, 0x0), @array_len(self.pending))
+        pending_view: function (self) UnsafeSlice[Byte] => UnsafeSlice[Byte].new(ref @array_at(ref self.pending, 0x0), @array_len(self.pending))
 
         /// Reads units from the console and converts them into the
         /// pending bytes, which may come out empty (a read of only a high
@@ -219,7 +219,7 @@ private {
         read_console: function (self, raw: Bool) more: Bool else error: Error {
 
             units: @array(@bit16, 0x200) = @array(@bit16, 0x200) {}
-            got: @bit_native = Os.read_console(self.handle, @array_at(ref units, 0x0), CONSOLE_READ_UNITS as @bit_native).get() else -> read_error: Error {
+            got: @bit_native = Os.read_console(self.handle, ref @array_at(ref units, 0x0), CONSOLE_READ_UNITS as @bit_native).get() else -> read_error: Error {
                 error = read_error
                 fail
             }
@@ -237,7 +237,7 @@ private {
                 return
             }
 
-            whole: UnsafeSlice[@bit16] = UnsafeSlice[@bit16].new(@array_at(ref units, 0x0), count)
+            whole: UnsafeSlice[@bit16] = UnsafeSlice[@bit16].new(ref @array_at(ref units, 0x0), count)
             index: Int = 0
 
             loop if index < count {

@@ -31,7 +31,7 @@ Reader: structure {
     }
 
     /// A reader over `target`, through its type's `READER_TABLE`.
-    from[T]: function (target: ref T) Reader => over[T](target, T.READER_TABLE)
+    from[T]: function (target: ref T) Reader => over[T](ref target, T.READER_TABLE)
 
     /// A reader over `target`, through `table`: for a type with no
     /// `READER_TABLE`, or one with several ways to read.
@@ -39,8 +39,8 @@ Reader: structure {
         // Every slot of a table is a `ref`, so the erased layout is the
         // same for every `T`.
         reader = Reader {
-            target = target as ref unknown
-            functions = table as ref unknown as ref ReaderFunctions
+            target = ref target as ref unknown
+            functions = ref table as ref unknown as ref ReaderFunctions
         }
     }
 
@@ -73,7 +73,7 @@ Reader: structure {
     read_all: function (self, into: ref List[Byte]) nothing else error: Error {
 
         chunk: @array(Byte, 0x2000) = @array(Byte, 0x2000) {}
-        whole: UnsafeSlice[Byte] = UnsafeSlice[Byte].new(@array_at(ref chunk, 0x0), @array_len(chunk))
+        whole: UnsafeSlice[Byte] = UnsafeSlice[Byte].new(ref @array_at(ref chunk, 0x0), @array_len(chunk))
 
         loop {
 
@@ -148,7 +148,7 @@ BufferedReader: structure {
     /// reader. It holds the buffer's address, so keep the buffer where it
     /// lies while the reader is in use.
     reader: function (self) Reader => Reader.over[BufferedReader](
-        self,
+        ref self,
         ref buffered_reader_table
     )
 
@@ -159,7 +159,7 @@ BufferedReader: structure {
     /// unchanged and the line consumed, so the next call reads the next
     /// line.
     read_line: function (self, into: ref String) nothing else error: Optional[Error] {
-        self.read_line_with(into, false) else -> line_error: Optional[Error] {
+        self.read_line_with(ref into, false) else -> line_error: Optional[Error] {
             error = line_error
             fail
         }
@@ -168,7 +168,7 @@ BufferedReader: structure {
     /// `read_line`, but bytes that are not UTF-8 become U+FFFD, so it
     /// fails only at the end of the input or on a read's error.
     read_line_lossy: function (self, into: ref String) nothing else error: Optional[Error] {
-        self.read_line_with(into, true) else -> line_error: Optional[Error] {
+        self.read_line_with(ref into, true) else -> line_error: Optional[Error] {
             error = line_error
             fail
         }
@@ -197,7 +197,7 @@ BufferedReader: structure {
     private {
 
         /// The whole buffer, read into or not.
-        buffer_view: function (self) UnsafeSlice[Byte] => UnsafeSlice[Byte].new(@array_at(ref self.buffer, 0x0), @array_len(self.buffer))
+        buffer_view: function (self) UnsafeSlice[Byte] => UnsafeSlice[Byte].new(ref @array_at(ref self.buffer, 0x0), @array_len(self.buffer))
 
         /// The inner reader's `read`, as a table result.
         direct_read: function (self, into: UnsafeSlice[Byte]) result: Result[Int, Error] {
@@ -235,7 +235,7 @@ BufferedReader: structure {
             if self.scratch.is_none() {
                 self.scratch = .Some(List[Byte].new())
             }
-            list = self.scratch.get_ref_unchecked()
+            list = ref self.scratch.get_ref_unchecked()
             list.remove_range(Range.of(0, list.get_count()))
         }
 
@@ -275,7 +275,7 @@ BufferedReader: structure {
 
                     // The common case: the whole line was buffered.
                     if not spanned {
-                        if not finish_line(into, piece, lossy) {
+                        if not finish_line(ref into, piece, lossy) {
                             error = .Some(.InvalidData)
                             fail
                         }
@@ -297,7 +297,7 @@ BufferedReader: structure {
 
             // The line spanned a refill: a read with no newline sets
             // `spanned`, and one with a newline returned above.
-            if not finish_line(into, self.scratch.get_ref_unchecked().get_unsafe_slice(), lossy) {
+            if not finish_line(ref into, self.scratch.get_ref_unchecked().get_unsafe_slice(), lossy) {
                 error = .Some(.InvalidData)
                 fail
             }

@@ -138,15 +138,22 @@ impl Checker<'_> {
                 "pass the slot's address: `ref place`, or a `ref T` from an allocation",
             )
         };
-        Err(self.emit_involving(
-            Diagnostic::error(
-                codes::E010,
-                format!("`{name}` needs a `ref` to a known type, found `{found}`"),
+        let mut diagnostic = Diagnostic::error(
+            codes::E010,
+            format!("`{name}` needs a `ref` to a known type, found `{found}`"),
+        )
+        .label(arg.span(), true, label);
+        diagnostic = if !pointer.ty.is_ref && pointer.is_place() {
+            let at = pointer.span;
+            diagnostic.fix(
+                Span::new(at.lo.0, at.lo.0, at.file),
+                "ref ",
+                "write `ref` to pass its address",
             )
-            .label(arg.span(), true, label)
-            .help(help),
-            &[pointer.ty.id],
-        ))
+        } else {
+            diagnostic.help(help)
+        };
+        Err(self.emit_involving(diagnostic, &[pointer.ty.id]))
     }
 
     /// `@discard(place)`: `place` is owned by this function (a local, a
@@ -161,7 +168,7 @@ impl Checker<'_> {
         let shown = self.show(place.ty);
         let owned = !place.ty.is_ref && HirPath::of(&place).is_some();
         if !owned {
-            let help = if place.ty.is_ref {
+            let help = if place.ty.is_ref || matches!(place.kind, HirExprKind::Deref(_)) {
                 "a `ref` does not own what it points at; take the value by value (`self: T`)"
             } else {
                 "bind the value to a variable first"

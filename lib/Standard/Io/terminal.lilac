@@ -82,11 +82,11 @@ set_colors: function (stream: StandardStream, colors: ColorDepth) nothing {
     match stream {
         .Output => {
             guard: Sync.ReentrantMutexGuard[Optional[StandardOutput]] = standard_out.lock()
-            set_up(guard.value()).support.colors = colors
+            set_up(ref guard.value()).support.colors = colors
         }
         .Error => {
             guard: Sync.MutexGuard[Optional[TerminalSupport]] = error_support.lock()
-            support: TerminalSupport = detected_error_support(guard.value())
+            support: TerminalSupport = detected_error_support(ref guard.value())
             support.colors = colors
             guard.value() = .Some(support)
         }
@@ -99,11 +99,11 @@ standard_support: function (stream: StandardStream) support: TerminalSupport {
     match stream {
         .Output => {
             guard: Sync.ReentrantMutexGuard[Optional[StandardOutput]] = standard_out.lock()
-            support = set_up(guard.value()).support
+            support = set_up(ref guard.value()).support
         }
         .Error => {
             guard: Sync.MutexGuard[Optional[TerminalSupport]] = error_support.lock()
-            support = detected_error_support(guard.value())
+            support = detected_error_support(ref guard.value())
         }
     }
 }
@@ -162,13 +162,13 @@ private {
     /// no value the rules look for.
     variable: function (name: @byte_buffer, buffer: ref @array(Byte, 0x40)) value: Optional[UnsafeSlice[Byte]] {
         value = .None
-        found: Optional[@bit_native] = Os.environment_variable(name, buffer as ref unknown as ref @bit8, @array_len(buffer))
+        found: Optional[@bit_native] = Os.environment_variable(name, ref buffer as ref unknown as ref @bit8, @array_len(buffer))
         if found.get() -> length: @bit_native {
             if @i_greater_than_u_native(length, @array_len(buffer)) {
                 value = .Some("\x00long")
                 return
             }
-            value = .Some(UnsafeSlice[Byte].new(@array_at(buffer, 0x0), length as Int))
+            value = .Some(UnsafeSlice[Byte].new(ref @array_at(ref buffer, 0x0), length as Int))
         }
     }
 

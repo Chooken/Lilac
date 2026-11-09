@@ -1,0 +1,22 @@
+// expect-error: E010
+// expect-stderr: error[E010]: mismatched types: expected ref Standard.Int, found Standard.Int
+// expect-stderr:   --> FAILS_bare_ref_argument.lilac:16:10
+// expect-stderr:    = help: write `ref` to pass a reference to it
+// A `ref` variable stands for what it points at, so passing it on to a
+// `ref` parameter is written `ref count`, as for any other variable:
+// the fix inserts the `ref`.
+
+using Standard
+
+bump: function (count: ref Int) nothing {
+    count += 1
+}
+
+forward: function (count: ref Int) nothing {
+    bump(count)
+}
+
+main: function () nothing {
+    total: Int = 0
+    forward(ref total)
+}

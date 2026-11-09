@@ -61,7 +61,7 @@ Scalar: structure {
     /// Writes the scalar as UTF-8.
     @format: function (self: readonly Scalar, out: ref Formatter) nothing {
         bytes: @array(Byte, 4) = @array(Byte, 4) {}
-        view: UnsafeSlice[Byte] = UnsafeSlice[Byte].new(@array_at(ref bytes, 0x0), 4)
+        view: UnsafeSlice[Byte] = UnsafeSlice[Byte].new(ref @array_at(ref bytes, 0x0), 4)
         length: Int = Unicode.encode(self, view)
         out.write_bytes(view.slice(Range.of(0, length)))
     }

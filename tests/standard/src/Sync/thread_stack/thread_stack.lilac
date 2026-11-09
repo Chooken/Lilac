@@ -12,7 +12,7 @@ using Standard.Os as Os
 deep: function (depth: @bit_native) sum: @bit_native {
     frame: @array(@bit8, 4096) = @array(@bit8, 4096) {}
     at: ref @array(@bit8, 4096) = ref frame
-    byte: ref @bit8 = @array_at(at, @bit_and_native(depth, 0xFFF))
+    byte: ref @bit8 = ref @array_at(ref at, @bit_and_native(depth, 0xFFF))
     byte = 0x1
     if depth == 0x0 {
         sum = @extend_zero(byte)

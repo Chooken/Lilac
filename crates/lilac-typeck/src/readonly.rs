@@ -1,15 +1,16 @@
-//! Readonly references (`readonly T`, `docs/errors/E082.md`): a parameter
-//! the function only reads, which the caller passes without `ref`.
+//! Readonly references (`readonly T`, `docs/errors/E082.md`): a reference
+//! only read through, which a parameter takes without `ref`.
 //!
 //! A readonly is a `ref` (`TypeRef::is_ref` is set too), so lowering,
-//! layouts and the C ABI see a pointer; only typeck keeps it read. What is
-//! reached through one is readonly ([`is_readonly_place`]). A `ref` taken
-//! of such a place, read from a `ref` field inside one, or handed back by
-//! a call that was given one, is a readonly value (`TypeRef::is_readonly`).
-//! Writing through one, or passing one where a plain `ref` may change it,
-//! is `E082`. Two places take one as it is: a `ref` out, rebound (the
-//! caller's result is readonly again, since it passed one), and a `ref`
-//! field of a scoped structure (a view of a readonly value is a view).
+//! layouts and the C ABI see a pointer; only typeck keeps it read. It is
+//! written where a reference is declared ([`Checker::resolve_slot_syntax`]:
+//! a parameter, an out, a local, a capture, a function type's slot, a
+//! scoped structure's field), and nothing is readonly that is not written
+//! so: a call's `ref` out is writable whatever it was given. What is
+//! reached through one is readonly ([`is_readonly_place`]), so a `ref`
+//! taken of such a place, or read from a `ref` field inside one, is a
+//! readonly value (`TypeRef::is_readonly`). Writing through one, or giving
+//! one to anything declared `ref`, is `E082`.
 
 use lilac_ast::Type as AstType;
 use lilac_error::{codes, Diagnostic, ErrorGuaranteed};
@@ -56,8 +57,10 @@ fn root_local(place: &HirExpr) -> Option<lilac_hir::LocalId> {
 }
 
 impl Checker<'_> {
-    /// A parameter's type syntax: `readonly T` is allowed here.
-    pub(crate) fn resolve_param_syntax(&mut self, ty: &AstType) -> TypeRef {
+    /// The type syntax of a slot that declares a reference (a parameter,
+    /// an out, a local, a capture, a function type's slot, a scoped
+    /// structure's field): `readonly T` is allowed here.
+    pub(crate) fn resolve_slot_syntax(&mut self, ty: &AstType) -> TypeRef {
         if !ty.is_readonly {
             return self.resolve_syntax(ty);
         }
@@ -79,18 +82,72 @@ impl Checker<'_> {
         resolved.with_readonly(true)
     }
 
-    /// `E082` for `readonly` written outside a parameter's type, at `ty`:
-    /// the type recovers as the `ref` it also is.
-    pub(crate) fn readonly_outside_param(&mut self, ty: &AstType) {
+    /// `E082` for `readonly` written where no reference is declared, at
+    /// `ty`: the type recovers as the `ref` it also is.
+    pub(crate) fn readonly_misplaced(&mut self, ty: &AstType) {
         let keyword = Span::new(ty.span.lo.0, ty.span.lo.0 + 8, ty.span.file);
         self.diags.emit(
-            Diagnostic::error(
-                codes::E082,
-                "`readonly` is written only on a parameter's type",
-            )
-            .label(keyword, true, "not a parameter")
-            .help("a local, field or out holds a plain `ref`: write `ref` here"),
+            Diagnostic::error(codes::E082, "`readonly` cannot be written here")
+                .label(keyword, true, "this holds a plain `ref`")
+                .help(
+                    "a readonly reference is declared by a parameter, an out, a local, a \
+                     capture or a scoped structure's field: write `ref` here",
+                ),
         );
+    }
+
+    /// Fits `value` into a declared slot that keeps it past the statement
+    /// (a local, an out, a capture, a field): [`Checker::coerce`], but a
+    /// `readonly` slot is bound as a `ref` one is, to a reference of its
+    /// type (`ref x`, or one a call hands back), writable or not. Only a
+    /// parameter borrows what it is given unasked
+    /// ([`Checker::readonly_arg`]).
+    pub(crate) fn hold(
+        &mut self,
+        value: HirExpr,
+        want: TypeRef,
+        want_span: Span,
+        slot: Slot,
+    ) -> HirExpr {
+        if !want.is_ref
+            || value.ty.is_error()
+            || want.is_error()
+            || self.types.is_opaque_ref(want)
+            || value.ty.is_ref
+        {
+            return self.coerce(value, want, want_span);
+        }
+        let span = value.span;
+        if value.ty.id != want.id {
+            self.mismatch(want, value.ty, want_span, span);
+            return HirExpr::poison(span);
+        }
+        // A `ref` slot holds a reference, so there is nowhere yet to
+        // write a value: it is set with `ref` of a place.
+        let shown = self.show(want);
+        let found = self.show(value.ty);
+        let kind = if want.is_readonly { "readonly" } else { "ref" };
+        let mut diagnostic = Diagnostic::error(
+            codes::E010,
+            format!("a `{kind}` {} is set with `ref`", slot.noun()),
+        )
+        .label(want_span, false, format!("this holds a `{shown}`"))
+        .label(
+            span,
+            true,
+            format!("this is a `{found}`, not a reference to one"),
+        );
+        diagnostic = if value.is_place() {
+            diagnostic.fix(
+                Span::new(span.lo.0, span.lo.0, span.file),
+                "ref ",
+                "write `ref` to point it here",
+            )
+        } else {
+            diagnostic.help("only a place has an address: put the value in a variable first")
+        };
+        self.emit_mismatch(diagnostic, want, value.ty);
+        HirExpr::poison(span)
     }
 
     /// `value` passed to the readonly slot `want`: a reference of its type
@@ -118,7 +175,8 @@ impl Checker<'_> {
 
     /// Whether the function type `found` is the `stated` one but for
     /// parameters it reads (`readonly T` where `ref T` is stated), which
-    /// take whatever the stated ones take.
+    /// take whatever the stated ones take, and writable outs where
+    /// readonly ones are stated (`ref T` for `readonly T`).
     pub(crate) fn function_fits(&self, found: TypeRef, stated: TypeRef) -> bool {
         if found.is_ref != stated.is_ref {
             return false;
@@ -139,8 +197,12 @@ impl Checker<'_> {
                 },
             ) => {
                 slots_fit(params, stated_params)
-                    && returns == stated_returns
-                    && failures == stated_failures
+                    && outs_fit(returns, stated_returns)
+                    && match (failures, stated_failures) {
+                        (Some(found), Some(stated)) => outs_fit(found, stated),
+                        (None, None) => true,
+                        _ => false,
+                    }
                     && c_abi == stated_c_abi
             }
             _ => false,
@@ -151,7 +213,7 @@ impl Checker<'_> {
     /// (`want_span`).
     pub(crate) fn readonly_as_ref(
         &mut self,
-        fcx: Option<&FnCx>,
+        fcx: &FnCx,
         value: &HirExpr,
         want_span: Span,
     ) -> ErrorGuaranteed {
@@ -159,13 +221,56 @@ impl Checker<'_> {
             Diagnostic::error(codes::E082, "a readonly value cannot be passed as `ref`")
                 .label(value.span, true, "this is readonly")
                 .label(want_span, false, "a `ref` may change what it is given");
-        let diagnostic = self.readonly_origin(fcx, value, diagnostic);
-        let diagnostic = if fcx.is_some() {
-            diagnostic
-                .help("if the function called only reads it, declare its parameter `readonly`")
-        } else {
-            diagnostic
-        };
+        let diagnostic = self
+            .readonly_origin(Some(fcx), value, diagnostic)
+            .help("if the function called only reads it, declare its parameter `readonly`");
+        self.diags.emit(diagnostic)
+    }
+
+    /// `E082` for the readonly `value` given to a slot declared `ref` at
+    /// `want_span` (a local, an out, a field, a capture, a cast): only a
+    /// `readonly` one holds it.
+    pub(crate) fn readonly_into_ref(
+        &mut self,
+        value: &HirExpr,
+        want_span: Span,
+    ) -> ErrorGuaranteed {
+        let shown = self.show(TypeRef::readonly(value.ty.id));
+        self.diags.emit(
+            Diagnostic::error(codes::E082, "a readonly reference cannot become a `ref`")
+                .label(value.span, true, "this is readonly")
+                .label(
+                    want_span,
+                    false,
+                    "a `ref`, which may change what it points to",
+                )
+                .help(format!("to hold it, declare `{shown}`")),
+        )
+    }
+
+    /// `E082` for the capture `capture`, declared `declared` (a `ref`),
+    /// of what the readonly `scrutinee` holds.
+    pub(crate) fn readonly_capture(
+        &mut self,
+        fcx: &FnCx,
+        capture: &lilac_ast::Param,
+        scrutinee: &HirExpr,
+        declared: TypeRef,
+    ) -> ErrorGuaranteed {
+        let shown = self.show(TypeRef::readonly(declared.id));
+        let diagnostic = Diagnostic::error(
+            codes::E082,
+            "a `ref` capture cannot point into a readonly value",
+        )
+        .label(
+            capture.ty.span,
+            true,
+            "a `ref`, which may change what it points to",
+        )
+        .label(scrutinee.span, false, "readonly");
+        let diagnostic = self
+            .readonly_origin(Some(fcx), scrutinee, diagnostic)
+            .help(format!("to read it, write `-> {}: {shown}`", capture.name));
         self.diags.emit(diagnostic)
     }
 
@@ -283,15 +388,58 @@ impl Checker<'_> {
     }
 }
 
+/// What [`Checker::hold`] sets, for its message.
+#[derive(Clone, Copy)]
+pub(crate) enum Slot {
+    /// A local, a capture or a rebound variable.
+    Variable,
+    /// A structure literal's field.
+    Field,
+    /// A function's out (a `=>` body).
+    Out,
+}
+
+impl Slot {
+    fn noun(self) -> &'static str {
+        match self {
+            Self::Variable => "variable",
+            Self::Field => "field",
+            Self::Out => "out",
+        }
+    }
+}
+
 /// A `ref` of `value` for a readonly slot: the place itself, or a
-/// statement temporary of any other value.
+/// statement temporary of any other value. A place read through a
+/// reference (a `ref` variable named, `*r`) is the reference it holds.
 pub(crate) fn borrow(value: HirExpr) -> HirExpr {
     let readonly = is_readonly_place(&value);
+    if let HirExprKind::Deref(inner) = value.kind {
+        return HirExpr {
+            ty: inner.ty.with_readonly(readonly),
+            span: value.span,
+            kind: inner.kind,
+        };
+    }
     HirExpr {
         ty: TypeRef::reference_of(value.ty.id, readonly),
         span: value.span,
         kind: HirExprKind::RefOf(Box::new(value)),
     }
+}
+
+/// Whether a function's outs `found` are the `stated` ones, a `ref T`
+/// standing for a stated `readonly T`: what it hands back may also be
+/// only read.
+pub(crate) fn outs_fit(found: &[TypeRef], stated: &[TypeRef]) -> bool {
+    found.len() == stated.len()
+        && found.iter().zip(stated).all(|(found, stated)| {
+            found == stated
+                || (stated.is_readonly
+                    && found.is_ref
+                    && !found.is_readonly
+                    && found.id == stated.id)
+        })
 }
 
 /// Whether a function's parameters `found` are the `stated` ones, a

@@ -278,7 +278,7 @@ main: function () nothing {{
     unlisted: UnsafeSlice[Byte] = UNLISTED
     scalars: Int = 0
     encoded: @array(Byte, 4) = @array(Byte, 4) {{}}
-    view: UnsafeSlice[Byte] = UnsafeSlice[Byte].new(@array_at(ref encoded, 0x0), 4)
+    view: UnsafeSlice[Byte] = UnsafeSlice[Byte].new(ref @array_at(ref encoded, 0x0), 4)
     at = 0
     loop if at < unlisted.get_count() {{
         value: Uint32 = read3(unlisted, at)
@@ -319,7 +319,7 @@ same: function (text: ref String, expected: ref String) Bool =>
 /// Whether `form` of column `source` is column `target`.
 gives: function (columns: ref List[String], source: Int, target: Int, form: Standard.Unicode.NormalForm) ok: Bool {{
     normal: String = columns.get(source).normalized(form)
-    ok = same(ref normal, columns.get(target))
+    ok = same(ref normal, ref columns.get(target))
 }}
 
 /// Whether `a` and `b` are `==` both ways, order `.Equal` and hash alike.
@@ -333,15 +333,15 @@ check: function (columns: ref List[String]) ok: Bool {{
         return
     }}
     // c2 = NFC(c1, c2, c3) and c4 = NFC(c4, c5).
-    ok = gives(columns, 0, 1, .Nfc) and gives(columns, 1, 1, .Nfc) and gives(columns, 2, 1, .Nfc)
-    ok = ok and gives(columns, 3, 3, .Nfc) and gives(columns, 4, 3, .Nfc)
+    ok = gives(ref columns, 0, 1, .Nfc) and gives(ref columns, 1, 1, .Nfc) and gives(ref columns, 2, 1, .Nfc)
+    ok = ok and gives(ref columns, 3, 3, .Nfc) and gives(ref columns, 4, 3, .Nfc)
     // c3 = NFD(c1, c2, c3) and c5 = NFD(c4, c5).
-    ok = ok and gives(columns, 0, 2, .Nfd) and gives(columns, 1, 2, .Nfd) and gives(columns, 2, 2, .Nfd)
-    ok = ok and gives(columns, 3, 4, .Nfd) and gives(columns, 4, 4, .Nfd)
+    ok = ok and gives(ref columns, 0, 2, .Nfd) and gives(ref columns, 1, 2, .Nfd) and gives(ref columns, 2, 2, .Nfd)
+    ok = ok and gives(ref columns, 3, 4, .Nfd) and gives(ref columns, 4, 4, .Nfd)
     ok = ok and columns.get(1).is_normalized(.Nfc) and columns.get(2).is_normalized(.Nfd)
     ok = ok and columns.get(3).is_normalized(.Nfc) and columns.get(4).is_normalized(.Nfd)
-    ok = ok and equivalent(columns.get(0), columns.get(1)) and equivalent(columns.get(0), columns.get(2))
-    ok = ok and equivalent(columns.get(3), columns.get(4))
+    ok = ok and equivalent(ref columns.get(0), ref columns.get(1)) and equivalent(ref columns.get(0), ref columns.get(2))
+    ok = ok and equivalent(ref columns.get(3), ref columns.get(4))
 }}
 "#
     );

@@ -36,28 +36,6 @@ pub(crate) enum Called {
     Value(HirExpr),
 }
 
-impl Called {
-    /// A call given a readonly reference hands back readonly references:
-    /// each `ref` out may point into what it was given (`readonly.rs`).
-    fn inherit_readonly(self) -> Self {
-        match self {
-            Self::Call {
-                callee,
-                args,
-                mut outs,
-            } => {
-                if args.iter().any(|arg| arg.ty.is_readonly) {
-                    for out in &mut outs {
-                        *out = out.with_readonly(true);
-                    }
-                }
-                Self::Call { callee, args, outs }
-            }
-            value @ Self::Value(_) => value,
-        }
-    }
-}
-
 impl Checker<'_> {
     /// `.Variant(payload)`: the expected enum's variant.
     fn tag_call(
@@ -99,22 +77,9 @@ impl Checker<'_> {
         )))
     }
 
-    /// A call: its `ref` outs are readonly when it was given a readonly
-    /// ([`Called::inherit_readonly`]).
+    /// A call. Its outs are the types it declares: a `ref` out is
+    /// writable whatever it was given (`readonly.rs`).
     pub(crate) fn check_call(
-        &mut self,
-        fcx: &mut FnCx,
-        callee: &Expr,
-        generic_args: &[AstType],
-        args: &[Expr],
-        span: Span,
-        expected: Option<TypeId>,
-    ) -> Result<Called, ErrorGuaranteed> {
-        self.check_callee_call(fcx, callee, generic_args, args, span, expected)
-            .map(Called::inherit_readonly)
-    }
-
-    fn check_callee_call(
         &mut self,
         fcx: &mut FnCx,
         callee: &Expr,
@@ -413,9 +378,9 @@ impl Checker<'_> {
         }
         let mut key_args = type_args;
         for arg in generic_args {
-            let arg = self.resolve_type(arg);
+            let arg = self.generic_argument(arg);
             if arg.is_error() {
-                // `resolve_type` reported it.
+                // `generic_argument` reported it.
                 return Err(self.callee_failed(fcx, args, self.diags.already_reported()));
             }
             key_args.push(arg);
@@ -883,7 +848,7 @@ impl Checker<'_> {
             span,
             expected,
         );
-        match called.map(Called::inherit_readonly) {
+        match called {
             // It cannot fail here (`func_call`), so its one out is the value.
             Ok(Called::Call { callee, args, outs }) => HirExpr {
                 ty: outs.first().copied().unwrap_or(TypeRef::ERROR),
@@ -1149,12 +1114,12 @@ impl Checker<'_> {
             }
             if param.is_ref && !param.is_readonly {
                 if !value.ty.is_ref {
-                    self.mismatch(*param, value.ty, span, arg.span());
+                    self.ref_mismatch(*param, &value, span);
                     failed = true;
                     continue;
                 }
                 if value.ty.is_readonly && value.ty.id == param.id {
-                    self.readonly_as_ref(Some(fcx), &value, span);
+                    self.readonly_as_ref(fcx, &value, span);
                     failed = true;
                     continue;
                 }
@@ -1196,7 +1161,11 @@ impl Checker<'_> {
                 value.ty.id == param.id
             };
             if !fits {
-                self.mismatch(*param, value.ty, span, arg.span());
+                if param.is_ref && !param.is_readonly {
+                    self.ref_mismatch(*param, &value, span);
+                } else {
+                    self.mismatch(*param, value.ty, span, arg.span());
+                }
                 failed = true;
                 continue;
             }
@@ -1204,7 +1173,7 @@ impl Checker<'_> {
                 self.readonly_arg(value, *param, span)
             } else if param.is_ref {
                 if value.ty.is_readonly {
-                    self.readonly_as_ref(Some(fcx), &value, span);
+                    self.readonly_as_ref(fcx, &value, span);
                     failed = true;
                     continue;
                 }
@@ -1530,12 +1499,20 @@ impl Checker<'_> {
                 if value.ty.is_ref && value.ty.id == id {
                     return Some(value);
                 }
-                let diagnostic = Diagnostic::error(
+                let mut diagnostic = Diagnostic::error(
                     codes::E010,
                     format!("mismatched types: expected ref {name}"),
                 )
                 .label(span, false, format!("expected `ref {name}` here"))
                 .label(arg.span(), true, "needs an explicit `ref`");
+                if !value.ty.is_ref && value.ty.id == id && value.is_place() {
+                    let at = value.span;
+                    diagnostic = diagnostic.fix(
+                        Span::new(at.lo.0, at.lo.0, at.file),
+                        "ref ",
+                        "write `ref` to pass a reference to it",
+                    );
+                }
                 let requirement = Requirement::Mismatch { expected_ref: true };
                 self.emit_requirement(diagnostic, requirement, &[value.ty.id]);
                 None

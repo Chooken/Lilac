@@ -33,9 +33,9 @@ produce: function (argument: ref unknown) nothing {
         loop if guard.value().count == 0x8 {
             guard = @move(guard).wait(ref not_full)
         }
-        ring: ref Ring = guard.value()
+        ring: ref Ring = ref guard.value()
         slot: @bit_native = @bit_and_native(@i_add_native(ring.head, ring.count), 0x7)
-        stored: ref @bit32 = @array_at(ref ring.items, slot)
+        stored: ref @bit32 = ref @array_at(ref ring.items, slot)
         stored = next
         ring.count = @i_add_native(ring.count, 0x1)
         not_empty.notify_one()
@@ -52,7 +52,7 @@ consume: function (argument: ref unknown) nothing {
         loop if guard.value().count == 0x0 and not guard.value().done {
             guard = @move(guard).wait(ref not_empty)
         }
-        ring: ref Ring = guard.value()
+        ring: ref Ring = ref guard.value()
         if ring.count == 0x0 {
             return
         }
@@ -82,13 +82,13 @@ program: function () nothing {
             Transcript.fail_with(0x2)
             return
         }
-        stored: ref Os.Thread = @array_at(running, index)
+        stored: ref Os.Thread = ref @array_at(ref running, index)
         stored = thread
         index = @i_add_native(index, 0x1)
     }
     index = 0x0
     loop if index != 0x4 {
-        match Os.join(@array_at(running, index)) {
+        match Os.join(@array_at(ref running, index)) {
             .Some => Transcript.fail_with(0x3)
         }
         index = @i_add_native(index, 0x1)

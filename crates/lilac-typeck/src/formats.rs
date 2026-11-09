@@ -327,7 +327,7 @@ impl Checker<'_> {
             }
             if !(out.ty.is_ref && out.ty.id == writer) {
                 let (into, found) = (self.show_id(writer), self.show(out.ty));
-                let diagnostic = Diagnostic::error(
+                let mut diagnostic = Diagnostic::error(
                     codes::E010,
                     format!("mismatched types: expected `ref {into}`, found `{found}`"),
                 )
@@ -336,6 +336,14 @@ impl Checker<'_> {
                     true,
                     format!("the format writes into `{into}`"),
                 );
+                if !out.ty.is_ref && out.ty.id == writer && out.is_place() {
+                    let at = out.span;
+                    diagnostic = diagnostic.fix(
+                        Span::new(at.lo.0, at.lo.0, at.file),
+                        "ref ",
+                        "write `ref` to pass a reference to it",
+                    );
+                }
                 return Err(self.emit_requirement(
                     diagnostic,
                     Requirement::Mismatch { expected_ref: true },

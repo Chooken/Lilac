@@ -1,0 +1,14 @@
+// expect-error: E082
+// expect-stderr: error[E082]: a readonly reference cannot become a `ref`
+// A `ref` local may change what it points to, so it is never given a
+// readonly reference: declare it `readonly`.
+
+using Standard
+
+reads: function (count: readonly Int) nothing {
+    other: ref Int = ref count
+}
+
+main: function () nothing {
+    reads(3)
+}

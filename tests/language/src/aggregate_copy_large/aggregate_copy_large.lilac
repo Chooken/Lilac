@@ -12,7 +12,7 @@ last: function (block: Block) value: @bit8 {
 
 program: function () code: @bit32 {
     x: Block = Block { bytes = @array(@bit8, 0x10000) {} }
-    slot: ref @bit8 = @array_at(ref x.bytes, 0xFFFF)
+    slot: ref @bit8 = ref @array_at(ref x.bytes, 0xFFFF)
     slot = 0x7
     y: Block = x
     code = @extend_zero(last(y))

@@ -158,7 +158,7 @@ Chunks: structure {
         loop if bytes.next() -> byte: Byte {
             one: @array(Byte, 0x1) = @array(Byte, 0x1) {}
             @array_at(ref one, 0x0) = byte
-            out.write_bytes(UnsafeSlice[Byte].new(@array_at(ref one, 0x0), 1))
+            out.write_bytes(UnsafeSlice[Byte].new(ref @array_at(ref one, 0x0), 1))
         }
     }
 }

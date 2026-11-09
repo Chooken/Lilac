@@ -19,7 +19,7 @@ all_zero: function (memory: ref unknown, size: Int) zero: Bool {
         if index == size {
             break
         }
-        if @load_u8(bytes_of(memory), index as @bit_native) != 0x0 {
+        if @load_u8(ref bytes_of(memory), index as @bit_native) != 0x0 {
             zero = false
             break
         }
@@ -60,13 +60,13 @@ general_checks: function (base: @bit32) nothing {
 
     // Freeing one allocation leaves its neighbours alone.
     a: ref unknown = general.allocate_raw(16, 8)
-    @store_u8(bytes_of(a), 0x0, 0xAB)
+    @store_u8(ref bytes_of(a), 0x0, 0xAB)
     b: ref unknown = general.allocate_raw(32, 8)
     c: ref unknown = general.allocate_raw(16, 8)
-    @store_u8(bytes_of(c), 0xF, 0xCD)
+    @store_u8(ref bytes_of(c), 0xF, 0xCD)
     @memset(b, 0xEE, 0x20)
     general.free_raw(b, 32, 8)
-    check(@load_u8(bytes_of(a), 0x0) == 0xAB and @load_u8(bytes_of(c), 0xF) == 0xCD, @i_add_32(base, 0x4))
+    check(@load_u8(ref bytes_of(a), 0x0) == 0xAB and @load_u8(ref bytes_of(c), 0xF) == 0xCD, @i_add_32(base, 0x4))
 
     // A freed slot is the next of its class, zeroed again.
     d: ref unknown = general.allocate_raw(32, 8)
@@ -98,14 +98,14 @@ general_checks: function (base: @bit32) nothing {
     check(address(g) == address(f), @i_add_32(base, 0xA))
     h: ref unknown = general.reallocate_raw(g, 98, 112, 8)
     check(address(h) == address(f), @i_add_32(base, 0xB))
-    check(@load_u8(bytes_of(h), 0x61) == 0x11 and all_zero(@ptr_add(h, 0x62), 14), @i_add_32(base, 0xC))
+    check(@load_u8(ref bytes_of(h), 0x61) == 0x11 and all_zero(@ptr_add(h, 0x62), 14), @i_add_32(base, 0xC))
 
     // A shrink to another class moves only what still fits: nothing past
     // the new allocation is written.
     big: ref unknown = general.reallocate_raw(h, 112, 4096, 8)
     @memset(big, 0xFF, 0x1000)
     small: ref unknown = general.reallocate_raw(big, 4096, 16, 8)
-    check(@load_u8(bytes_of(small), 0xF) == 0xFF, @i_add_32(base, 0xD))
+    check(@load_u8(ref bytes_of(small), 0xF) == 0xFF, @i_add_32(base, 0xD))
     neighbour: ref unknown = general.allocate_raw(16, 8)
     check(all_zero(neighbour, 16), @i_add_32(base, 0xE))
     general.free_raw(neighbour, 16, 8)
@@ -114,21 +114,21 @@ general_checks: function (base: @bit32) nothing {
     // mapping, unmapped when freed.
     before: Int = general.get_capacity()
     large: ref unknown = general.reallocate_raw(small, 16, 100000, 8)
-    check(@load_u8(bytes_of(large), 0xF) == 0xFF and all_zero(@ptr_add(large, 0x10), 99984), @i_add_32(base, 0xF))
+    check(@load_u8(ref bytes_of(large), 0xF) == 0xFF and all_zero(@ptr_add(large, 0x10), 99984), @i_add_32(base, 0xF))
     check(general.get_capacity() >= before + 100000, @i_add_32(base, 0x10))
 
     // Large growth within its mapping stays in place; past it, moves.
     in_place: ref unknown = general.reallocate_raw(large, 100000, 100001, 8)
     check(address(in_place) == address(large), @i_add_32(base, 0x11))
     moved: ref unknown = general.reallocate_raw(in_place, 100001, 1000000, 8)
-    check(@load_u8(bytes_of(moved), 0xF) == 0xFF and @load_u8(bytes_of(moved), 0x10) == 0x0, @i_add_32(base, 0x12))
+    check(@load_u8(ref bytes_of(moved), 0xF) == 0xFF and @load_u8(ref bytes_of(moved), 0x10) == 0x0, @i_add_32(base, 0x12))
     check(all_zero(@ptr_add(moved, 0x186A1), 1000000 - 100001), @i_add_32(base, 0x13))
     // A large one that shrinks to a fraction of its mapping moves to a
     // smaller one.
     shrunk: ref unknown = general.reallocate_raw(moved, 1000000, 20000, 8)
-    check(@load_u8(bytes_of(shrunk), 0xF) == 0xFF, @i_add_32(base, 0x14))
+    check(@load_u8(ref bytes_of(shrunk), 0xF) == 0xFF, @i_add_32(base, 0x14))
     back: ref unknown = general.reallocate_raw(shrunk, 20000, 16, 8)
-    check(@load_u8(bytes_of(back), 0xF) == 0xFF, @i_add_32(base, 0x15))
+    check(@load_u8(ref bytes_of(back), 0xF) == 0xFF, @i_add_32(base, 0x15))
     general.free_raw(back, 16, 8)
     check(general.get_capacity() == before, @i_add_32(base, 0x16))
 
@@ -157,8 +157,8 @@ general_checks: function (base: @bit32) nothing {
     // The typed functions go through the handle: a zero size takes
     // nothing.
     words: UnsafeSlice[@bit64] = general.allocate[@bit64](4)
-    check(aligned_to(words.base() as ref unknown, 8), @i_add_32(base, 0x1A))
+    check(aligned_to(ref words.base() as ref unknown, 8), @i_add_32(base, 0x1A))
     general.deallocate[@bit64](words)
-    none: ref Empty = general.create[Empty](Empty {})
-    general.destroy[Empty](none)
+    none: ref Empty = ref general.create[Empty](Empty {})
+    general.destroy[Empty](ref none)
 }

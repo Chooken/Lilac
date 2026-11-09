@@ -18,7 +18,7 @@ check: function (ok: @bit8, code: @bit32) nothing {
 
 program: function () nothing {
     check(g == h, 0x1)
-    slot: ref @bit8 = @array_at(ref h.bytes, 0x1FFFFF)
+    slot: ref @bit8 = ref @array_at(ref h.bytes, 0x1FFFFF)
     slot = 0x1
     if g == h {
         Transcript.fail_with(0x2)

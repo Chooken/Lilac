@@ -12,7 +12,7 @@ drops: Int = 0
 Guarded[T]: structure {
     private {
         value: T
-        next: Optional[ref Guarded[T]]
+        next: Optional[Next[T]]
     }
 
     new: function (value: T) Guarded[T] => Guarded[T] { value = value, next = .None }
@@ -22,6 +22,10 @@ Guarded[T]: structure {
     @on_drop: function (self) nothing {
         drops = drops + 1
     }
+}
+
+Next[T]: structure {
+    to: ref Guarded[T]
 }
 
 Pair: structure {

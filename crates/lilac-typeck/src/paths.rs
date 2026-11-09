@@ -149,6 +149,11 @@ impl Checker<'_> {
     /// file. Locals shadow aliases, so `Math.pow()` with a local `Math` is a
     /// method call; a failed one says why ([`shadowed_alias_note`]).
     pub(crate) fn shadowed_alias(&self, fcx: &FnCx, receiver: &HirExpr) -> Option<(String, Span)> {
+        // A `ref` local reads through (`*local`).
+        let receiver = match &receiver.kind {
+            HirExprKind::Deref(inner) => inner,
+            _ => receiver,
+        };
         let HirExprKind::Local(id) = receiver.kind else {
             return None;
         };

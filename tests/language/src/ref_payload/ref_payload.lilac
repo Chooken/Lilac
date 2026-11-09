@@ -2,14 +2,14 @@
 // address of the payload slot.
 
 
-Maybe[T]: either {
-    Some: T
+Maybe: either {
+    Some: ref @bit32
     None
 }
 
 program: function () code: @bit32 {
     x: @bit32 = 0x7
-    m: Maybe[ref @bit32] = .Some(ref x)
+    m: Maybe = .Some(ref x)
     match m {
         .Some -> p: ref @bit32 {
             code = p

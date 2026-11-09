@@ -500,7 +500,7 @@ Uint32: structure {
 
     /// Unsigned decimal.
     @format: function (self: readonly Uint32, out: ref Formatter) nothing {
-        write_unsigned(out, @extend_zero(self.data), 0xA)
+        write_unsigned(ref out, @extend_zero(self.data), 0xA)
     }
 
     /// The bits in hexadecimal, at this type's width: `{n.hex()}`.

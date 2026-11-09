@@ -18,6 +18,7 @@ use lilac_ty::{Builtin, TypeId, TypeKind, TypeRef};
 
 use crate::body::{empty_block, local_expr, moved_local, never_finishes, set_flag, FnCx};
 use crate::calls::Called;
+use crate::readonly::Slot;
 use crate::reflect::{is_member_test, Facts};
 use crate::Checker;
 
@@ -312,7 +313,10 @@ impl Checker<'_> {
             ([only], Expr::Construct { function, .. }) => {
                 vec![self.construct_type(&only.ty, function)]
             }
-            _ => bindings.iter().map(|b| self.resolve_type(&b.ty)).collect(),
+            _ => bindings
+                .iter()
+                .map(|b| self.resolve_slot_type(&b.ty))
+                .collect(),
         };
         let expected = match declared.as_slice() {
             [only] if !only.is_error() => Some(only.id),
@@ -371,10 +375,11 @@ impl Checker<'_> {
         }
         for (index, (binding, want)) in bindings.iter().zip(&declared).enumerate() {
             let value = match (successes.get(index), success.get(index)) {
-                (Some(local), Some(got)) => self.coerce(
+                (Some(local), Some(got)) => self.hold(
                     moved_local(*local, *got, binding.span),
                     *want,
                     binding.ty.span,
+                    Slot::Variable,
                 ),
                 _ => HirExpr::poison(binding.span),
             };
@@ -439,12 +444,13 @@ impl Checker<'_> {
     ) -> Vec<HirStmt> {
         let mut stmts = Vec::new();
         for (index, capture) in captures.iter().enumerate() {
-            let declared = self.resolve_type(&capture.ty);
+            let declared = self.resolve_slot_type(&capture.ty);
             let value = match (locals.get(index), tys.get(index)) {
-                (Some(local), Some(ty)) => self.coerce(
+                (Some(local), Some(ty)) => self.hold(
                     moved_local(*local, *ty, capture.span),
                     declared,
                     capture.ty.span,
+                    Slot::Variable,
                 ),
                 _ => HirExpr::poison(capture.span),
             };

@@ -99,13 +99,13 @@ test "Under contention each count comes out exact" {
             expect_with(false, $"a thread did not start")
             return
         }
-        stored: ref Os.Thread = @array_at(running, index)
+        stored: ref Os.Thread = ref @array_at(ref running, index)
         stored = thread
         index = @i_add_native(index, 0x1)
     }
     index = 0x0
     loop if index != 0x4 {
-        match Os.join(@array_at(running, index)) {
+        match Os.join(@array_at(ref running, index)) {
             .Some => expect_with(false, $"a thread did not join")
         }
         index = @i_add_native(index, 0x1)

@@ -39,7 +39,7 @@ sum: function (values: ref @array(@bit32, 3)) total: @bit32 {
     i: @bit_native = 0x0
     loop {
         if @i_less_than_u_native(i, @array_len(values)) {
-            total = @i_add_32(total, @array_at(values, i))
+            total = @i_add_32(total, @array_at(ref values, i))
             i = @i_add_native(i, 0x1)
         } else break
     }
@@ -56,29 +56,29 @@ program: function () nothing {
 
     small: Small = Small { tag = 0x1, items = @array(@bit32, 3) {} }
     check32(sum(ref small.items), 0x0, 0x8)
-    slot: ref @bit32 = @array_at(ref small.items, 0x0)
+    slot: ref @bit32 = ref @array_at(ref small.items, 0x0)
     slot = 0x5
-    slot = @array_at(ref small.items, 0x2)
+    slot = ref @array_at(ref small.items, 0x2)
     slot = 0x7
     check32(sum(ref small.items), 0xc, 0x9)
     check(@array_len(small.items), 0x3, 0xa)
 
     // Copying the structure copies the array.
     copy: Small = small
-    slot = @array_at(ref copy.items, 0x0)
+    slot = ref @array_at(ref copy.items, 0x0)
     slot = 0x64
     check32(@array_at(ref small.items, 0x0), 0x5, 0xb)
     check32(@array_at(ref copy.items, 0x0), 0x64, 0xc)
 
     grid: Grid { rows = @array(@array(@bit16, 3), 2) {} }
-    row: ref @array(@bit16, 3) = @array_at(ref grid.rows, 0x1)
-    cell: ref @bit16 = @array_at(row, 0x2)
+    row: ref @array(@bit16, 3) = ref @array_at(ref grid.rows, 0x1)
+    cell: ref @bit16 = ref @array_at(ref row, 0x2)
     cell = 0x2a
-    check(@extend_zero(@array_at(@array_at(ref grid.rows, 0x1), 0x2)), 0x2a, 0xd)
-    check(@extend_zero(@array_at(@array_at(ref grid.rows, 0x0), 0x2)), 0x0, 0xe)
+    check(@extend_zero(@array_at(ref @array_at(ref grid.rows, 0x1), 0x2)), 0x2a, 0xd)
+    check(@extend_zero(@array_at(ref @array_at(ref grid.rows, 0x0), 0x2)), 0x0, 0xe)
 
     local: @array(@bit8, 4) {}
-    byte: ref @bit8 = @array_at(ref local, 0x3)
+    byte: ref @bit8 = ref @array_at(ref local, 0x3)
     byte = 0xff
     check(@extend_zero(@array_at(ref local, 0x3)), 0xff, 0xf)
 }

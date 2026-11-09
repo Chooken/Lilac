@@ -140,10 +140,10 @@ Capture: structure {
     bytes: @array(Byte, 0x100)
 
     /// The bytes written so far.
-    written: function (self) UnsafeSlice[Byte] => UnsafeSlice[Byte].new(@array_at(ref self.bytes, 0x0), self.used)
+    written: function (self) UnsafeSlice[Byte] => UnsafeSlice[Byte].new(ref @array_at(ref self.bytes, 0x0), self.used)
 
     /// The whole buffer, used or not.
-    whole: function (self) UnsafeSlice[Byte] => UnsafeSlice[Byte].new(@array_at(ref self.bytes, 0x0), @array_len(self.bytes))
+    whole: function (self) UnsafeSlice[Byte] => UnsafeSlice[Byte].new(ref @array_at(ref self.bytes, 0x0), @array_len(self.bytes))
 }
 
 capture_push: function (capture: ref Capture, text: UnsafeSlice[Byte]) nothing {

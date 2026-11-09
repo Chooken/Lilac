@@ -54,7 +54,7 @@ private {
             if i >= MP_LIMBS {
                 break
             }
-            slot: ref @bit64 = @array_at(ref a.limbs, i as @bit_native)
+            slot: ref @bit64 = ref @array_at(ref a.limbs, i as @bit_native)
             slot = mp_word(first + i)
             i = i + 1
         }
@@ -88,12 +88,12 @@ private {
     wide_get: function (w: readonly Wide, i: Int) r: @bit64 {
         r = 0x0
         if i >= 0 and i < WIDE_LIMBS {
-            r = @array_at(w, i as @bit_native)
+            r = @array_at(ref w, i as @bit_native)
         }
     }
 
     wide_set: function (w: ref Wide, i: Int, v: @bit64) nothing {
-        slot: ref @bit64 = @array_at(w, i as @bit_native)
+        slot: ref @bit64 = ref @array_at(ref w, i as @bit_native)
         slot = v
     }
 
@@ -105,7 +105,7 @@ private {
             if carry == 0x0 or j < 0 {
                 break
             }
-            slot: ref @bit64 = @array_at(w, j as @bit_native)
+            slot: ref @bit64 = ref @array_at(ref w, j as @bit_native)
             old: @bit64 = slot
             sum: @bit64 = @i_add_64(old, carry)
             slot = sum
@@ -128,7 +128,7 @@ private {
             c1: Bool = @i_less_than_u_64(s, a)
             t: @bit64 = @i_add_64(s, carry)
             c2: Bool = @i_less_than_u_64(t, s)
-            wide_set(w, i, t)
+            wide_set(ref w, i, t)
             carry = if c1 or c2 then 0x1 else 0x0
             i = i - 1
         }
@@ -148,7 +148,7 @@ private {
             b1: Bool = @i_less_than_u_64(a, b)
             t: @bit64 = @i_sub_64(d, borrow)
             b2: Bool = @i_less_than_u_64(d, borrow)
-            wide_set(w, i, t)
+            wide_set(ref w, i, t)
             borrow = if b1 or b2 then 0x1 else 0x0
             i = i - 1
         }
@@ -173,7 +173,7 @@ private {
                 above: @bit64 = wide_get(w, i - q - 1)
                 v = @bit_or_64(@bit_shift_right_u_64(here, rb), @bit_shift_left_64(above, @i_sub_64(0x40, rb)))
             }
-            wide_set(w, i, v)
+            wide_set(ref w, i, v)
             i = i - 1
         }
     }
@@ -197,7 +197,7 @@ private {
                 below: @bit64 = wide_get(w, i + q + 1)
                 v = @bit_or_64(@bit_shift_left_64(here, rb), @bit_shift_right_u_64(below, @i_sub_64(0x40, rb)))
             }
-            wide_set(w, i, v)
+            wide_set(ref w, i, v)
             i = i + 1
         }
     }
@@ -226,7 +226,7 @@ private {
         if lz >= WIDE_LIMBS * 64 {
             return
         }
-        wide_shift_left(w, lz)
+        wide_shift_left(ref w, lz)
         a.negative = negative
         a.exponent = exponent - lz
         i: Int = 0
@@ -234,7 +234,7 @@ private {
             if i >= MP_LIMBS {
                 break
             }
-            slot: ref @bit64 = @array_at(ref a.limbs, i as @bit_native)
+            slot: ref @bit64 = ref @array_at(ref a.limbs, i as @bit_native)
             slot = wide_get(w, i)
             i = i + 1
         }
@@ -247,7 +247,7 @@ private {
             if i >= MP_LIMBS {
                 break
             }
-            wide_set(w, at + i, mp_limb(a, i))
+            wide_set(ref w, at + i, mp_limb(a, i))
             i = i + 1
         }
     }
@@ -414,7 +414,7 @@ private {
             biased = 1
         }
         lz: Int = int_of(@bit_leading_zeros_64(m))
-        slot: ref @bit64 = @array_at(ref a.limbs, 0x0)
+        slot: ref @bit64 = ref @array_at(ref a.limbs, 0x0)
         slot = @bit_shift_left_64(m, bits_of(lz))
         a.exponent = 64 + biased - 1075 - lz
         a.negative = x.sign_bit()
@@ -431,7 +431,7 @@ private {
             m = @i_sub_64(0x0, m)
         }
         lz: Int = int_of(@bit_leading_zeros_64(m))
-        slot: ref @bit64 = @array_at(ref a.limbs, 0x0)
+        slot: ref @bit64 = ref @array_at(ref a.limbs, 0x0)
         slot = @bit_shift_left_64(m, bits_of(lz))
         a.exponent = 64 - lz
         a.negative = n < 0

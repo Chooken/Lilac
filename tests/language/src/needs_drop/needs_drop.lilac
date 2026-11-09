@@ -29,7 +29,9 @@ refuses_drops[T]: function () nothing {
 program: function () nothing {
     refuses_drops[Plain]()
     refuses_drops[@bit64]()
-    refuses_drops[ref Hooked]()
+    if @needs_drop(ref Hooked) != 0x0 {
+        Transcript.fail_with(0x7F)
+    }
     if @needs_drop(Hooked) == 0x0 {
         Transcript.fail_with(0x1)
     }

@@ -6,7 +6,7 @@
 using Standard
 
 reset: function (count: readonly Int) nothing {
-    @write(count, 0)
+    @write(ref count, 0)
 }
 
 main: function () nothing {

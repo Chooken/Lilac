@@ -32,15 +32,11 @@ test "get_ref_unchecked reaches the payload at every alignment" {
     narrow: Optional[Int8] = .Some(5 as Int8)
     middle: Optional[Int32] = .Some(70000 as Int32)
     wide: Optional[Wide] = .Some(Wide { first = 1234567890123 as Int64, last = -3 as Int8 })
-    reference: Optional[ref Int8] = .None
-    target: Int8 = 9 as Int8
-    reference = .Some(ref target)
 
     expect_equal[Int8](narrow.get_ref_unchecked(), 5 as Int8)
     expect_equal[Int32](middle.get_ref_unchecked(), 70000 as Int32)
     expect_equal[Int64](wide.get_ref_unchecked().first, 1234567890123 as Int64)
     expect_equal[Int8](wide.get_ref_unchecked().last, -3 as Int8)
-    expect_equal[Int8](reference.get_ref_unchecked(), 9 as Int8)
 }
 
 test "a write through get_ref_unchecked changes the optional" {
@@ -62,10 +58,3 @@ test "get_unchecked moves the value out and drops it once" {
     expect_equal[Int](drops, 1)
 }
 
-test "get_unchecked of a reference gives the stored reference" {
-    target: Int8 = 4 as Int8
-    held: Optional[ref Int8] = .Some(ref target)
-    taken: ref Int8 = held.get_unchecked()
-    taken = 6 as Int8
-    expect_equal[Int8](target, 6 as Int8)
-}

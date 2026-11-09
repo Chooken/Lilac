@@ -30,7 +30,7 @@ GeneralAllocator: structure {
         // Every size class's freed slots and slabs; mapped by `new`.
         classes: ref ClassTable
         // The live large allocations' headers, newest first.
-        large: Optional[ref LargeHeader]
+        large: Link[LargeHeader]
         // Bytes of live allocations, as requested, and bytes mapped.
         used: Int
         mapped: Int
@@ -46,9 +46,9 @@ GeneralAllocator: structure {
     /// A new allocator. It maps the size classes' table now, panicking
     /// when out of memory.
     new: function () allocator: GeneralAllocator {
-        table: ref ClassTable = map_class_table()
+        table: ref ClassTable = ref map_class_table()
         allocator = GeneralAllocator {
-            classes = table
+            classes = ref table
             large = .None
             used = 0
             mapped = class_table_size()
@@ -73,18 +73,18 @@ GeneralAllocator: structure {
 
     /// This allocator as an `Allocator`. It must stay in place while the
     /// handle is used.
-    allocator: function (self) Allocator => Allocator.from[GeneralAllocator](self)
+    allocator: function (self) Allocator => Allocator.from[GeneralAllocator](ref self)
 
     /// A new allocation holding `value`, moved in. Free it with `destroy`.
     create[T]: function (self, value: T) allocation: ref T {
         allocation = self.allocate_raw(@size_of(T), @align_of(T)) as ref T
-        @write(allocation, value)
+        @write(ref allocation, value)
     }
 
     /// Drops the value at `allocation` (from `create`) and frees it.
     destroy[T]: function (self, allocation: ref T) nothing {
-        @drop(allocation)
-        self.free_raw(allocation as ref unknown, @size_of(T), @align_of(T))
+        @drop(ref allocation)
+        self.free_raw(ref allocation as ref unknown, @size_of(T), @align_of(T))
     }
 
     /// Frees `allocation` (from `create`) without dropping anything: its
@@ -125,7 +125,7 @@ GeneralAllocator: structure {
     /// dropping anything.
     deallocate[T]: function (self, memory: UnsafeSlice[T]) nothing {
         self.free_raw(
-            memory.base() as ref unknown, 
+            ref memory.base() as ref unknown, 
             array_size(@size_of(T), memory.get_count()), 
             @align_of(T)
         )
@@ -182,13 +182,13 @@ GeneralAllocator: structure {
     /// Unmaps every slab, the size classes' table and every large
     /// allocation: everything allocated from it is gone.
     @on_drop: function (self) nothing {
-        table: ref ClassTable = self.classes
+        table: ref ClassTable = ref self.classes
         index: Int = 0
         loop {
             if index == CLASS_COUNT {
                 break
             }
-            next_slab: Optional[ref Slab] = class_at(table, index).slab
+            next_slab: Link[Slab] = class_at(ref table, index).slab
             loop if next_slab.get() -> slab: ref Slab {
                 // Read before the unmap takes the header with it.
                 next_slab = slab.next
@@ -196,9 +196,9 @@ GeneralAllocator: structure {
             }
             index = index + 1
         }
-        Os.unmap_pages(table as ref unknown, class_table_size() as @bit_native)
+        Os.unmap_pages(ref table as ref unknown, class_table_size() as @bit_native)
 
-        next_large: Optional[ref LargeHeader] = self.large
+        next_large: Link[LargeHeader] = self.large
         loop if next_large.get() -> header: ref LargeHeader {
             next_large = header.next
             Os.unmap_pages(header.mapping, header.mapping_size as @bit_native)
@@ -224,9 +224,9 @@ GeneralAllocator: structure {
             // The same slot.
             if old_class >= 0 and old_class == new_class {
                 if @builtin.Build.mode == .Debug {
-                    state: ref SizeClass = self.class_state(old_class)
-                    flag: ref @bit8 = slot_flag(state, class_size(old_class), memory)
-                    if @load_u8(flag, 0x0) == 0x0 {
+                    state: ref SizeClass = ref self.class_state(old_class)
+                    flag: ref @bit8 = ref slot_flag(ref state, class_size(old_class), memory)
+                    if @load_u8(ref flag, 0x0) == 0x0 {
                         @panic("Resized memory that was already freed.")
                     }
                 }
@@ -237,7 +237,7 @@ GeneralAllocator: structure {
 
             // The same mapping, while it fits and is not mostly unused.
             if old_class < 0 and new_class < 0 {
-                header: ref LargeHeader = self.large_header(memory, old_size)
+                header: ref LargeHeader = ref self.large_header(memory, old_size)
                 offset: Int = @i_sub_native(@ptr_to_address(memory), @ptr_to_address(header.mapping))
                 if new_size <= header.mapping_size - offset {
                     needed: Int = align_up(offset + new_size, @builtin.Target.page_size)
@@ -276,23 +276,23 @@ GeneralAllocator: structure {
 
         /// The state of `class`: every freed or resized slot means one was
         /// allocated. In a Debug build, a panic when it was not.
-        class_state: function (self: readonly GeneralAllocator, class: Int) state: ref SizeClass {
-            state = class_at(self.classes, class)
+        class_state: function (self, class: Int) state: ref SizeClass {
+            state = ref class_at(ref self.classes, class)
         }
 
         /// A slot of `class` with its first `size` bytes zeroed; panics
         /// when out of memory.
         allocate_small: function (self, class: Int, size: Int) slot: ref unknown {
-            state: ref SizeClass = class_at(self.classes, class)
+            state: ref SizeClass = ref class_at(ref self.classes, class)
             slot_size: Int = class_size(class)
-            slot = self.next_slot(state, slot_size, size)
+            slot = self.next_slot(ref state, slot_size, size)
 
             if @builtin.Build.mode == .Debug {
-                flag: ref @bit8 = slot_flag(state, slot_size, slot)
-                if @load_u8(flag, 0x0) != 0x0 {
+                flag: ref @bit8 = ref slot_flag(ref state, slot_size, slot)
+                if @load_u8(ref flag, 0x0) != 0x0 {
                     @panic("GeneralAllocator is corrupted: a live slot was on the free list.")
                 }
-                @store_u8(flag, 0x0, 0x1)
+                @store_u8(ref flag, 0x0, 0x1)
             }
         }
 
@@ -300,12 +300,11 @@ GeneralAllocator: structure {
         /// recently freed one, else the next of its newest slab (never
         /// used, so the pages are still zero); panics when out of memory.
         next_slot: function (self, state: ref SizeClass, slot_size: Int, size: Int) slot: ref unknown {
-            freed: Optional[ref unknown] = take_free(state, slot_size, size)
-            if freed.get() -> reused: ref unknown {
+            if take_free(ref state, slot_size, size) -> reused: ref unknown {
                 slot = reused
                 return
             }
-            slab: ref Slab = self.carving_slab(state, slot_size)
+            slab: ref Slab = ref self.carving_slab(ref state, slot_size)
             slot = @ptr_add(slab.base, slab.carved as @bit_native)
             slab.carved = slab.carved + slot_size
         }
@@ -315,32 +314,32 @@ GeneralAllocator: structure {
         carving_slab: function (self, state: ref SizeClass, slot_size: Int) carving: ref Slab {
             if state.slab.get() -> newest: ref Slab {
                 if newest.carved <= newest.limit - slot_size {
-                    carving = newest
+                    carving = ref newest
                     return
                 }
             }
-            carving = add_slab(state, slot_size)
+            carving = ref add_slab(ref state, slot_size)
             self.mapped = self.mapped + carving.size
         }
 
         /// Puts `memory`, a slot of `class`, back on its class's free list.
         free_small: function (self, class: Int, memory: ref unknown) nothing {
-            state: ref SizeClass = self.class_state(class)
+            state: ref SizeClass = ref self.class_state(class)
 
             if @builtin.Build.mode == .Debug {
                 slot_size: Int = class_size(class)
-                flag: ref @bit8 = slot_flag(state, slot_size, memory)
-                if @load_u8(flag, 0x0) == 0x0 {
+                flag: ref @bit8 = ref slot_flag(ref state, slot_size, memory)
+                if @load_u8(ref flag, 0x0) == 0x0 {
                     @panic("Freed memory that was already freed.")
                 }
-                @store_u8(flag, 0x0, 0x0)
+                @store_u8(ref flag, 0x0, 0x0)
                 // Checked when the slot is handed out again.
                 @memset(memory, POISON, slot_size as @bit_native)
             }
 
             slot: ref FreeSlot = memory as ref FreeSlot
-            @write(slot, FreeSlot { next = state.free })
-            state.free = .Some(slot)
+            @write(ref slot, FreeSlot { next = state.free })
+            state.free = Link[FreeSlot].to(ref slot)
         }
 
         /// `size` zeroed bytes at `alignment` in a mapping of their own,
@@ -373,8 +372,8 @@ GeneralAllocator: structure {
             offset: Int = align_up(base.wrapping_add(header_size), aligned).wrapping_subtract(base)
             memory: ref unknown = @ptr_add(mapping, offset as @bit_native)
 
-            header: ref LargeHeader = header_of(memory)
-            @write(header, LargeHeader {
+            header: ref LargeHeader = ref header_of(memory)
+            @write(ref header, LargeHeader {
                 mapping = mapping
                 mapping_size = mapping_size
                 size = size
@@ -382,15 +381,15 @@ GeneralAllocator: structure {
                 previous = .None
             })
             if self.large.get() -> newest: ref LargeHeader {
-                newest.previous = .Some(header)
+                newest.previous = Link[LargeHeader].to(ref header)
             }
-            self.large = .Some(header)
+            self.large = Link[LargeHeader].to(ref header)
             allocation = memory
         }
 
         /// Unmaps the large allocation `memory`, `size` bytes.
         free_large: function (self, memory: ref unknown, size: Int) nothing {
-            header: ref LargeHeader = self.large_header(memory, size)
+            header: ref LargeHeader = ref self.large_header(memory, size)
 
             if header.previous.get() -> previous: ref LargeHeader {
                 previous.next = header.next
@@ -412,14 +411,14 @@ GeneralAllocator: structure {
         /// a Debug build, a panic unless it is one of this allocator's live
         /// ones, of that size.
         large_header: function (self, memory: ref unknown, size: Int) header: ref LargeHeader {
-            header = header_of(memory)
+            header = ref header_of(memory)
             if @builtin.Build.mode == .Debug {
-                next_large: Optional[ref LargeHeader] = self.large
+                next_large: Link[LargeHeader] = self.large
                 loop {
                     live: ref LargeHeader = next_large.get() else {
                         @panic(NOT_OURS)
                     }
-                    if @ptr_to_address(live as ref unknown) == @ptr_to_address(header as ref unknown) {
+                    if @ptr_to_address(ref live as ref unknown) == @ptr_to_address(ref header as ref unknown) {
                         break
                     }
                     next_large = live.next
@@ -458,14 +457,14 @@ private {
     /// One size class: its freed slots and its slabs.
     SizeClass: structure {
         // The most recently freed slot.
-        free: Optional[ref FreeSlot]
+        free: Link[FreeSlot]
         // The newest slab, the one slots are carved from.
-        slab: Optional[ref Slab]
+        slab: Link[Slab]
     }
 
     /// A freed slot: the slot freed before it.
     FreeSlot: structure {
-        next: Optional[ref FreeSlot]
+        next: Link[FreeSlot]
     }
 
     /// A slab's header, at its end so the slots start at its first page
@@ -480,7 +479,7 @@ private {
         // Bytes of slots the slab holds.
         limit: Int
         // The class's slab before this one.
-        next: Optional[ref Slab]
+        next: Link[Slab]
     }
 
     /// A large allocation's header, just before it.
@@ -490,8 +489,8 @@ private {
         // Bytes the allocation takes, as requested.
         size: Int
         // The live large allocations around it.
-        next: Optional[ref LargeHeader]
-        previous: Optional[ref LargeHeader]
+        next: Link[LargeHeader]
+        previous: Link[LargeHeader]
     }
 
     general_allocator_table: AllocatorTable[GeneralAllocator] = AllocatorTable {
@@ -547,7 +546,7 @@ private {
         size = power + ((class - 8) % 4 + 1) * (power / 4)
     }
 
-    class_at: function (table: readonly ClassTable, class: Int) ref SizeClass => @array_at(ref table.classes, class as @bit_native)
+    class_at: function (table: ref ClassTable, class: Int) ref SizeClass => ref @array_at(ref table.classes, class as @bit_native)
 
     /// The pages `ClassTable` takes.
     class_table_size: function () Int => align_up(@size_of(ClassTable), @builtin.Target.page_size)
@@ -562,28 +561,27 @@ private {
             if index == CLASS_COUNT {
                 break
             }
-            @write(class_at(classes, index), SizeClass {
+            @write(ref class_at(ref classes, index), SizeClass {
                 free = .None
                 slab = .None
             })
             index = index + 1
         }
-        table = classes
+        table = ref classes
     }
 
     /// `state`'s most recently freed slot, off its free list, with its
-    /// first `size` bytes zeroed; `None` when it has none.
-    take_free: function (state: ref SizeClass, slot_size: Int, size: Int) memory: Optional[ref unknown] {
-        memory = .None
+    /// first `size` bytes zeroed; fails when it has none.
+    take_free: function (state: ref SizeClass, slot_size: Int, size: Int) memory: ref unknown else nothing {
         slot: ref FreeSlot = state.free.get() else {
-            return
+            fail
         }
         if @builtin.Build.mode == .Debug {
-            check_poison(slot as ref unknown, slot_size)
+            check_poison(ref slot as ref unknown, slot_size)
         }
         state.free = slot.next
-        @memset(slot as ref unknown, 0x0, size as @bit_native)
-        memory = .Some(slot as ref unknown)
+        @memset(ref slot as ref unknown, 0x0, size as @bit_native)
+        memory = ref slot as ref unknown
     }
 
     /// A new slab for `state`'s slots of `slot_size`, now its newest; it
@@ -603,22 +601,22 @@ private {
 
         base: ref unknown = map_or_panic(size)
         header: ref Slab = @ptr_add(base, (size - tail) as @bit_native) as ref Slab
-        @write(header, Slab {
+        @write(ref header, Slab {
             base = base
             size = size
             carved = 0
             limit = (size - tail) / slot_size * slot_size
             next = state.slab
         })
-        state.slab = .Some(header)
-        slab = header
+        state.slab = Link[Slab].to(ref header)
+        slab = ref header
     }
 
     /// The Debug live flag of the slot at `memory` in `state`'s slabs of
     /// `slot_size` slots; a panic when `memory` is no slot of them.
     slot_flag: function (state: ref SizeClass, slot_size: Int, memory: ref unknown) flag: ref @bit8 {
         address: @bit_native = @ptr_to_address(memory)
-        next_slab: Optional[ref Slab] = state.slab
+        next_slab: Link[Slab] = state.slab
         loop {
             slab: ref Slab = next_slab.get() else {
                 @panic(NOT_OURS)
@@ -629,7 +627,7 @@ private {
                 if offset % slot_size != 0 as Int {
                     @panic(NOT_OURS)
                 }
-                flag = @ptr_add(slab as ref unknown, (@size_of(Slab) + offset / slot_size) as @bit_native) as ref @bit8
+                flag = @ptr_add(ref slab as ref unknown, (@size_of(Slab) + offset / slot_size) as @bit_native) as ref @bit8
                 return
             }
             next_slab = slab.next
@@ -645,7 +643,7 @@ private {
             if index == slot_size {
                 break
             }
-            if @load_u8(bytes, index as @bit_native) != POISON {
+            if @load_u8(ref bytes, index as @bit_native) != POISON {
                 @panic("Memory was written after it was freed.")
             }
             index = index + 1
@@ -657,7 +655,7 @@ private {
 
     /// `size` bytes of fresh zeroed pages; panics when out of memory.
     map_or_panic: function (size: Int) memory: ref unknown {
-        pages: ref unknown = Os.map_pages(size as @bit_native).get() else {
+        pages: ref unknown = Os.map_pages(size as @bit_native) else {
             @panic("Out of memory.")
         }
         memory = pages

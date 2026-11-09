@@ -46,7 +46,7 @@ Writer: structure {
     }
 
     /// A writer over `target`, through its type's `WRITER_TABLE`.
-    from[T]: function (target: ref T) Writer => over[T](target, T.WRITER_TABLE)
+    from[T]: function (target: ref T) Writer => over[T](ref target, T.WRITER_TABLE)
 
     /// A writer over `target`, through `table`: for a type with no
     /// `WRITER_TABLE`, or one with several ways to write.
@@ -54,8 +54,8 @@ Writer: structure {
         // Every slot of a table is a `ref`, so the erased layout is the
         // same for every `T`.
         writer = Writer {
-            target = target as ref unknown
-            functions = table as ref unknown as ref WriterFunctions
+            target = ref target as ref unknown
+            functions = ref table as ref unknown as ref WriterFunctions
         }
     }
 
@@ -160,7 +160,7 @@ private {
         }
 
         /// A formatter whose sink is `push`.
-        formatter: function (self) Formatter => Formatter.over_terminal[WriterFormatter](self, ref WriterFormatter.push, self.writer.terminal_support())
+        formatter: function (self) Formatter => Formatter.over_terminal[WriterFormatter](ref self, ref WriterFormatter.push, self.writer.terminal_support())
 
         /// The sink: writes `bytes` unless a write already failed, and
         /// keeps the error when this one does.

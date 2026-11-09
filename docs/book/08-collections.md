@@ -40,7 +40,8 @@ went wrong:
 
 ```text
 panic: Tried to get index 5 when the list only has 3
-  at Standard.Collections.List[Standard.Int].get (Standard/Collections/list.lilac:46:13)
+  at Standard.Collections.List[Standard.Int].check_index (Standard/Collections/list.lilac:20:17)
+  at Standard.Collections.List[Standard.Int].get (Standard/Collections/list.lilac:56:9)
   at main (main.lilac:10:19)
 ```
 
@@ -82,6 +83,11 @@ score 0: 1
 score 1: 15
 score 2: 25
 ```
+
+Because `get` lets you change the item, it needs a list you may change.
+A function that only reads a list, one that takes `items: readonly
+List[Int]`, uses `read` instead: `items.read(0)` is the same item in
+place, to read and not to change.
 
 `pop` removes the last item and gives it back. The list might be empty, so
 it returns an `Optional`:

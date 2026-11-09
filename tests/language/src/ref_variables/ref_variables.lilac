@@ -1,0 +1,92 @@
+// A `ref` variable stands for what it points at: it reads as the value,
+// `r = value` writes through it and `r = ref place` rebinds it. The
+// reference itself is reached by writing `ref`: `bump(ref r)` passes it
+// on, and a `ref` local, field or out is set with `ref`.
+
+using Standard
+using Transcript
+using Standard.Collections
+
+Counter: structure {
+    count: Int
+
+    describe: function (self: readonly Counter) text: Int => self.count * 10
+}
+
+Visitor: structure {
+    total: ref Int
+}
+
+twice: function (value: Int) Int => value * 2
+
+bump: function (count: ref Int) nothing {
+    count += 1
+}
+
+forward: function (count: ref Int) nothing {
+    bump(ref count)
+    bump(ref count)
+}
+
+swap: function (a: ref Int, b: ref Int) nothing {
+    kept: Int = a
+    a = b
+    b = kept
+}
+
+first: function (items: ref List[Int]) value: ref Int {
+    value = ref items.get(0)
+}
+
+visit: function (visitor: ref Visitor, amount: Int) nothing {
+    visitor.total += amount
+}
+
+program: function () nothing {
+    // Reads.
+    n: Int = 4
+    r: ref Int = ref n
+    print_line($"{r + 3} {twice(r)} {r}")
+    counter: Counter = Counter { count = 2 }
+    c: ref Counter = ref counter
+    print_line($"{c.describe()} {c.count}")
+
+    // Assignment writes through; `ref` rebinds.
+    r = 5
+    m: Int = 0
+    r = ref m
+    r = 7
+    print_line($"{n} {m}")
+
+    // Arguments pass the reference with `ref`.
+    bump(ref r)
+    forward(ref n)
+    print_line($"{n} {m}")
+
+    // A call's `ref`: `=` copies an item, `ref` points at one.
+    items: List[Int] = List[Int].new()
+    items.add(1)
+    items.add(2)
+    items.add(3)
+    items.get(0) = items.get(2)
+    slot: ref Int = ref items.get(1)
+    slot = 20
+    slot = ref first(ref items)
+    slot += 100
+    print_line($"{items.get(0)} {items.get(1)} {items.get(2)}")
+    swap(ref items.get(1), ref items.get(2))
+    print_line($"{items.get(0)} {items.get(1)} {items.get(2)}")
+
+    // A `ref` field is set with `ref` and stands for its value too.
+    total: Int = 0
+    visitor: Visitor = Visitor { total = ref total }
+    visit(ref visitor, 3)
+    visit(ref visitor, 4)
+    visitor.total += 1
+    print_line($"{total} {visitor.total}")
+}
+
+test "ref_variables" {
+    program()
+    Transcript.expect_printed("7 8 4\n20 2\n5 7\n7 8\n103 20 3\n103 3 20\n8 8\n")
+}

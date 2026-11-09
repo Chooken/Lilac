@@ -1,0 +1,17 @@
+// expect-error: E082
+// expect-stderr: error[E082]: `get` may change its receiver, which is readonly here
+// `get` hands back a writable `ref`, so it takes the bare `self`: a
+// readonly list has `read`, whose element is readonly.
+
+using Standard
+using Standard.Collections
+
+clear_first: function (items: readonly List[Int]) nothing {
+    items.get(0) = 0
+}
+
+main: function () nothing {
+    items: List[Int] = List[Int].new()
+    items.add(1)
+    clear_first(items)
+}

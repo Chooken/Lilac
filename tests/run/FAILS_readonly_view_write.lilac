@@ -1,0 +1,15 @@
+// expect-error: E082
+// expect-stderr: error[E082]: cannot change a readonly value
+// A view only reads: what `read` hands back is readonly, so a list cannot
+// be changed through its view.
+
+using Standard
+using Standard.Collections
+using Standard.Memory
+
+main: function () nothing {
+    items: List[Int] = List[Int].new()
+    items.add(1)
+    view: MemoryView[Int] = items.view()
+    view.read(0) = 5
+}

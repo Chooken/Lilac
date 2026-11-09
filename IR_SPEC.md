@@ -392,7 +392,7 @@ zero %out
   global's type; a `ref` global's address is `ref #unknown`);
   `&r: #t = load %p` reads the value that the pointer in `ref` place `%p`
   points to. `load` always follows the pointer, even when `#t` is itself a
-  `ref` (reading an `Optional[ref T]` payload through the slot's address).
+  `ref` (reading an either's `ref` payload through the slot's address).
   `#t` is a scalar (registers hold nothing else); an aggregate behind a
   `ref` is read with `copy ref %p -> %dst`, which copies the `size` bytes
   `%p` points to into the place `%dst` (a `memcpy`). Every scalar load

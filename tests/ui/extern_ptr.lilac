@@ -2,6 +2,6 @@ malloc: extern function (size: @bit_native) result: ref @bit8
 free: extern function (p: ref @bit8) nothing
 
 main: function () nothing {
-    p: ref @bit8 = malloc(0x10)
-    free(p)
+    p: ref @bit8 = ref malloc(0x10)
+    free(ref p)
 }

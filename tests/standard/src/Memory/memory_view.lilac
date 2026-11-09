@@ -65,7 +65,7 @@ test "a view sees the list's memory move as it grows" {
         list.add(99)
     }
     list.get(2) = 7
-    expect_equal[Int](view.get(2), 7)
+    expect_equal[Int](view.read(2), 7)
     expect_equal[Int](view.get_count(), 4)
 }
 

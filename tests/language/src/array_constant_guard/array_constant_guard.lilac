@@ -4,15 +4,15 @@
 
 last: function (values: ref @array(@bit32, 4)) value: @bit32 {
     if @i_greater_than_u_native(@array_len(values), 0x4) {
-        value = @array_at(values, 0x4)
+        value = @array_at(ref values, 0x4)
     } else {
-        value = @array_at(values, 0x3)
+        value = @array_at(ref values, 0x3)
     }
 }
 
 program: function () code: @bit32 {
     values: @array(@bit32, 4) {}
-    slot: ref @bit32 = @array_at(ref values, 0x3)
+    slot: ref @bit32 = ref @array_at(ref values, 0x3)
     slot = 0x3
     code = last(ref values)
 }

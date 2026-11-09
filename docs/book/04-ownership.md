@@ -213,6 +213,46 @@ Methods do this automatically. When you write `message.add("!")`, the
 method receives a reference to `message`, so you never write `ref` for the
 value before the dot.
 
+### A reference stands for its value
+
+Everywhere you use a reference, it means the value it points at:
+`text.add("!")`, `$"{text}"`, `text == "hi"`. To hand the reference
+itself on, write `ref` again, so every call that may change something
+still shows it:
+
+```lilac
+using Standard
+using Standard.Io
+
+shout: function (text: ref String) nothing {
+    text.add("!")
+}
+
+shout_twice: function (text: ref String) nothing {
+    shout(ref text)
+    shout(ref text)
+}
+
+main: function () nothing {
+    message: String = "hello"
+    other: String = "bye"
+    loud: ref String = ref message
+    shout_twice(ref loud)
+    loud = ref other
+    loud = "hi"
+    print_line($"{message} {other}")
+}
+```
+
+```text
+hello!! hi
+```
+
+A variable can hold a reference too: `loud: ref String = ref message`
+points it at `message`. Assigning `ref` of a place points it somewhere
+else (`loud = ref other`), and assigning a value writes where it points:
+`loud = "hi"` changes `other`.
+
 ### References keep values in place
 
 While a reference to a variable exists, Lilac won't move that variable
@@ -279,5 +319,7 @@ one). Never return a reference to a local variable.
   moving it: the caller passes the value as it is. A `ref` parameter
   lends it to be changed, and the caller writes `ref`. Methods borrow
   their receiver automatically.
+- A reference stands for the value it points at; write `ref` to pass
+  it on (`shout(ref text)`) or to point a `ref` variable elsewhere.
 
 With ownership in hand, we can build our own types.

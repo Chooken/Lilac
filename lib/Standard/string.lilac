@@ -83,7 +83,7 @@ String: structure {
             if index > 0 {
                 total += gap.get_count()
             }
-            total += parts.get(index).count()
+            total += parts.read(index).count()
             index += 1
         }
         result = String.new("")
@@ -93,7 +93,7 @@ String: structure {
             if index > 0 {
                 result.append_raw(gap)
             }
-            result.append_raw(parts.get(index).byte_slice())
+            result.append_raw(parts.read(index).byte_slice())
             index += 1
         }
     }
@@ -568,7 +568,7 @@ String: structure {
             return
         }
         encoded: @array(Byte, 4) = @array(Byte, 4) {}
-        view: UnsafeSlice[Byte] = UnsafeSlice[Byte].new(@array_at(ref encoded, 0x0), 4)
+        view: UnsafeSlice[Byte] = UnsafeSlice[Byte].new(ref @array_at(ref encoded, 0x0), 4)
         normalizer: Unicode.Normalizer = Unicode.Normalizer.of(bytes, form)
         loop if normalizer.next() -> scalar: Scalar {
             length: Int = Unicode.encode(scalar, view)
@@ -630,19 +630,19 @@ String: structure {
         
         match self.layout {
 
-            .Inline -> inline: ref StringInline {
+            .Inline -> inline: readonly StringInline {
                 format.write_bytes(@byte_buffer_from(
                     (ref inline.buffer) as ref unknown as ref @bit8,
                     inline.count as Int
                 ))
             }
 
-            .Heap -> buffer: ref StringHeap {
+            .Heap -> buffer: readonly StringHeap {
 
                 slice: UnsafeSlice[Uint8] = buffer.list.get_unsafe_slice()
 
                 format.write_bytes(@byte_buffer_from(
-                    (slice.base()) as ref unknown as ref @bit8,
+                    (ref slice.base()) as ref unknown as ref @bit8,
                     buffer.list.get_count()
                 ))
             }
@@ -656,7 +656,7 @@ String: structure {
 
         /// How many bytes fit before the string next grows.
         capacity: function (self: readonly String) Int => match self.layout {
-            .Heap -> heap: ref StringHeap => heap.list.get_capacity()
+            .Heap -> heap: readonly StringHeap => heap.list.get_capacity()
         } else StringInline.SIZE
 
         /// Panics unless `index` is a position in this string: inside it
@@ -847,11 +847,11 @@ String: structure {
         byte_slice: function (self: readonly String) slice: UnsafeSlice[Byte] {
             match self.layout {
 
-                .Inline -> inline: ref StringInline {
+                .Inline -> inline: readonly StringInline {
                     slice = inline.get_slice()
                 }
 
-                .Heap -> heap: ref StringHeap {
+                .Heap -> heap: readonly StringHeap {
                     slice = heap.get_slice()
                 }
             }
@@ -937,7 +937,7 @@ String: structure {
         }
 
         formatter: function (self) result: Formatter {
-            result = Formatter.over[String](self, ref String.append_raw)
+            result = Formatter.over[String](ref self, ref String.append_raw)
         }
 
         /// U+FFFD, the replacement character, in UTF-8.

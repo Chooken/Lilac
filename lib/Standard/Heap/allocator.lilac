@@ -60,17 +60,17 @@ Allocator: structure {
 
     from_raw: function (target: ref unknown, functions: ref AllocatorFunctions) Allocator => Allocator {
         target = target
-        functions = functions
+        functions = ref functions
     }
 
     /// The allocator at `target`, with its type's `ALLOCATOR_TABLE`.
-    from[T]: function (target: ref T) Allocator => over[T](target, T.ALLOCATOR_TABLE)
+    from[T]: function (target: ref T) Allocator => over[T](ref target, T.ALLOCATOR_TABLE)
 
     /// The allocator at `target`, with the functions in `table`.
     over[T]: function (target: ref T, table: readonly AllocatorTable[T]) allocator: Allocator {
         allocator = Allocator {
-            target = target as ref unknown
-            functions = table as ref unknown as ref AllocatorFunctions
+            target = ref target as ref unknown
+            functions = ref table as ref unknown as ref AllocatorFunctions
         }
     }
 
@@ -81,19 +81,19 @@ Allocator: structure {
             @size_of(T), 
             @align_of(T)
         ) as ref T
-        @write(allocation, value)
+        @write(ref allocation, value)
     }
 
     /// Drops the value at `allocation` (from `create`) and frees it.
     destroy[T]: function (self, allocation: ref T) nothing {
-        @drop(allocation)
-        self.functions.free(self.target, allocation as ref unknown, @size_of(T), @align_of(T))
+        @drop(ref allocation)
+        self.functions.free(self.target, ref allocation as ref unknown, @size_of(T), @align_of(T))
     }
 
     /// Frees `allocation` (from `create`) without dropping anything: its
     /// value was moved out (`@read`).
     free[T]: function (self, allocation: ref T) nothing {
-        self.functions.free(self.target, allocation as ref unknown, @size_of(T), @align_of(T))
+        self.functions.free(self.target, ref allocation as ref unknown, @size_of(T), @align_of(T))
     }
 
     /// Room for `count` zeroed `T`s, as a slice of them. Free it with
@@ -117,7 +117,7 @@ Allocator: structure {
         allocation = UnsafeSlice[T].new(
             self.functions.reallocate(
                 self.target, 
-                memory.base() as ref unknown, 
+                ref memory.base() as ref unknown, 
                 array_size(@size_of(T), memory.get_count()), 
                 array_size(@size_of(T), new_count), 
                 @align_of(T)
@@ -131,7 +131,7 @@ Allocator: structure {
     deallocate[T]: function (self, memory: UnsafeSlice[T]) nothing {
         self.functions.free(
             self.target, 
-            memory.base() as ref unknown, 
+            ref memory.base() as ref unknown, 
             array_size(@size_of(T), memory.get_count()), 
             @align_of(T)
         )

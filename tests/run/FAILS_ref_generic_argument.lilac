@@ -1,0 +1,16 @@
+// expect-error: E010
+// expect-stderr: error[E010]: a generic argument cannot be a reference, found `ref Big`
+// A generic parameter is always a by-value type: a reference as a generic
+// argument is refused, so `@size_of(T)` slots and `@write` through a
+// `ref T` always agree. A structure holding the reference passes.
+
+using Standard
+using Standard.Collections
+
+Big: structure {
+    a: @array(Uint64, 40)
+}
+
+main: function () nothing {
+    list: List[ref Big] = List[ref Big].new()
+}

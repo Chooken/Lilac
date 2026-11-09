@@ -92,7 +92,7 @@ Wyhash: structure {
                 // The last 16 bytes: the end of the last round's, then the
                 // waiting ones.
                 before: Int = 16 - self.buffer_length
-                last: UnsafeSlice[Byte] = UnsafeSlice[Byte].new(@array_at(ref scratch, 0x0), 16)
+                last: UnsafeSlice[Byte] = UnsafeSlice[Byte].new(ref @array_at(ref scratch, 0x0), 16)
                 buffer.slice(Range.of(48 - before, 48)).move_to(last, 0)
                 input.move_to(last, before)
                 input = last
@@ -131,7 +131,7 @@ Wyhash: structure {
     private {
 
         /// The buffer as a slice.
-        buffer_slice: function (self) UnsafeSlice[Byte] => UnsafeSlice[Byte].new(@array_at(ref self.buffer, 0x0), 48)
+        buffer_slice: function (self) UnsafeSlice[Byte] => UnsafeSlice[Byte].new(ref @array_at(ref self.buffer, 0x0), 48)
 
         /// Byte `at` of `input`.
         read1: function (input: UnsafeSlice[Byte], at: Int) value: @bit64 {
@@ -144,7 +144,7 @@ Wyhash: structure {
         read4: function (input: UnsafeSlice[Byte], at: Int) value: @bit64 {
             bytes: UnsafeSlice[Byte] = input.slice(Range.of(at, at + 4))
             word: @bit32 = 0x0
-            @memcpy(ref word as ref unknown, bytes.base() as ref unknown, 0x4)
+            @memcpy(ref word as ref unknown, ref bytes.base() as ref unknown, 0x4)
             value = @extend_zero(word)
         }
 
@@ -152,7 +152,7 @@ Wyhash: structure {
         read8: function (input: UnsafeSlice[Byte], at: Int) value: @bit64 {
             bytes: UnsafeSlice[Byte] = input.slice(Range.of(at, at + 8))
             value = 0x0
-            @memcpy(ref value as ref unknown, bytes.base() as ref unknown, 0x8)
+            @memcpy(ref value as ref unknown, ref bytes.base() as ref unknown, 0x8)
         }
 
         /// Takes in a whole key of at most 16 bytes.

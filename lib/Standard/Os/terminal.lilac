@@ -18,7 +18,7 @@ is_terminal: function (handle: Handle) terminal: Bool {
             // `isatty` is this `ioctl` in libc: a tty answers `TCGETS`.
             // 64 bytes cover the kernel's 36-byte `struct termios`.
             termios: @array(@bit8, 64) = @array(@bit8, 64) {}
-            address: @bit_native = @ptr_to_address(@array_at(ref termios, 0x0) as ref unknown)
+            address: @bit_native = @ptr_to_address(ref @array_at(ref termios, 0x0) as ref unknown)
             terminal = Linux.ioctl(fd(handle), Linux.TCGETS, address) == 0x0
         }
         .MacOs => {
@@ -37,7 +37,7 @@ write_console: function (handle: Handle, units: ref @bit16, count: @bit_native) 
     match @builtin.Target.os {
         .Windows => {
             written: @bit32 = 0x0
-            ok: @bit32 = Windows.WriteConsoleW(handle_ptr(handle), units as ref unknown, windows_count(count), ref written, null())
+            ok: @bit32 = Windows.WriteConsoleW(handle_ptr(handle), ref units as ref unknown, windows_count(count), ref written, null())
             result = windows_count_result(ok, written)
         }
     } else {
@@ -53,7 +53,7 @@ read_console: function (handle: Handle, units: ref @bit16, count: @bit_native) r
     match @builtin.Target.os {
         .Windows => {
             got: @bit32 = 0x0
-            ok: @bit32 = Windows.ReadConsoleW(handle_ptr(handle), units as ref unknown, windows_count(count), ref got, null())
+            ok: @bit32 = Windows.ReadConsoleW(handle_ptr(handle), ref units as ref unknown, windows_count(count), ref got, null())
             result = windows_count_result(ok, got)
         }
     } else {
@@ -119,7 +119,7 @@ terminal_size: function (handle: Handle) result: Result[TerminalSize, Error] {
         .Linux => {
             // `struct winsize`: rows, columns, then the pixel sizes.
             size: @array(@bit16, 4) = @array(@bit16, 4) {}
-            address: @bit_native = @ptr_to_address(@array_at(ref size, 0x0) as ref unknown)
+            address: @bit_native = @ptr_to_address(ref @array_at(ref size, 0x0) as ref unknown)
             answer: @bit_native = Linux.ioctl(fd(handle), Linux.TIOCGWINSZ, address)
             if Linux.is_error(answer) {
                 result = .Error(error_of_errno(Linux.errno_of(answer)))
@@ -129,7 +129,7 @@ terminal_size: function (handle: Handle) result: Result[TerminalSize, Error] {
         }
         .MacOs => {
             size: @array(@bit16, 4) = @array(@bit16, 4) {}
-            if MacOs.ioctl(fd(handle), MacOs.TIOCGWINSZ, @array_at(ref size, 0x0) as ref unknown) == 0xFFFFFFFF {
+            if MacOs.ioctl(fd(handle), MacOs.TIOCGWINSZ, ref @array_at(ref size, 0x0) as ref unknown) == 0xFFFFFFFF {
                 result = .Error(error_of_errno(MacOs.errno()))
                 return
             }
@@ -284,7 +284,7 @@ wait_readable: function (handle: Handle, millis: @bit32) ready: Bool {
                 }
                 records: @array(Windows.INPUT_RECORD, 16) = @array(Windows.INPUT_RECORD, 16) {}
                 got: @bit32 = 0x0
-                if Windows.PeekConsoleInputW(handle_ptr(handle), @array_at(ref records, 0x0), 0x10, ref got) == Windows.FALSE {
+                if Windows.PeekConsoleInputW(handle_ptr(handle), ref @array_at(ref records, 0x0), 0x10, ref got) == Windows.FALSE {
                     return
                 }
                 index: @bit32 = 0x0
@@ -296,7 +296,7 @@ wait_readable: function (handle: Handle, millis: @bit32) ready: Bool {
                     index = @i_add_32(index, 0x1)
                 }
                 // None gives a character: take them off and wait again.
-                if Windows.ReadConsoleInputW(handle_ptr(handle), @array_at(ref records, 0x0), got, ref got) == Windows.FALSE {
+                if Windows.ReadConsoleInputW(handle_ptr(handle), ref @array_at(ref records, 0x0), got, ref got) == Windows.FALSE {
                     return
                 }
                 if remaining == 0x0 {

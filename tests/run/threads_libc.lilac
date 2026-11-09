@@ -28,14 +28,14 @@ add: function (counter: ref @bit32, times: @bit32) nothing {
     if times == 0x0 {
         return
     }
-    @atomic_add_32(counter, 0x1)
+    @atomic_add_32(ref counter, 0x1)
     Os.yield_thread()
-    add(counter, @i_sub_32(times, 0x1))
+    add(ref counter, @i_sub_32(times, 0x1))
 }
 
 work: function (argument: ref unknown) nothing {
     job: ref Work = argument as ref Work
-    add(job.counter, 0x64)
+    add(ref job.counter, 0x64)
     job.slot = 0x1
 }
 
@@ -50,13 +50,13 @@ main: function () nothing {
         if index == 0x4 {
             break
         }
-        job: ref Work = @array_at(at, index)
+        job: ref Work = ref @array_at(ref at, index)
         job.counter = ref counter
-        thread: Os.Thread = Os.spawn(ref work, job as ref unknown).get() else {
+        thread: Os.Thread = Os.spawn(ref work, ref job as ref unknown).get() else {
             exit(0x1)
             return
         }
-        stored: ref Os.Thread = @array_at(running, index)
+        stored: ref Os.Thread = ref @array_at(ref running, index)
         stored = thread
         index = @i_add_native(index, 0x1)
     }
@@ -65,10 +65,10 @@ main: function () nothing {
         if index == 0x4 {
             break
         }
-        match Os.join(@array_at(running, index)) {
+        match Os.join(@array_at(ref running, index)) {
             .Some => exit(0x2)
         }
-        check(@array_at(at, index).slot == 0x1, 0x3)
+        check(@array_at(ref at, index).slot == 0x1, 0x3)
         index = @i_add_native(index, 0x1)
     }
     check(@atomic_load_32(ref counter) == 0x190, 0x4)

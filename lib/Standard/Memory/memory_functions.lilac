@@ -2,18 +2,18 @@
 
 /// Exchanges the values at `a` and `b`, moving each; no hook runs.
 swap[T]: function (a: ref T, b: ref T) nothing {
-    c: T = @read(a)
-    @write(a, @read(b))
-    @write(b, @move(c))
+    c: T = @read(ref a)
+    @write(ref a, @read(ref b))
+    @write(ref b, @move(c))
 }
 
 byte_buffer_to_slice: function (byte_buffer: @byte_buffer) UnsafeSlice[Byte] => UnsafeSlice[Byte].new(
-    @byte_buffer_ptr(byte_buffer) as ref unknown as ref Byte,
+    ref @byte_buffer_ptr(byte_buffer) as ref unknown as ref Byte,
     @byte_buffer_len(byte_buffer)
 )
 
 slice_to_byte_buffer: function (slice: UnsafeSlice[Byte]) @byte_buffer => @byte_buffer_from(
-    slice.base() as ref unknown as ref @bit8,
+    ref slice.base() as ref unknown as ref @bit8,
     slice.get_count(),
 )
 
@@ -28,11 +28,11 @@ equal_bytes: function (a: UnsafeSlice[Byte], b: UnsafeSlice[Byte]) result: Bool 
     // We know a and b are the same length so we only test one.
     loop if index < a.get_count() {
         a_byte: @bit8 = @load_u8(
-            a.base() as ref unknown as ref @bit8,
+            ref a.base() as ref unknown as ref @bit8,
             index
         )
         b_byte: @bit8 = @load_u8(
-            b.base() as ref unknown as ref @bit8,
+            ref b.base() as ref unknown as ref @bit8,
             index
         )
 
@@ -56,11 +56,11 @@ compare_bytes: function (a: UnsafeSlice[Byte], b: UnsafeSlice[Byte]) ordering: O
     loop if index < min_length {
 
         a_byte: @bit8 = @load_u8(
-            a.base() as ref unknown as ref @bit8,
+            ref a.base() as ref unknown as ref @bit8,
             index
         )
         b_byte: @bit8 = @load_u8(
-            b.base() as ref unknown as ref @bit8,
+            ref b.base() as ref unknown as ref @bit8,
             index
         )
 

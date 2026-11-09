@@ -12,7 +12,7 @@ Out: structure {
         loop {
             write_bytes(@format_args_piece(text, index))
             if index == last { break }
-            @format_args_hole(text, index, self)
+            @format_args_hole(text, index, ref self)
             index = @i_add_native(index, 0x1)
         }
     }
@@ -21,7 +21,7 @@ Out: structure {
 // A `@bit8` digit, `0` to `9`.
 @format: function (value: ref @bit8, out: ref Out) nothing {
     digit: @bit_native = @extend_zero(value)
-    digits: ref unknown = @byte_buffer_ptr("0123456789") as ref unknown
+    digits: ref unknown = ref @byte_buffer_ptr("0123456789") as ref unknown
     write_bytes(@byte_buffer_from(@ptr_add(digits, digit) as ref @bit8, 0x1))
 }
 

@@ -1,9 +1,11 @@
-// Readonly parameters: a `readonly T` takes its argument with no `ref`
-// (a place where it is, any other value in a temporary) and never copies
-// it: `Loud`'s `@on_copy` prints `+`, and nothing here prints one. A `ref`
-// a call hands back is readonly only when what it was given was, reading
-// methods and hooks opt in with `readonly`, and a function that reads its
-// parameter stands where a `ref` one is stated.
+// Readonly references: a `readonly T` parameter takes its argument with
+// no `ref` (a place where it is, any other value in a temporary) and never
+// copies it: `Loud`'s `@on_copy` prints `+`, and nothing here prints one.
+// Outs, locals, captures and views declare `readonly` too, and nothing is
+// readonly that is not written so: `get` hands back a writable `ref` and
+// `read` a readonly one. Reading methods and hooks opt in with `readonly`,
+// and a function that reads its parameter stands where a `ref` one is
+// stated.
 
 using Standard
 using Standard.Collections
@@ -47,32 +49,43 @@ total: function (pair: readonly Pair) Int => size_of(pair.left) + pair.right.siz
 
 length_of: function (text: readonly String) Int => text.get_count()
 
-/// Hands back a `ref` into what it reads: readonly for a readonly
-/// argument, writable for a writable one.
-first_of: function (items: readonly List[Loud]) value: ref Loud {
-    value = items.get(0)
+/// Hands back a readonly reference into what it reads.
+first_of: function (items: readonly List[Loud]) value: readonly Loud {
+    value = ref items.read(0)
 }
 
-/// A view of a readonly list is an ordinary view (its `next` would copy,
-/// so this reads in place).
+/// A view only reads (its `next` would copy, so this reads in place).
 sum_sizes: function (items: readonly List[Loud]) sum: Int {
     sum = 0
     view: MemoryView[Loud] = items.view()
     index: Int = 0
     loop if index < view.get_count() {
-        sum += size_of(view.get(index))
+        sum += size_of(view.read(index))
         index += 1
     }
 }
 
-/// A `ref` local given a readonly reference is readonly, and may be
-/// rebound to another.
+/// A readonly local, rebound to another readonly reference.
 larger: function (a: readonly Loud, b: readonly Loud) name: String {
-    pick: ref Loud = a
+    pick: readonly Loud = ref a
     if b.size > a.size {
-        pick = b
+        pick = ref b
     }
     name = pick.name
+}
+
+/// A readonly capture of what a readonly optional holds, and of what a
+/// failing call hands back.
+size_or_zero: function (maybe: readonly Optional[Loud]) size: Int {
+    size = 0
+    match maybe {
+        .Some -> loud: readonly Loud {
+            size = loud.size
+        }
+    }
+    if maybe.read() -> again: readonly Loud {
+        size += again.size
+    }
 }
 
 is_big: function (loud: readonly Loud) Bool => loud.size > 2
@@ -82,19 +95,19 @@ count_if: function (items: ref List[Loud], test: ref function (ref Loud) Bool) c
     count = 0
     index: Int = 0
     loop if index < items.get_count() {
-        if test(items.get(index)) {
+        if test(ref items.get(index)) {
             count += 1
         }
         index += 1
     }
 }
 
-/// `items.get` of a readonly list is a readonly `ref`, passed on as it is.
+/// `items.read` is a readonly reference, passed on as it is.
 count_readonly: function (items: readonly List[Loud], test: ref function (readonly Loud) Bool) count: Int {
     count = 0
     index: Int = 0
     loop if index < items.get_count() {
-        item: ref Loud = items.get(index)
+        item: readonly Loud = ref items.read(index)
         if test(item) {
             count += 1
         }
@@ -134,12 +147,17 @@ program: function () nothing {
     // A readonly `ref` local rebound.
     print($"{larger(a, b)} {larger(b, a)}\n")
 
-    // A `ref` handed back is writable when the list passed was.
+    // `get` writes, `read` reads; a readonly local is bound with `ref`.
     items: List[Loud] = List[Loud].new()
     items.add(make("a", 1))
     items.add(make("b", 3))
-    first_of(items).grow()
-    print($"{first_of(items).size} {sum_sizes(items)}\n")
+    items.get(0).grow()
+    held: readonly Loud = ref b
+    print($"{first_of(items).size} {sum_sizes(items)} {held.size}\n")
+
+    // Readonly captures.
+    maybe: Optional[Loud] = .Some(make("m", 4))
+    print($"{size_or_zero(maybe)} {size_or_zero(.None)}\n")
 
     // A function that reads its parameter, as a value.
     print($"{count_if(ref items, ref is_big)} {count_readonly(items, ref is_big)}\n")
@@ -150,5 +168,5 @@ program: function () nothing {
 
 test "readonly_parameters" {
     program()
-    Transcript.expect_printed("1 7 5\n3 the-quick-fox\n4 a:1 <a> true\nb b\n2 5\n1 1\na:1 ? a:1 ?\n")
+    Transcript.expect_printed("1 7 5\n3 the-quick-fox\n4 a:1 <a> true\nb b\n2 5 3\n8 0\n1 1\na:1 ? a:1 ?\n")
 }

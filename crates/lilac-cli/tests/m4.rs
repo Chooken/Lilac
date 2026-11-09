@@ -253,6 +253,8 @@ const E010_BOTH_SIDES: &str = concat!(
     "  |     |   |\n",
     "  |     |   found `@bit8` here\n",
     "  |     expected `ref @bit8` here\n",
+    "  |\n",
+    "  = help: write `ref` to pass a reference to it\n",
     "\n",
     "error: aborting due to 1 previous error\n",
 );

@@ -50,7 +50,7 @@ spawn_with: function (entry: ref ThreadEntry, argument: ref unknown, stack_size:
     }
     match @builtin.Target.os {
         .Windows => {
-            start: ref unknown = map_pages(start_size).get() else -> why: Error {
+            start: ref unknown = map_pages(start_size) else -> why: Error {
                 result = .Error(why)
                 return
             }
@@ -103,7 +103,7 @@ join: function (thread: Thread) error: Optional[Error] {
                 header: ref unknown = clone_header_of(thread.memory, thread.size)
                 id: ref @bit32 = header as ref @bit32
                 loop {
-                    current: @bit32 = @atomic_load_acquire_32(id)
+                    current: @bit32 = @atomic_load_acquire_32(ref id)
                     if current == 0x0 {
                         break
                     }
@@ -146,8 +146,8 @@ available_parallelism: function () count: @bit_native {
             // `SYSTEM_INFO` is 48 bytes on 64-bit targets, 36 on 32-bit.
             storage: @array(@bit64, 6) = @array(@bit64, 6) {}
             storage_ref: ref @array(@bit64, 6) = ref storage
-            info: ref Windows.SYSTEM_INFO = storage_ref as ref unknown as ref Windows.SYSTEM_INFO
-            Windows.GetSystemInfo(info)
+            info: ref Windows.SYSTEM_INFO = ref storage_ref as ref unknown as ref Windows.SYSTEM_INFO
+            Windows.GetSystemInfo(ref info)
             if info.dwNumberOfProcessors != 0x0 {
                 count = @extend_zero(info.dwNumberOfProcessors)
             }
@@ -157,7 +157,7 @@ available_parallelism: function () count: @bit_native {
             // fills the bytes it uses and returns their count.
             mask: @array(@bit_native, 128) = @array(@bit_native, 128) {}
             words: ref @array(@bit_native, 128) = ref mask
-            written: @bit_native = Linux.sched_getaffinity(0x0, @i_mul_native(0x80, @builtin.Target.pointer_size), words as ref unknown)
+            written: @bit_native = Linux.sched_getaffinity(0x0, @i_mul_native(0x80, @builtin.Target.pointer_size), ref words as ref unknown)
             if Linux.is_error(written) {
                 return
             }
@@ -168,7 +168,7 @@ available_parallelism: function () count: @bit_native {
                 if index == used {
                     break
                 }
-                total = @i_add_native(total, @bit_count_ones_native(@array_at(words, index)))
+                total = @i_add_native(total, @bit_count_ones_native(@array_at(ref words, index)))
                 index = @i_add_native(index, 0x1)
             }
             if total != 0x0 {
@@ -247,7 +247,7 @@ private {
             result = .Error(.InvalidInput)
             return
         }
-        mapping: ref unknown = map_pages(size).get() else -> why: Error {
+        mapping: ref unknown = map_pages(size) else -> why: Error {
             result = .Error(why)
             return
         }
@@ -286,7 +286,7 @@ private {
     sched_yield: extern function () result: @bit32
 
     posix_spawn_thread: function (entry: ref ThreadEntry, argument: ref unknown, stack_size: @bit_native) result: Result[Thread, Error] {
-        start: ref unknown = map_pages(start_size).get() else -> why: Error {
+        start: ref unknown = map_pages(start_size) else -> why: Error {
             result = .Error(why)
             return
         }
@@ -295,7 +295,7 @@ private {
         // elsewhere. pthread keeps its own guard page below the stack.
         attributes: @array(@bit64, 8) = @array(@bit64, 8) {}
         attributes_ref: ref @array(@bit64, 8) = ref attributes
-        attr: ref unknown = attributes_ref as ref unknown
+        attr: ref unknown = ref attributes_ref as ref unknown
         handle: @bit_native = 0x0
         code: @bit32 = pthread_attr_init(attr)
         if code == 0x0 {

@@ -34,7 +34,7 @@ program: function () nothing {
     expect(bytes.low, 0x0504030201ababab, 0x3)
     address: @bit_native = @ptr_to_address(base)
     third: ref @bit8 = @address_to_ptr(@i_add_native(address, 0x3)) as ref @bit8
-    expect(@extend_zero(@load_u8(third, 0x0)), 0x01, 0x4)
+    expect(@extend_zero(@load_u8(ref third, 0x0)), 0x01, 0x4)
     null: ref unknown = @address_to_ptr(0x0)
     expect(@extend_zero(@ptr_to_address(null)), 0x0, 0x5)
     expect(@extend_zero(@align_of(Mixed)), 0x4, 0x6)

@@ -1059,14 +1059,35 @@ impl Checker<'_> {
         expected_span: Span,
         found_span: Span,
     ) -> ErrorGuaranteed {
+        let diagnostic = self.mismatch_diagnostic(expected, found, expected_span, found_span);
+        self.emit_mismatch(diagnostic, expected, found)
+    }
+
+    /// The `E010` [`Checker::mismatch`] reports, to add to.
+    pub(crate) fn mismatch_diagnostic(
+        &mut self,
+        expected: TypeRef,
+        found: TypeRef,
+        expected_span: Span,
+        found_span: Span,
+    ) -> Diagnostic {
         let exp = self.show(expected);
         let got = self.show(found);
-        let diagnostic = Diagnostic::error(
+        Diagnostic::error(
             codes::E010,
             format!("mismatched types: expected {exp}, found {got}"),
         )
         .label(expected_span, false, format!("expected `{exp}` here"))
-        .label(found_span, true, format!("found `{got}` here"));
+        .label(found_span, true, format!("found `{got}` here"))
+    }
+
+    /// Reports a [`Checker::mismatch_diagnostic`].
+    pub(crate) fn emit_mismatch(
+        &mut self,
+        diagnostic: Diagnostic,
+        expected: TypeRef,
+        found: TypeRef,
+    ) -> ErrorGuaranteed {
         self.emit_requirement(
             diagnostic,
             Requirement::Mismatch {

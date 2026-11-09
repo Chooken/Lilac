@@ -536,7 +536,7 @@ Int16: structure {
 
     /// Signed decimal.
     @format: function (self: readonly Int16, out: ref Formatter) nothing {
-        write_signed(out, @extend_sign(self.data))
+        write_signed(ref out, @extend_sign(self.data))
     }
 
     /// The bits in hexadecimal, at this type's width: `{n.hex()}`.

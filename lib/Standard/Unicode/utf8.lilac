@@ -182,14 +182,14 @@ private {
     /// Whether byte `at` is at a word-aligned address. A word is read
     /// only from one: a load must be aligned to its type.
     word_aligned: function (bytes: UnsafeSlice[Byte], at: Int) aligned: @bit8 {
-        address: @bit_native = @ptr_to_address(bytes.get(at) as ref unknown)
+        address: @bit_native = @ptr_to_address(ref bytes.get(at) as ref unknown)
         aligned = @bit_and_native(address, @i_sub_native(@builtin.Target.pointer_size, 0x1)) == 0x0
     }
 
     /// Whether the word starting at byte `at` is all ASCII. Byte `at`
     /// must be word-aligned, with a whole word left after it.
     word_is_ascii: function (bytes: UnsafeSlice[Byte], at: Int) ascii: @bit8 {
-        word: @bit_native = bytes.get(at) as ref unknown as ref @bit_native
+        word: @bit_native = ref bytes.get(at) as ref unknown as ref @bit_native
         ascii = @bit_and_native(word, HIGH_BITS) == 0x0
     }
 }

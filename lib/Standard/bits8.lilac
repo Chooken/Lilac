@@ -118,7 +118,7 @@ Bits8: structure {
 
     /// Every bit, most significant first, after `0b`: `0b00000101`.
     @format: function (self: readonly Bits8, out: ref Formatter) nothing {
-        write_bits(out, @extend_zero(self.data), 0x8)
+        write_bits(ref out, @extend_zero(self.data), 0x8)
     }
 
     /// The bits in hexadecimal, no leading zeros: `{bits.hex()}`.

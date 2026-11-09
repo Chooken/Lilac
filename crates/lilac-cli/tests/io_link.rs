@@ -56,7 +56,7 @@ main: function () nothing {
         return
     }
     bytes: @array(Byte, 0x4) = @array(Byte, 0x4) {}
-    count: Int = file.read(UnsafeSlice[Byte].new(@array_at(ref bytes, 0x0), 4)) else {
+    count: Int = file.read(UnsafeSlice[Byte].new(ref @array_at(ref bytes, 0x0), 4)) else {
         return
     }
     file.write_line(\"3\") else {

@@ -12,27 +12,27 @@ using Standard.Os.MacOs as MacOs
 /// of it. It may also return early (spuriously, or on a signal), so the
 /// caller always reads `word` again and decides whether to wait more.
 wait_on_address: function (word: ref @bit32, expected: @bit32) nothing {
-    wait_word(word, expected, 0x0, false)
+    wait_word(ref word, expected, 0x0, false)
 }
 
 /// Like `wait_on_address`, but returns once about `nanos` nanoseconds
 /// have passed. The caller keeps its own deadline: an early return does
 /// not say how much time is left.
 wait_on_address_timeout: function (word: ref @bit32, expected: @bit32, nanos: @bit64) nothing {
-    wait_word(word, expected, nanos, true)
+    wait_word(ref word, expected, nanos, true)
 }
 
 /// Wakes at most one thread waiting on `word`.
 wake_one: function (word: ref @bit32) nothing {
     match @builtin.Target.os {
         .Windows => {
-            Windows.WakeByAddressSingle(word as ref unknown)
+            Windows.WakeByAddressSingle(ref word as ref unknown)
         }
         .Linux => {
-            Linux.futex(word as ref unknown, Linux.FUTEX_WAKE_PRIVATE, 0x1, null(), null(), 0x0)
+            Linux.futex(ref word as ref unknown, Linux.FUTEX_WAKE_PRIVATE, 0x1, null(), null(), 0x0)
         }
         .MacOs => {
-            MacOs.__ulock_wake(@bit_or_32(MacOs.UL_COMPARE_AND_WAIT, MacOs.ULF_NO_ERRNO), word as ref unknown, 0x0)
+            MacOs.__ulock_wake(@bit_or_32(MacOs.UL_COMPARE_AND_WAIT, MacOs.ULF_NO_ERRNO), ref word as ref unknown, 0x0)
         }
     }
 }
@@ -41,14 +41,14 @@ wake_one: function (word: ref @bit32) nothing {
 wake_all: function (word: ref @bit32) nothing {
     match @builtin.Target.os {
         .Windows => {
-            Windows.WakeByAddressAll(word as ref unknown)
+            Windows.WakeByAddressAll(ref word as ref unknown)
         }
         .Linux => {
-            Linux.futex(word as ref unknown, Linux.FUTEX_WAKE_PRIVATE, 0x7FFFFFFF, null(), null(), 0x0)
+            Linux.futex(ref word as ref unknown, Linux.FUTEX_WAKE_PRIVATE, 0x7FFFFFFF, null(), null(), 0x0)
         }
         .MacOs => {
             operation: @bit32 = @bit_or_32(@bit_or_32(MacOs.UL_COMPARE_AND_WAIT, MacOs.ULF_NO_ERRNO), MacOs.ULF_WAKE_ALL)
-            MacOs.__ulock_wake(operation, word as ref unknown, 0x0)
+            MacOs.__ulock_wake(operation, ref word as ref unknown, 0x0)
         }
     }
 }
@@ -82,7 +82,7 @@ private {
                 if timed {
                     millis = windows_millis(nanos)
                 }
-                Windows.WaitOnAddress(word as ref unknown, ref expected as ref unknown, 0x4, millis)
+                Windows.WaitOnAddress(ref word as ref unknown, ref expected as ref unknown, 0x4, millis)
             }
             .Linux => {
                 if timed {
@@ -91,9 +91,9 @@ private {
                         tv_sec = @i_div_u_64(nanos, 0x3B9ACA00)
                         tv_nsec = @i_mod_u_64(nanos, 0x3B9ACA00)
                     }
-                    Linux.futex(word as ref unknown, Linux.FUTEX_WAIT_PRIVATE, expected, ref timeout as ref unknown, null(), 0x0)
+                    Linux.futex(ref word as ref unknown, Linux.FUTEX_WAIT_PRIVATE, expected, ref timeout as ref unknown, null(), 0x0)
                 } else {
-                    Linux.futex(word as ref unknown, Linux.FUTEX_WAIT_PRIVATE, expected, null(), null(), 0x0)
+                    Linux.futex(ref word as ref unknown, Linux.FUTEX_WAIT_PRIVATE, expected, null(), null(), 0x0)
                 }
             }
             .MacOs => {
@@ -105,7 +105,7 @@ private {
                         timeout = 0x1
                     }
                 }
-                MacOs.__ulock_wait2(@bit_or_32(MacOs.UL_COMPARE_AND_WAIT, MacOs.ULF_NO_ERRNO), word as ref unknown, @extend_zero(expected), timeout, 0x0)
+                MacOs.__ulock_wait2(@bit_or_32(MacOs.UL_COMPARE_AND_WAIT, MacOs.ULF_NO_ERRNO), ref word as ref unknown, @extend_zero(expected), timeout, 0x0)
             }
         }
     }

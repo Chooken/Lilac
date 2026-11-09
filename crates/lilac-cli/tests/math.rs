@@ -305,12 +305,12 @@ using Standard.Process
 failures_shown: @bit_native
 
 hex: function (data: @byte_buffer, at: @bit_native, count: @bit_native) value: @bit64 {
-    ptr: ref @bit8 = @byte_buffer_ptr(data)
+    ptr: ref @bit8 = ref @byte_buffer_ptr(data)
     value = 0x0
     i: @bit_native = 0x0
     loop {
         if i == count { break }
-        c: @bit8 = @load_u8(ptr, @i_add_native(at, i))
+        c: @bit8 = @load_u8(ref ptr, @i_add_native(at, i))
         d: @bit8 = if @i_less_than_u_8(c, 0x3A) then @i_sub_8(c, 0x30) else @i_sub_8(c, 0x57)
         value = @bit_or_64(@bit_shift_left_64(value, 0x4), @extend_zero(d))
         i = @i_add_native(i, 0x1)

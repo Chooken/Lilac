@@ -1,0 +1,30 @@
+private {
+
+    /// A link of an intrusive list: a `T` elsewhere in memory, or nothing.
+    /// It owns nothing, and a zeroed one is `None`. A generic argument is
+    /// never a reference, so this holds its own.
+    Link[T]: either {
+        /// The end of the list.
+        None
+        /// The next `T`.
+        Some: LinkTarget[T]
+
+        /// A link to `target`.
+        to: function (target: ref T) Link[T] => .Some(LinkTarget[T] { target = ref target })
+
+        /// The `T` linked to; fails on `None`.
+        get: function (self: Link[T]) value: ref T else nothing {
+            match self {
+                .Some -> found: LinkTarget[T] {
+                    value = ref found.target
+                    return
+                }
+            }
+            fail
+        }
+    }
+
+    LinkTarget[T]: structure {
+        target: ref T
+    }
+}

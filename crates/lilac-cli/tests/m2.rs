@@ -291,7 +291,7 @@ fn unused_generic_body_is_checked() {
         "error[E021]: unresolved name `misspelled`",
         "FAILS_generic_unused_error.lilac:6:11",
         "error[E037]: index 2 is out of bounds for an array of length 2",
-        "FAILS_generic_unused_error.lilac:8:41",
+        "FAILS_generic_unused_error.lilac:8:45",
     ] {
         assert!(
             stderr.contains(expected),
@@ -330,7 +330,7 @@ fn constant_index_out_of_bounds_is_e037_even_unused() {
 {stderr}"
     );
     assert!(
-        stderr.contains("FAILS_array_constant_index.lilac:5:31"),
+        stderr.contains("FAILS_array_constant_index.lilac:5:35"),
         "stderr:
 {stderr}"
     );

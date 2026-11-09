@@ -3,7 +3,7 @@
 // smallest container holding the variant count and the payloads sharing one
 // area at the tag's size rounded up to the strictest payload alignment. No
 // payloads at all is just the tag; there are no niche layouts, so
-// `Optional[ref T]` keeps its tag. Pinned for the 64-bit hosts the run
+// `OptionalPoint` keeps its tag. Pinned for the 64-bit hosts the run
 // tests build on.
 
 using Standard
@@ -52,6 +52,11 @@ pin: function (size: @bit_native, align: @bit_native, want_size: @bit_native, wa
     check(align == want_align, @i_add_32(code, 0x80))
 }
 
+OptionalPoint: either {
+    None
+    Some: ref Point
+}
+
 program: function () nothing {
     pin(@size_of(Plain), @align_of(Plain), 0x1, 0x1, 0x1)
     pin(@size_of(Single), @align_of(Single), 0x4, 0x2, 0x2)
@@ -60,7 +65,7 @@ program: function () nothing {
     pin(@size_of(Spread), @align_of(Spread), 0x38, 0x8, 0x5)
     pin(@size_of(Optional[@bit8]), @align_of(Optional[@bit8]), 0x2, 0x1, 0x6)
     pin(@size_of(Optional[@bit64]), @align_of(Optional[@bit64]), 0x10, 0x8, 0x7)
-    pin(@size_of(Optional[ref Point]), @align_of(Optional[ref Point]), 0x10, 0x8, 0x8)
+    pin(@size_of(OptionalPoint), @align_of(OptionalPoint), 0x10, 0x8, 0x8)
     pin(@size_of(Optional[Point]), @align_of(Optional[Point]), 0xC, 0x4, 0x9)
     pin(@size_of(Result[@bit32, @bit8]), @align_of(Result[@bit32, @bit8]), 0x8, 0x4, 0xA)
     pin(@size_of(Result[@bit8, @bit64]), @align_of(Result[@bit8, @bit64]), 0x10, 0x8, 0xB)

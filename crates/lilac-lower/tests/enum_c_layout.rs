@@ -89,8 +89,9 @@ fn source() -> String {
         let _ = writeln!(src, "    V{index}");
     }
     src.push_str("}\n");
+    src.push_str("PointRef: structure {\n    to: ref Point\n}\n");
     src.push_str(
-        "uses: function (a: Maybe[@bit64], b: Maybe[ref Point], c: Maybe[Maybe[@bit8]], \
+        "uses: function (a: Maybe[@bit64], b: Maybe[PointRef], c: Maybe[Maybe[@bit8]], \
          d: Maybe[Holder], e: Maybe[Plain], f: Maybe[Wide], g: @array(Maybe[@bit16], 0x3)) nothing {\n}\n",
     );
     src

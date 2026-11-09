@@ -2,7 +2,8 @@
 /// nothing and reads through the memory on every access, so it sees the
 /// memory move when its container grows. Each access also checks the run
 /// against the container's current count and panics when it no longer
-/// fits, so a view never reads past what its container holds.
+/// fits, so a view never reads past what its container holds. A view only
+/// reads: nothing written through one changes its container.
 ///
 /// A view is scoped: it lives in locals and parameters, never outlives
 /// what it views, and walks its elements with
@@ -10,8 +11,8 @@
 MemoryView[T]: scoped structure {
 
     private {
-        memory: ref Memory[T]
-        count: ref Int
+        memory: readonly Memory[T]
+        count: readonly Int
         front: Int
         back: Int
 
@@ -36,8 +37,8 @@ MemoryView[T]: scoped structure {
         }
 
         view = MemoryView[T] {
-            memory = memory
-            count = count
+            memory = ref memory
+            count = ref count
             front = range.min()
             back = range.max()
         }
@@ -49,16 +50,16 @@ MemoryView[T]: scoped structure {
     /// Whether the view has no elements left.
     is_empty: function (self: readonly MemoryView[T]) Bool => self.front >= self.back
 
-    /// Element `index` of the view, in place; panics unless
+    /// Element `index` of the view, in place, to read; panics unless
     /// `0 <= index < count`.
-    get: function (self: readonly MemoryView[T], index: Int) value: ref T {
+    read: function (self: readonly MemoryView[T], index: Int) value: readonly T {
 
         if index < 0 or index >= self.get_count() {
             @panic($"Tried to get index {index} when the view only has {self.get_count()}.")
         }
 
         self.check()
-        value = self.memory.get(self.front + index)
+        value = ref self.memory.read(self.front + index)
     }
 
     /// The view of this view's elements `range` covers; panics unless it
@@ -70,8 +71,8 @@ MemoryView[T]: scoped structure {
         }
 
         view = MemoryView[T] {
-            memory = self.memory
-            count = self.count
+            memory = ref self.memory
+            count = ref self.count
             front = self.front + range.min()
             back = self.front + range.max()
         }
@@ -86,7 +87,7 @@ MemoryView[T]: scoped structure {
         }
 
         self.check()
-        value = self.memory.get(self.front)
+        value = self.memory.read(self.front)
         self.front += 1
     }
 
@@ -100,7 +101,7 @@ MemoryView[T]: scoped structure {
 
         self.check()
         self.back -= 1
-        value = self.memory.get(self.back)
+        value = self.memory.read(self.back)
     }
 
     /// A copy of the first element; fails when the view is empty.
@@ -111,7 +112,7 @@ MemoryView[T]: scoped structure {
         }
 
         self.check()
-        value = self.memory.get(self.front)
+        value = self.memory.read(self.front)
     }
 
     /// A copy of the last element; fails when the view is empty.
@@ -122,7 +123,7 @@ MemoryView[T]: scoped structure {
         }
 
         self.check()
-        value = self.memory.get(self.back - 1)
+        value = self.memory.read(self.back - 1)
     }
 
     /// The raw run the view covers, for code that needs an address and a
@@ -144,7 +145,7 @@ MemoryView[T]: scoped structure {
                 out.write_bytes(", ")
             }
 
-            out.write($"{self.get(index)}")
+            out.write($"{self.read(index)}")
 
             index += 1
         }

@@ -54,7 +54,7 @@ work: function (argument: ref unknown) nothing {
         if round == 4000 as Int {
             break
         }
-        slot: ref Live = @array_at(window, (round % 16) as @bit_native)
+        slot: ref Live = ref @array_at(ref window, (round % 16) as @bit_native)
         if slot.size > 0 as Int {
             if not holds(slot.memory, slot.size, job.tag) {
                 job.failed = 0x1
@@ -81,7 +81,7 @@ work: function (argument: ref unknown) nothing {
         if index == 16 as Int {
             break
         }
-        slot: ref Live = @array_at(window, index as @bit_native)
+        slot: ref Live = ref @array_at(ref window, index as @bit_native)
         if not holds(slot.memory, slot.size, job.tag) {
             job.failed = 0x3
         }
@@ -102,15 +102,15 @@ program: function () nothing {
         if index == 0x4 {
             break
         }
-        job: ref Work = @array_at(at, index)
+        job: ref Work = ref @array_at(ref at, index)
         job.tag = tag
         job.allocator = Allocator.from[GeneralAllocator](ref general)
         tag = @i_add_8(tag, 0x1)
-        thread: Os.Thread = Os.spawn(ref work, job as ref unknown).get() else {
+        thread: Os.Thread = Os.spawn(ref work, ref job as ref unknown).get() else {
             Transcript.fail_with(0x1)
             return
         }
-        stored: ref Os.Thread = @array_at(running, index)
+        stored: ref Os.Thread = ref @array_at(ref running, index)
         stored = thread
         index = @i_add_native(index, 0x1)
     }
@@ -120,10 +120,10 @@ program: function () nothing {
         if index == 0x4 {
             break
         }
-        match Os.join(@array_at(running, index)) {
+        match Os.join(@array_at(ref running, index)) {
             .Some => Transcript.fail_with(0x2)
         }
-        check(@array_at(at, index).failed == 0x0, code)
+        check(@array_at(ref at, index).failed == 0x0, code)
         code = @i_add_32(code, 0x1)
         index = @i_add_native(index, 0x1)
     }

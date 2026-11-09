@@ -592,7 +592,7 @@ Int64: structure {
 
     /// Signed decimal.
     @format: function (self: readonly Int64, out: ref Formatter) nothing {
-        write_signed(out, self.data)
+        write_signed(ref out, self.data)
     }
 
     /// The bits in hexadecimal, at this type's width: `{n.hex()}`.

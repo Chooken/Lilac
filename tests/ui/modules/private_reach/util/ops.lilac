@@ -1,10 +1,10 @@
 private {
     secret: function (cell: ref @bit8) nothing {
-        @store_u8(cell, 0x0, 0x9)
+        @store_u8(ref cell, 0x0, 0x9)
     }
 }
 
 write_byte: function (cell: ref @bit8) nothing {
-    root_bump(cell)
-    secret(cell)
+    root_bump(ref cell)
+    secret(ref cell)
 }

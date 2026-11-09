@@ -16,7 +16,7 @@ at: function (text: ref String, count: Int) index: StringIndex {
 
 /// The range from character `from` up to character `to` of `text`.
 span: function (text: ref String, from: Int, to: Int) StringRange =>
-    StringRange.of(at(text, from), at(text, to))
+    StringRange.of(at(ref text, from), at(ref text, to))
 
 /// 24 bytes: one past the inline buffer.
 LONG: @byte_buffer => "abcdefghijklmnopqrstuvwx"

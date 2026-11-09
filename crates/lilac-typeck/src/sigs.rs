@@ -83,7 +83,7 @@ impl Checker<'_> {
         let env = self.env_of(def, Vec::new(), None);
         self.with_env(env, |c| {
             let mut ok = true;
-            let mut slot = |c: &mut Self, param: &lilac_ast::Param, is_param: bool| -> TypeRef {
+            let mut slot = |c: &mut Self, param: &lilac_ast::Param| -> TypeRef {
                 if !param.name.is_empty() {
                     c.record_semantic(leading(param.span, &param.name), SemanticKind::Param);
                 }
@@ -94,20 +94,19 @@ impl Checker<'_> {
                         ty.is_ref = true;
                         ty
                     }
-                    _ if is_param => c.resolve_param_syntax(&param.ty),
-                    _ => c.resolve_syntax(&param.ty),
+                    _ => c.resolve_slot_syntax(&param.ty),
                 };
                 ok &= !ty.is_error();
                 ty
             };
-            let params = decl.params.iter().map(|p| slot(c, p, true)).collect();
+            let params = decl.params.iter().map(|p| slot(c, p)).collect();
             // A function that can fail: the success outs, the failure outs,
             // then its `@bit8` flag (`HirFunc::failure`).
             let mut returns: Vec<TypeRef> = decl
                 .returns
                 .iter()
                 .chain(decl.failures.iter().flatten())
-                .map(|p| slot(c, p, false))
+                .map(|p| slot(c, p))
                 .collect();
             for (out, ty) in decl
                 .returns

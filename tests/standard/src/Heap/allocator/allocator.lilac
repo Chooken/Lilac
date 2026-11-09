@@ -23,7 +23,7 @@ expect_filled: function (address: @bit_native, byte: @bit8, len: @bit_native, co
     data: ref @bit8 = @address_to_ptr(address) as ref @bit8
     index: @bit_native = 0x0
     loop if @i_less_than_u_native(index, len) {
-        expect(@extend_zero(@load_u8(data, index)), @extend_zero(byte), code)
+        expect(@extend_zero(@load_u8(ref data, index)), @extend_zero(byte), code)
         index = @i_add_native(index, 0x1)
     }
 }
@@ -71,7 +71,7 @@ program: function () nothing {
     // Freeing everything coalesces the arena back into one free block.
     free(ref list, big)
     free(ref list, c)
-    whole: ref Block = block_at(list.start)
+    whole: ref Block = ref block_at(list.start)
     expect(whole.size, total, 0xd)
     expect(whole.used, 0x0, 0xe)
 }

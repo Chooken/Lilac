@@ -273,6 +273,9 @@ differs from this step.
 
 ### 4.1 `ref` variables always dereference (L) [38]
 
+**Done** (2026-11-09); see the friction plan's item 38 for where it
+differs from this step.
+
 Breaking, so first, before more code depends on today's rule.
 
 - Typeck: a path whose declared type is a non-opaque `ref T` (a local,
@@ -294,11 +297,8 @@ Breaking, so first, before more code depends on today's rule.
     `= ref …`, else `E010` "a `ref` variable is set with `ref`" with a
     fix.
   - Opaque references (`Types::is_opaque_ref`) are untouched.
-  - Generic code follows the spelled type: a value whose type is a
-    generic parameter is never dereferenced, so an instance with
-    `T = ref X` behaves as the template reads. The template check and
-    instances agree because the decision is made from the declaration's
-    `TypeRef` before substitution.
+  - A generic argument is never a reference (`E010`), so generic code
+    needs no rule of its own.
 - The ownership pass: passing `ref r` borrows nothing new (`r` is a
   reference already, as a `ref` local adds no sources today).
 - Migration first: build `lib`, `tests` and `examples` with a
@@ -308,7 +308,7 @@ Breaking, so first, before more code depends on today's rule.
   Expect many sites in `Standard` (every `ref self`-style forwarding
   helper), so script the fix from the diagnostics' suggestions.
 - Tests: `tests/language` program covering reads, arguments,
-  assignment, declarations, a list swap and a generic `List[ref Int]`;
+  assignment, declarations and a list swap;
   run tests for the two errors and their fixes.
 
 ### 4.2 Static calls borrow their receiver (S) [23]

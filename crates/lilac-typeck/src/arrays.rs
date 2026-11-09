@@ -80,7 +80,8 @@ impl Checker<'_> {
     }
 
     /// `@array_at(ref array, index)`: a `ref` to the element, bounds
-    /// checked at run time.
+    /// checked at run time. An element of a readonly array is reached
+    /// through it, so its `ref` is readonly too, as a field's is.
     pub(crate) fn check_array_at(
         &mut self,
         fcx: &mut FnCx,
@@ -98,11 +99,20 @@ impl Checker<'_> {
             TypeKind::Array { elem, .. } if array.ty.is_ref => *elem,
             _ => {
                 let found = self.show(array.ty);
-                let diagnostic = Diagnostic::error(
+                let mut diagnostic = Diagnostic::error(
                     codes::E010,
                     format!("mismatched types: expected a `ref` array, found `{found}`"),
                 )
                 .label(args[0].span(), true, "pass `ref array`");
+                let is_array = matches!(self.types.kind(array.ty.id), TypeKind::Array { .. });
+                if is_array && !array.ty.is_ref && array.is_place() {
+                    let at = array.span;
+                    diagnostic = diagnostic.fix(
+                        Span::new(at.lo.0, at.lo.0, at.file),
+                        "ref ",
+                        "write `ref` to pass a reference to it",
+                    );
+                }
                 return Err(self.emit_requirement(
                     diagnostic,
                     Requirement::Mismatch {
@@ -121,10 +131,11 @@ impl Checker<'_> {
                 span,
             )
             .ok_or_else(|| self.diags.already_reported())?;
+        let readonly = array.ty.is_readonly;
         Ok(Called::Call {
             callee: HirCallee::Intrinsic(Intrinsic::ArrayAt),
             args: vec![array, index],
-            outs: vec![TypeRef::reference(elem)],
+            outs: vec![TypeRef::reference_of(elem, readonly)],
         })
     }
 

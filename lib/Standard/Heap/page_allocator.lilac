@@ -76,7 +76,7 @@ PageAllocator: structure {
             allocation = empty_allocation(alignment)
             return
         }
-        pages: ref unknown = Os.map_pages(size as @bit_native).get() else {
+        pages: ref unknown = Os.map_pages(size as @bit_native) else {
             @panic("Out of memory.")
         }
         allocation = pages

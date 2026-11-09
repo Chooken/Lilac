@@ -786,7 +786,7 @@ impl<'ctx, 'a> Lower<'ctx, 'a> {
             }
             LirInst::Load { src, dst, ty, .. } => {
                 // `load %src` always follows the pointer in `src`, even when
-                // the pointee is itself a `ref` (an `Optional[ref T]` payload).
+                // the pointee is itself a `ref` (an either's `ref` payload).
                 let ptr = self.pointer_in(src, builder, state);
                 let value = self.load(builder, self.lir_type(ty), ptr, "load");
                 state.regs.insert(dst.clone(), value);

@@ -11,7 +11,7 @@ Here is a function that finds the largest number in a list:
 
 ```lilac
 largest_int: function (items: readonly List[Int]) result: Int {
-    result = items.get(0)
+    result = items.read(0)
     view: MemoryView[Int] = items.view()
     loop if view.next() -> item: Int {
         if item > result {
@@ -32,7 +32,7 @@ using Standard.Collections
 using Standard.Memory
 
 largest[T]: function (items: readonly List[T]) result: T {
-    result = items.get(0)
+    result = items.read(0)
     view: MemoryView[T] = items.view()
     loop if view.next() -> item: T {
         if item > result {
@@ -79,7 +79,7 @@ using Standard.Collections
 using Standard.Memory
 
 largest[T]: function (items: readonly List[T]) result: T {
-    result = items.get(0)
+    result = items.read(0)
     view: MemoryView[T] = items.view()
     loop if view.next() -> item: T {
         if item > result {
@@ -234,7 +234,7 @@ using Standard.Collections
 using Standard.Memory
 
 largest[T]: function (items: readonly List[T]) result: T {
-    result = items.get(0)
+    result = items.read(0)
     view: MemoryView[T] = items.view()
     loop if view.next() -> item: T {
         if item > result {

@@ -10,7 +10,7 @@ bump: function (count: ref Int) nothing {
 }
 
 show: function (count: readonly Int) nothing {
-    bump(count)
+    bump(ref count)
 }
 
 main: function () nothing {

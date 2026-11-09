@@ -24,24 +24,30 @@ Memory[T]: structure {
 
         result.ptr = MemoryHeader[T] {
             allocator = allocator
-            data = elements_of(result.ptr)
+            data = ref elements_of(ref result.ptr)
         }
     }
 
-    get: function (self: readonly Memory[T], index: Int) ref T => self.get_slice().get(index)
+    /// Element `index`, in place, to read or write; panics unless
+    /// `0 <= index < count`.
+    get: function (self, index: Int) ref T => ref self.get_slice().get(index)
+
+    /// Element `index`, in place, to read; panics unless
+    /// `0 <= index < count`.
+    read: function (self: readonly Memory[T], index: Int) readonly T => ref self.get_slice().read(index)
 
     get_count: function (self: readonly Memory[T]) Int => self.count
 
     /// Every element as an `UnsafeSlice`, which owns and checks nothing,
     /// so it is the way out of a readonly `Memory` too.
-    get_slice: function (self: readonly Memory[T]) UnsafeSlice[T] => UnsafeSlice[T].new(self.ptr.data as ref unknown as ref T, self.count)
+    get_slice: function (self: readonly Memory[T]) UnsafeSlice[T] => UnsafeSlice[T].new(ref self.ptr.data as ref unknown as ref T, self.count)
 
     get_allocator: function (self: readonly Memory[T]) Heap.Allocator => self.ptr.allocator
 
     slice: function (self: readonly Memory[T], range: Range) UnsafeSlice[T] => self.get_slice().slice(range)
 
-    /// A checked view of every element; it follows the memory when it
-    /// resizes, and panics on an access past its new count.
+    /// A checked view that reads every element; it follows the memory
+    /// when it resizes, and panics on an access past its new count.
     view: function (self: readonly Memory[T]) view: MemoryView[T] {
         view = MemoryView[T].counted(self, ref self.count, Range.of(0, self.count))
     }
@@ -51,7 +57,7 @@ Memory[T]: structure {
 
         allocator: Heap.Allocator = self.ptr.allocator
 
-        ptr: ref unknown = self.ptr as ref unknown
+        ptr: ref unknown = ref self.ptr as ref unknown
 
         self.ptr = allocator.reallocate_raw(
             ptr, 
@@ -60,7 +66,7 @@ Memory[T]: structure {
             block_alignment()
         ) as ref MemoryHeader[T]
 
-        self.ptr.data = elements_of(self.ptr)
+        self.ptr.data = ref elements_of(ref self.ptr)
         self.count = new_size
     }
 
@@ -69,7 +75,7 @@ Memory[T]: structure {
         allocator: Heap.Allocator = self.ptr.allocator
 
         allocator.free_raw(
-            self.ptr as ref unknown, 
+            ref self.ptr as ref unknown, 
             block_size(self.count), 
             block_alignment()
         )
@@ -91,7 +97,7 @@ Memory[T]: structure {
         block_alignment: function () Int => if @i_greater_than_u_native(@align_of(T), @align_of(MemoryHeader[T])) then @align_of(T) else @align_of(MemoryHeader[T])
 
         /// The first element of the block at `header`.
-        elements_of: function (header: readonly MemoryHeader[T]) ref T => @ptr_add(header as ref unknown, header_size()) as ref T
+        elements_of: function (header: ref MemoryHeader[T]) ref T => @ptr_add(ref header as ref unknown, header_size()) as ref T
     }
 }
 

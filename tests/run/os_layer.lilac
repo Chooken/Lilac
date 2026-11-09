@@ -48,7 +48,7 @@ handle_of: function (result: Result[Os.Handle, Os.Error], code: @bit32) handle: 
     }
 }
 
-text_ptr: function (text: @byte_buffer) ref unknown => @byte_buffer_ptr(text) as ref unknown
+text_ptr: function (text: @byte_buffer) ref unknown => ref @byte_buffer_ptr(text) as ref unknown
 
 // Exits with `code` when `error` holds one.
 check_none: function (error: Optional[Os.Error], code: @bit32) nothing {
@@ -77,10 +77,10 @@ files: function () nothing {
     check(value_of_64(Os.seek(file, 0x2, .Start), 0x17) == 0x2, 0x18)
     buffer: @array(@bit8, 8) = @array(@bit8, 8) {}
     into: ref @array(@bit8, 8) = ref buffer
-    check(value_of(Os.read(file, into as ref unknown, 0x8), 0x19) == 0x4, 0x1A)
-    check(@array_at(into, 0x0) == 0x63, 0x1B)
-    check(@array_at(into, 0x3) == 0x66, 0x1C)
-    check(value_of(Os.read(file, into as ref unknown, 0x8), 0x1D) == 0x0, 0x1E)
+    check(value_of(Os.read(file, ref into as ref unknown, 0x8), 0x19) == 0x4, 0x1A)
+    check(@array_at(ref into, 0x0) == 0x63, 0x1B)
+    check(@array_at(ref into, 0x3) == 0x66, 0x1C)
+    check(value_of(Os.read(file, ref into as ref unknown, 0x8), 0x1D) == 0x0, 0x1E)
     check_none(Os.close(file), 0x1F)
 
     missing: Result[Os.Handle, Os.Error] = Os.open("os_layer.missing", .Read)
@@ -109,15 +109,15 @@ clocks: function () nothing {
 random: function () nothing {
     bytes: @array(@bit64, 4) = @array(@bit64, 4) {}
     into: ref @array(@bit64, 4) = ref bytes
-    Os.fill_random(into as ref unknown, 0x20)
-    any: @bit64 = @bit_or_64(@bit_or_64(@array_at(into, 0x0), @array_at(into, 0x1)), @bit_or_64(@array_at(into, 0x2), @array_at(into, 0x3)))
+    Os.fill_random(ref into as ref unknown, 0x20)
+    any: @bit64 = @bit_or_64(@bit_or_64(@array_at(ref into, 0x0), @array_at(ref into, 0x1)), @bit_or_64(@array_at(ref into, 0x2), @array_at(ref into, 0x3)))
     check(nonzero(any), 0x40)
 }
 
 pages: function () nothing {
     // Whole pages, zeroed, and the error for a size no address space has.
     size: @bit_native = Os.page_size()
-    pages: ref unknown = Os.map_pages(size).get() else {
+    pages: ref unknown = Os.map_pages(size) else {
         exit(0x53)
         return
     }
@@ -126,8 +126,8 @@ pages: function () nothing {
     match Os.unmap_pages(pages, size) {
         .Some => exit(0x55)
     }
-    match Os.map_pages(0x4000000000000000) {
-        .Ok => exit(0x56)
+    if Os.map_pages(0x4000000000000000) -> mapped: ref unknown {
+        exit(0x56)
     }
 }
 

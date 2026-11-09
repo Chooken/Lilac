@@ -1,0 +1,14 @@
+// expect-error: E082
+// expect-stderr: error[E082]: a readonly reference cannot become a `ref`
+// A cast never makes a readonly reference writable; only a cast through
+// `ref unknown` leaves what it points to unchecked.
+
+using Standard
+
+reads: function (count: readonly Int) nothing {
+    other: ref Int = ref count as ref Int
+}
+
+main: function () nothing {
+    reads(3)
+}

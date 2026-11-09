@@ -24,6 +24,46 @@ impl Checker<'_> {
     /// (`o: Optional[ref T] = .None` in a generic body).
     pub(crate) fn resolve_type(&mut self, ty: &AstType) -> TypeRef {
         let template = self.resolve_syntax(ty);
+        self.instantiate_syntax(template, ty)
+    }
+
+    /// A generic argument written at `ty`, at the environment's arguments.
+    pub(crate) fn generic_argument(&mut self, ty: &AstType) -> TypeRef {
+        let resolved = self.resolve_type(ty);
+        self.refuse_reference_argument(resolved, ty)
+    }
+
+    /// `resolved`, the generic argument written at `ty`, unless it is a
+    /// reference: that is `E010`, for `ref`s of every kind, so a generic
+    /// parameter is always a by-value type and a `ref T` always one
+    /// reference. A structure wrapping the reference passes.
+    fn refuse_reference_argument(&mut self, resolved: TypeRef, ty: &AstType) -> TypeRef {
+        if !resolved.is_ref || resolved.is_error() {
+            return resolved;
+        }
+        let shown = self.show(resolved);
+        self.diags.emit(
+            Diagnostic::error(
+                codes::E010,
+                format!("a generic argument cannot be a reference, found `{shown}`"),
+            )
+            .label(ty.span, true, "a reference")
+            .help("wrap it in a structure with a `ref` field, or own the value through `Shared`"),
+        );
+        TypeRef::ERROR
+    }
+
+    /// [`Checker::resolve_type`] for a slot that declares a reference (a
+    /// local, a capture, a scoped structure's field): `readonly T` is
+    /// allowed ([`Checker::resolve_slot_syntax`]).
+    pub(crate) fn resolve_slot_type(&mut self, ty: &AstType) -> TypeRef {
+        let template = self.resolve_slot_syntax(ty);
+        self.instantiate_syntax(template, ty)
+    }
+
+    /// The resolved `template` of `ty` at the environment's arguments,
+    /// laid out.
+    fn instantiate_syntax(&mut self, template: TypeRef, ty: &AstType) -> TypeRef {
         if template.is_error() {
             return template;
         }
@@ -58,12 +98,12 @@ impl Checker<'_> {
     }
 
     /// Resolves type syntax to a template (parameters stay `Param`).
-    /// `readonly` is a parameter's alone
-    /// ([`Checker::resolve_param_syntax`]): here it is `E082`, and the type
+    /// `readonly` is written only where a reference is declared
+    /// ([`Checker::resolve_slot_syntax`]): here it is `E082`, and the type
     /// recovers as the `ref` it also is.
     pub(crate) fn resolve_syntax(&mut self, ty: &AstType) -> TypeRef {
         if ty.is_readonly {
-            self.readonly_outside_param(ty);
+            self.readonly_misplaced(ty);
         }
         self.resolve_shape(ty)
     }
@@ -100,12 +140,12 @@ impl Checker<'_> {
         let params = func
             .params
             .iter()
-            .map(|slot| self.resolve_param_syntax(&slot.ty))
+            .map(|slot| self.resolve_slot_syntax(&slot.ty))
             .collect();
         let mut slots = |slots: &[lilac_ast::Param]| -> Vec<TypeRef> {
             slots
                 .iter()
-                .map(|slot| self.resolve_syntax(&slot.ty))
+                .map(|slot| self.resolve_slot_syntax(&slot.ty))
                 .collect()
         };
         let returns = slots(&func.returns);
@@ -295,11 +335,12 @@ impl Checker<'_> {
         }
         let mut resolved_args = Vec::with_capacity(declared);
         for arg in args {
-            let arg = self.resolve_syntax(arg);
-            if arg.is_error() {
+            let resolved = self.resolve_syntax(arg);
+            let resolved = self.refuse_reference_argument(resolved, arg);
+            if resolved.is_error() {
                 return TypeRef::ERROR;
             }
-            resolved_args.push(arg);
+            resolved_args.push(resolved);
         }
         let mut resolved = self.type_of_def(def, resolved_args);
         resolved.is_ref = ty.is_ref;
@@ -503,22 +544,27 @@ impl Checker<'_> {
             }
             return Err(error);
         }
+        let nest_root = !defer || self.type_stack.is_empty();
         self.type_states.insert(ty.id, TypeState::Active);
         self.type_stack.push(ty.id);
         self.type_counts.insert(def, count);
         let mark = self.deferred_refs.len();
         let laid_out = self.lay_out_active(ty, def, &args, span);
         // A `ref`'s referent never shapes this layout, so it is laid out
-        // after it: laying it out inside would find this type's own field
-        // types unfinished (`Holder { a: Optional[ref Node] }` laying out
-        // `Node`, whose `Optional[ref Node]` is still `Active`) and call
-        // them a cycle. This type stays on the stack meanwhile, so a type
-        // that grows through a `ref` still meets `MAX_RECURSION`. A
-        // referent's own error is its own: this type's layout stands.
-        let deferred = self.deferred_refs.split_off(mark);
-        if laid_out.is_ok() {
-            for (referent, at) in deferred {
-                let _ = self.ensure(referent, at, false);
+        // after the whole by-value nest holding the `ref`: laying it out
+        // inside would find that nest's field types unfinished (`Holder {
+        // a: Optional[NodeRef] }` laying out `Node`, whose
+        // `Optional[NodeRef]` is still `Active`) and call them a cycle.
+        // The nest's outermost type (`nest_root`) stays on the stack
+        // meanwhile, so a type that grows through a `ref` still meets
+        // `MAX_RECURSION`. A referent's own error is its own: this type's
+        // layout stands.
+        if nest_root {
+            let deferred = self.deferred_refs.split_off(mark);
+            if laid_out.is_ok() {
+                for (referent, at) in deferred {
+                    let _ = self.ensure(referent, at, false);
+                }
             }
         }
         self.type_stack.pop();
@@ -663,6 +709,8 @@ impl Checker<'_> {
         }
         let mut fields = Vec::with_capacity(slots.len());
         let mut spans = Vec::with_capacity(slots.len());
+        // A scoped structure is a view: its fields may be readonly.
+        let scoped = self.res.def(def).scoped;
         for slot in slots {
             let field = self.res.def(slot);
             let name = field.name.clone();
@@ -671,7 +719,11 @@ impl Checker<'_> {
                 continue;
             };
             let ty = ty.clone();
-            let resolved = self.slot_type(&ty, failed);
+            let resolved = if scoped && !failed {
+                self.resolve_slot_type(&ty)
+            } else {
+                self.slot_type(&ty, failed)
+            };
             failed |= resolved.is_error();
             fields.push((name, resolved));
             spans.push(span);
@@ -815,11 +867,17 @@ impl Checker<'_> {
                 DefKind::Object | DefKind::Enum => {
                     // Templates: resolve field syntax once so unknown names
                     // are reported even when the type is never instantiated.
+                    // A scoped structure's fields may be readonly.
                     let env = self.env_of(id, Vec::new(), None);
                     let slots = def.slots.clone();
+                    let scoped = def.scoped;
                     self.with_env(env, |c| {
                         for slot in slots {
                             match &c.res.def(slot).kind {
+                                DefKind::Field(ty) if scoped => {
+                                    let ty = ty.clone();
+                                    let _ = c.resolve_slot_syntax(&ty);
+                                }
                                 DefKind::Field(ty) | DefKind::Variant(Some(ty)) => {
                                     let ty = ty.clone();
                                     let _ = c.resolve_syntax(&ty);

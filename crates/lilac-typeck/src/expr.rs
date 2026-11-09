@@ -22,7 +22,7 @@ use crate::body::{local_expr, FnCx};
 use crate::calls::Called;
 use crate::literals::is_foldable_literal;
 use crate::paths::{path_expr, path_tail, shadowed_alias_note};
-use crate::readonly::is_readonly_place;
+use crate::readonly::{is_readonly_place, Slot};
 use crate::reflect::{stand_in_field, Assumption};
 use crate::sigs::{BINARY_HOOKS, EQL_HOOK, NEGATE_HOOK};
 use crate::{Checker, Env, Requirement};
@@ -69,13 +69,26 @@ impl Naming<'_> {
 
 impl Checker<'_> {
     /// Checks an expression; `expected` guides literals, tags and generic
-    /// argument inference (it never converts by itself: see `coerce`).
+    /// argument inference (it never converts by itself: see `coerce`). A
+    /// `ref` variable, field or call result stands for what it points to
+    /// ([`Checker::implicit_deref`]); `ref` reaches the reference.
     pub(crate) fn check_expr(
         &mut self,
         fcx: &mut FnCx,
         expr: &Expr,
         expected: Option<TypeId>,
     ) -> HirExpr {
+        let value = self.check_named(fcx, expr, expected);
+        if let Expr::RefOf { .. } = expr {
+            // `ref r` is the reference itself.
+            return value;
+        }
+        self.implicit_deref(value)
+    }
+
+    /// [`Checker::check_expr`] before a reference it names is read
+    /// through.
+    fn check_named(&mut self, fcx: &mut FnCx, expr: &Expr, expected: Option<TypeId>) -> HirExpr {
         match expr {
             Expr::Ident(name, span) => self.check_ident(fcx, name, *span),
             Expr::Tag(name, span) => self.check_tag(fcx, name, *span, expected),
@@ -224,7 +237,7 @@ impl Checker<'_> {
         if want.is_ref {
             if expr.ty.is_ref && expr.ty.id == want.id {
                 if expr.ty.is_readonly {
-                    self.readonly_as_ref(None, &expr, want_span);
+                    self.readonly_into_ref(&expr, want_span);
                     return HirExpr::poison(expr.span);
                 }
                 return expr;
@@ -238,9 +251,8 @@ impl Checker<'_> {
                     kind: HirExprKind::Retype(Box::new(expr)),
                 };
             }
-            let span = expr.span;
-            self.mismatch(want, expr.ty, want_span, span);
-            return HirExpr::poison(span);
+            self.ref_mismatch(want, &expr, want_span);
+            return HirExpr::poison(expr.span);
         }
         // A format slot: a literal is a format, and so is any one value.
         if let Some(writer) = self.format_writer(want.id) {
@@ -276,6 +288,22 @@ impl Checker<'_> {
             &[expr.ty.id, want.id],
         );
         HirExpr::poison(expr.span)
+    }
+
+    /// A mismatch for `value` given to a `want` slot that is a `ref`: a
+    /// place of the type gets a fix writing `ref` before it, since a `ref`
+    /// variable reads as what it points to and is passed with `ref`.
+    pub(crate) fn ref_mismatch(&mut self, want: TypeRef, value: &HirExpr, want_span: Span) {
+        let span = value.span;
+        let mut diagnostic = self.mismatch_diagnostic(want, value.ty, want_span, span);
+        if !value.ty.is_ref && value.ty.id == want.id && value.is_place() {
+            diagnostic = diagnostic.fix(
+                Span::new(span.lo.0, span.lo.0, span.file),
+                "ref ",
+                "write `ref` to pass a reference to it",
+            );
+        }
+        self.emit_mismatch(diagnostic, want, value.ty);
     }
 
     /// Names the methods of `from`'s type that take only `self` and give a
@@ -374,6 +402,26 @@ impl Checker<'_> {
                 rest: Vec::new(),
             },
         })
+    }
+
+    /// `*expr` when `expr` names a reference: a `ref` local, parameter,
+    /// field, global or call result stands for what it points to wherever
+    /// it is named (`r + 3`, `twice(r)`, `r = 5`), and only `ref r` is the
+    /// reference ([`Checker::check_ref_of`] takes the `*` off again). Never
+    /// through an opaque reference, which has nothing to read.
+    pub(crate) fn implicit_deref(&self, expr: HirExpr) -> HirExpr {
+        let named = matches!(
+            expr.kind,
+            HirExprKind::Local(_)
+                | HirExprKind::Field { .. }
+                | HirExprKind::Call { .. }
+                | HirExprKind::Global(_)
+                | HirExprKind::Assumed { .. }
+        );
+        if !named {
+            return expr;
+        }
+        self.auto_deref(expr)
     }
 
     /// `*expr` when `expr` is a reference, never through an opaque one
@@ -545,9 +593,9 @@ impl Checker<'_> {
         }
         let mut args = type_args;
         for arg in given {
-            let arg = self.resolve_type(arg);
+            let arg = self.generic_argument(arg);
             if arg.is_error() {
-                // `resolve_type` reported it.
+                // `generic_argument` reported it.
                 return HirExpr::poison(span);
             }
             args.push(arg);
@@ -696,15 +744,18 @@ impl Checker<'_> {
             Expr::Ident(name, span) => {
                 if let Some(local) = fcx.lookup(name) {
                     self.record_local_use(fcx, local, *span);
-                    return Ok(local_expr(local, fcx.ty(local), *span));
+                    let local = local_expr(local, fcx.ty(local), *span);
+                    return Ok(self.implicit_deref(local));
                 }
                 let item = self.check_name(fcx, name, *span, Naming::PLACE);
-                self.item_place(item, name)
+                let item = self.item_place(item, name)?;
+                Ok(self.implicit_deref(item))
             }
             Expr::Member { obj, field, span } => {
                 if let Some((path, span)) = self.qualified_name(fcx, expr) {
                     let item = self.check_name(fcx, &path, span, Naming::PLACE);
-                    return self.item_place(item, &path);
+                    let item = self.item_place(item, &path)?;
+                    return Ok(self.implicit_deref(item));
                 }
                 // `Type.NAME`: a constant or variant, never a place.
                 if let Some(receiver) = self.static_receiver(fcx, obj) {
@@ -721,15 +772,19 @@ impl Checker<'_> {
                     return Ok(HirExpr::poison(*span));
                 }
                 let shadowed = self.shadowed_alias(fcx, &base);
-                Ok(self.field_access(fcx, base, field, *span, None, false, shadowed))
+                let field = self.field_access(fcx, base, field, *span, None, false, shadowed);
+                Ok(self.implicit_deref(field))
             }
             Expr::Call { span, .. } => {
                 let call = self.check_expr(fcx, expr, None);
                 if call.ty.is_error() {
                     return Ok(call);
                 }
+                // What the returned `ref` points to (read through already).
+                if let HirExprKind::Deref(_) = call.kind {
+                    return Ok(call);
+                }
                 if call.ty.is_ref && !self.types.is_opaque_ref(call.ty) {
-                    // What the returned `ref` points to.
                     return Ok(self.auto_deref(call));
                 }
                 let label = if call.ty.is_ref {
@@ -1201,6 +1256,14 @@ impl Checker<'_> {
         if let HirExprKind::FuncRef(_) = place.kind {
             return HirExpr { span, ..place };
         }
+        // `ref r` of a `ref` variable (or field, or call) is the reference
+        // it holds, never a reference to it.
+        if let HirExprKind::Deref(_) = place.kind {
+            return HirExpr {
+                span,
+                ..crate::readonly::borrow(place)
+            };
+        }
         if place.ty.is_ref {
             let mut diagnostic = Diagnostic::error(codes::E010, "cannot take `ref` of a reference")
                 .label(
@@ -1258,9 +1321,26 @@ impl Checker<'_> {
                 }
                 self.no_bound_method(&base, field, *span)?;
                 let shadowed = self.shadowed_alias(fcx, &base);
-                Ok(self.field_access(fcx, base, field, *span, None, false, shadowed))
+                let field = self.field_access(fcx, base, field, *span, None, false, shadowed);
+                Ok(self.implicit_deref(field))
             }
             Expr::Ident(..) => self.check_place(fcx, value),
+            // What a call's returned `ref` points to.
+            Expr::Call { span, .. } => {
+                let call = self.check_expr(fcx, value, None);
+                if call.ty.is_error() || matches!(call.kind, HirExprKind::Deref(_)) {
+                    return Ok(call);
+                }
+                let label = if call.ty.is_ref {
+                    "this call returns an opaque `ref`, which is already an address"
+                } else {
+                    "this call returns a value, which has no address"
+                };
+                Err(self.diags.emit(
+                    Diagnostic::error(codes::E010, "cannot take `ref` of a call's result")
+                        .label(*span, true, label),
+                ))
+            }
             Expr::TypeApp(ty) => Ok(self.check_type_app(fcx, ty, true)),
             Expr::Instance {
                 callee,
@@ -1435,15 +1515,15 @@ impl Checker<'_> {
             if value.ty.is_ref
                 && (value.ty.id == unknown || target.id == unknown || value.ty.id == target.id)
             {
-                // A cast to its own type stays readonly; through `ref
-                // unknown` is the explicit way out (refs are sharp).
-                let ty = if value.ty.id == target.id {
-                    target.with_readonly(value.ty.is_readonly)
-                } else {
-                    target
-                };
+                // A readonly reference is never cast to a `ref` of its own
+                // type; through `ref unknown` is the explicit way out
+                // (refs are sharp).
+                if value.ty.is_readonly && value.ty.id == target.id {
+                    self.readonly_into_ref(&value, target_ty.span);
+                    return HirExpr::poison(span);
+                }
                 return HirExpr {
-                    ty,
+                    ty: target,
                     span,
                     kind: HirExprKind::Retype(Box::new(value)),
                 };
@@ -1462,7 +1542,19 @@ impl Checker<'_> {
                 );
                 return HirExpr::poison(span);
             }
-            self.mismatch(target, value.ty, target_ty.span, span);
+            let mut diagnostic = self.mismatch_diagnostic(target, value.ty, target_ty.span, span);
+            let fits = target.id == unknown || value.ty.id == target.id;
+            if fits && !value.ty.is_ref && value.is_place() {
+                // A `ref` variable reads as what it points to: `ref r` is
+                // the reference to cast.
+                let at = value.span;
+                diagnostic = diagnostic.fix(
+                    Span::new(at.lo.0, at.lo.0, at.file),
+                    "ref ",
+                    "write `ref` to cast a reference to it",
+                );
+            }
+            self.emit_mismatch(diagnostic, target, value.ty);
             return HirExpr::poison(span);
         }
         let value = self.check_expr(fcx, operand, Some(target.id));
@@ -1582,9 +1674,8 @@ impl Checker<'_> {
             self.readonly_operand(operand, hook, "operand", span);
             return Ok(HirExpr::poison(span));
         }
-        let readonly = args.iter().any(|arg| arg.ty.is_readonly);
         Ok(HirExpr {
-            ty: sig.returns[0].with_readonly(readonly),
+            ty: sig.returns[0],
             span,
             kind: HirExprKind::Call {
                 callee,
@@ -2069,14 +2160,9 @@ impl Checker<'_> {
             }
             let want = layout[index].1;
             let value = self.check_expr(fcx, &field.value, Some(want.id));
-            // A view of a readonly value is an ordinary view: a scoped
-            // structure's `ref` field takes a readonly one.
-            let want = if self.is_scoped(object.id) {
-                want.with_readonly(value.ty.is_readonly)
-            } else {
-                want
-            };
-            let value = self.coerce(value, want, field.span);
+            // A scoped structure's `readonly` field takes a reference or a
+            // place; a `ref` one never takes a readonly reference.
+            let value = self.hold(value, want, field.span, Slot::Field);
             failed |= value.ty.is_error();
             values[index] = Some(value);
         }

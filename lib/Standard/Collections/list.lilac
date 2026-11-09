@@ -12,6 +12,18 @@ List[T]: structure {
     private {
         data: Memory[T]
         count: Int
+
+        /// Panics unless `0 <= index < count`.
+        check_index: function (self: readonly List[T], index: Int) nothing {
+
+            if index >= self.count {
+                @panic($"Tried to get index {index} when the list only has {self.count}")
+            }
+
+            if index < 0 {
+                @panic($"Tried to get index {index} indexes must be non negative.")
+            }
+        }
     }
 
     /// An empty list over the default allocator. Nothing is allocated
@@ -37,31 +49,31 @@ List[T]: structure {
         capacity = self.data.get_count()
     } 
 
-    /// Element `index`, in place; panics unless `0 <= index < count`. The
-    /// reference lasts until the list next grows, shrinks or shifts its
-    /// elements.
-    get: function (self: readonly List[T], index: Int) value: ref T {
-
-        if index >= self.count {
-            @panic($"Tried to get index {index} when the list only has {self.count}")
-        }
-
-        if index < 0 {
-            @panic($"Tried to get index {index} indexes must be non negative.")
-        }
-
-        value = self.data.get(index)
+    /// Element `index`, in place, to read or write; panics unless
+    /// `0 <= index < count`. The reference lasts until the list next
+    /// grows, shrinks or shifts its elements.
+    get: function (self, index: Int) value: ref T {
+        self.check_index(index)
+        value = ref self.data.get(index)
     }
 
-    /// A checked view of the elements. It reads through the list, so it
-    /// sees the elements move when the list grows, and an access past the
-    /// list's count (after it shrinks) panics.
+    /// Element `index`, in place, to read; panics unless
+    /// `0 <= index < count`. The reference lasts until the list next
+    /// grows, shrinks or shifts its elements.
+    read: function (self: readonly List[T], index: Int) value: readonly T {
+        self.check_index(index)
+        value = ref self.data.read(index)
+    }
+
+    /// A checked view that reads the elements. It reads through the list,
+    /// so it sees the elements move when the list grows, and an access
+    /// past the list's count (after it shrinks) panics.
     view: function (self: readonly List[T]) view: MemoryView[T] {
         view = MemoryView[T].counted(ref self.data, ref self.count, Range.of(0, self.count))
     }
 
-    /// A checked view of the elements `range` covers; panics unless it
-    /// lies inside `0..count`.
+    /// A checked view that reads the elements `range` covers; panics
+    /// unless it lies inside `0..count`.
     view_range: function (self: readonly List[T], range: Range) view: MemoryView[T] {
         view = MemoryView[T].counted(ref self.data, ref self.count, range)
     }
@@ -78,7 +90,7 @@ List[T]: structure {
             self.grow()
         }
 
-        @write(self.data.get(self.count), value)
+        @write(ref self.data.get(self.count), value)
 
         self.count += 1
     }
@@ -137,7 +149,7 @@ List[T]: structure {
             move_slice.move_to(self.data.get_slice(), index + 1)
         }
 
-        @write(self.data.get(index), value)
+        @write(ref self.data.get(index), value)
 
         self.count += 1
     }
@@ -153,11 +165,11 @@ List[T]: structure {
 
         self.count -= 1
 
-        item: ref T = self.data.get(self.count)
+        item: ref T = ref self.data.get(self.count)
 
-        value = .Some(@read(item))
+        value = .Some(@read(ref item))
 
-        @memset(item as ref unknown, 0x0, @size_of(T))
+        @memset(ref item as ref unknown, 0x0, @size_of(T))
     }
 
     /// Drops the element at `index` and shifts the ones after it down by
@@ -172,8 +184,8 @@ List[T]: structure {
             @panic($"Tried to remove index {index} indexes must be non negative.")
         }
 
-        value: ref T = self.data.get(index)
-        @drop(value)
+        value: ref T = ref self.data.get(index)
+        @drop(ref value)
 
         if index != self.count - 1 {
             move_slice: UnsafeSlice[T] = self.data.slice(Range.of(index + 1, self.count))
@@ -181,7 +193,7 @@ List[T]: structure {
         }
 
         self.count -= 1
-        @memset(self.data.get(self.count) as ref unknown, 0x0, @size_of(T))
+        @memset(ref self.data.get(self.count) as ref unknown, 0x0, @size_of(T))
     }
 
     /// Drops the elements `range` covers and shifts the ones after it
@@ -205,8 +217,8 @@ List[T]: structure {
 
         loop if index < range.max() {
 
-            value: ref T = self.data.get(index)
-            @drop(value)
+            value: ref T = ref self.data.get(index)
+            @drop(ref value)
             index += 1
 
         }
@@ -217,7 +229,7 @@ List[T]: structure {
         }
 
         self.count -= range.length()
-        @memset(self.data.get(self.count) as ref unknown, 0x0, @size_of(T) * range.length())
+        @memset(ref self.data.get(self.count) as ref unknown, 0x0, @size_of(T) * range.length())
     }
 
     /// Replaces the elements `range` covers (dropped) with copies of
@@ -244,8 +256,8 @@ List[T]: structure {
         index: Int = range.min()
 
         loop if index < range.max() {
-            value: ref T = self.data.get(index)
-            @drop(value)
+            value: ref T = ref self.data.get(index)
+            @drop(ref value)
             index += 1
         }
 
@@ -259,7 +271,7 @@ List[T]: structure {
         }
 
         if total < self.count {
-            @memset(self.data.get(total) as ref unknown, 0x0, @size_of(T) * (self.count - total))
+            @memset(ref self.data.get(total) as ref unknown, 0x0, @size_of(T) * (self.count - total))
         }
 
         self.count = total
@@ -309,8 +321,8 @@ List[T]: structure {
 
         loop if index < self.count {
 
-            value: ref T = self.data.get(index)
-            @drop(value)
+            value: ref T = ref self.data.get(index)
+            @drop(ref value)
             index += 1
 
         }

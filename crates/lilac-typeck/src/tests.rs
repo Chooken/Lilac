@@ -1089,7 +1089,7 @@ fn as_cast_ref_to_nonref_is_e010() {
     // `ref T as T` is not the §6 exception (ref-to-ref only): a `ref`
     // never silently becomes a non-`ref` value, so this is `E010`.
     let diags =
-        check_src("main: function (p: ref @bit8) nothing {\n    q: @bit8 = p as @bit8\n}\n");
+        check_src("main: function (p: ref @bit8) nothing {\n    q: @bit8 = ref p as @bit8\n}\n");
     assert!(has_code(&diags, "E010"), "{diags:?}");
     assert!(!has_code(&diags, "E043"), "{diags:?}");
 }
@@ -1789,7 +1789,7 @@ fn a_format_where_it_cannot_live_is_e072() {
         ("out", "make: function () text: @format_args(Out) {\n    text = \"\"\n}\n\nmain: function () nothing {}\n"),
         ("global", "text: @format_args(Out)\n\nmain: function () nothing {}\n"),
         ("store through ref", "put: function (to: ref @format_args(Out), from: @format_args(Out)) nothing {\n    to = from\n}\n\nmain: function () nothing {}\n"),
-        ("@write", "put: function (to: ref @format_args(Out), from: @format_args(Out)) nothing {\n    @write(to, from)\n}\n\nmain: function () nothing {}\n"),
+        ("@write", "put: function (to: ref @format_args(Out), from: @format_args(Out)) nothing {\n    @write(ref to, from)\n}\n\nmain: function () nothing {}\n"),
         ("temporary assigned", "main: function () nothing {\n    x: @format_args(Out) = \"\"\n    x = $\"{number()}\"\n}\n"),
         ("temporary in an arm", "main: function () nothing {\n    n: @bit32 = 0x1\n    x: @format_args(Out) = if n == 0x1 then $\"{number()}\" else \"\"\n}\n"),
     ] {
@@ -2654,15 +2654,15 @@ fn self_containing_type_is_e053() {
 }
 
 /// A `ref`'s referent is laid out after the type holding the `ref`, so a
-/// type first met inside another (`Opt[ref Node]` in `Holder`) is finished
-/// before `Node`'s own `Opt[ref Node]` field needs it: no false `E053`. A
+/// type first met inside another (`Opt[To]` in `Holder`) is finished
+/// before `Node`'s own `Opt[To]` field needs it: no false `E053`. A
 /// type that grows through a `ref` still stops at `E051`, and a referent's
 /// own error is still reported.
 #[test]
 fn ref_referents_are_laid_out_after_their_holder() {
     let opt = "Opt[T]: either {\n    Some: T\n    None\n}\n";
     let src = format!(
-        "{opt}Holder: structure {{\n    free: Opt[ref Node]\n}}\nNode: structure {{\n    next: Opt[ref Node]\n}}\nmain: function () nothing {{\n}}\n"
+        "{opt}To: structure {{\n    node: ref Node\n}}\nHolder: structure {{\n    free: Opt[To]\n}}\nNode: structure {{\n    next: Opt[To]\n}}\nmain: function () nothing {{\n}}\n"
     );
     assert!(!check_src(&src).has_errors(), "{src}");
     let growing =
@@ -2708,7 +2708,7 @@ fn atomics_check_orderings_and_widths() {
 #[test]
 fn arrays_check_elements_lengths_and_operands() {
     let ok = check_src(
-        "Box: structure {\n    items: @array(@bit32, 0x4)\n}\n\nmain: function () nothing {\n    b: Box { items = @array(@bit32, 4) {} }\n    slot: ref @bit32 = @array_at(ref b.items, 0x1)\n    n: @bit_native = @array_len(b.items)\n}\n",
+        "Box: structure {\n    items: @array(@bit32, 0x4)\n}\n\nmain: function () nothing {\n    b: Box { items = @array(@bit32, 4) {} }\n    slot: ref @bit32 = ref @array_at(ref b.items, 0x1)\n    n: @bit_native = @array_len(b.items)\n}\n",
     );
     assert!(ok.diagnostics().is_empty(), "{ok:?}");
     let errors = [
@@ -2721,7 +2721,7 @@ fn arrays_check_elements_lengths_and_operands() {
         // An array literal has no fields.
         "main: function () nothing {\n    a: @array(@bit8, 2) { x = 0x1 }\n}\n",
         // `@array_at` needs a `ref` array; `@array_len` an array.
-        "main: function () nothing {\n    a: @array(@bit8, 2) {}\n    b: ref @bit8 = @array_at(a, 0x0)\n}\n",
+        "main: function () nothing {\n    a: @array(@bit8, 2) {}\n    b: ref @bit8 = ref @array_at(a, 0x0)\n}\n",
         "main: function () nothing {\n    a: @bit8 = 0x1\n    n: @bit_native = @array_len(a)\n}\n",
     ];
     for src in errors {
@@ -2876,10 +2876,10 @@ fn unused_generic_constant_index_out_of_bounds_is_e037() {
     let diags = check_src(
         "LIMIT: @bit_native => 0x9\n\
          bad[T]: function (x: T) nothing {\n    a: @array(T, 4) = @array(T, 4) {}\n    \
-         b: ref T = @array_at(ref a, 0x4)\n    c: ref T = @array_at(ref a, LIMIT)\n    \
-         d: ref T = @array_at(ref a, 0x3)\n}\n\
+         b: ref T = ref @array_at(ref a, 0x4)\n    c: ref T = ref @array_at(ref a, LIMIT)\n    \
+         d: ref T = ref @array_at(ref a, 0x3)\n}\n\
          runtime[T]: function (x: T, flag: @bit8) nothing {\n    a: @array(T, 4) = @array(T, 4) {}\n    \
-         if flag {\n        b: ref T = @array_at(ref a, 0x5)\n    }\n}\n\
+         if flag {\n        b: ref T = ref @array_at(ref a, 0x5)\n    }\n}\n\
          main: function () nothing {\n}\n",
     );
     assert_eq!(
@@ -2899,7 +2899,7 @@ fn unused_generic_index_under_a_possibly_constant_condition_is_skipped() {
     let diags = check_src(
         "guarded[T]: function (x: T) nothing {\n    a: @array(T, 4) = @array(T, 4) {}\n    \
          if @i_greater_than_u_native(@size_of(T), 0x8) {\n        \
-         b: ref T = @array_at(ref a, 0x7)\n    }\n}\n\
+         b: ref T = ref @array_at(ref a, 0x7)\n    }\n}\n\
          main: function () nothing {\n}\n",
     );
     assert!(!diags.has_errors(), "{:?}", messages(&diags));
@@ -3893,10 +3893,10 @@ fn bare_function_type_reports_once() {
 fn template_tags_of_enums_over_parameters() {
     let opt = "Opt[T]: either {\n    None\n    Some: T\n}\n";
     let src = format!(
-        "{opt}Holder[T]: structure {{\n    data: Opt[ref T]\n    make: function () h: Holder[T] {{\n        h = Holder[T] {{ data = .None }}\n    }}\n}}\nf[T]: function () nothing {{\n    a: Opt[T] = .None\n    b: Opt[ref T] = .None\n    match b {{\n        .None => {{}}\n    }} else {{}}\n}}\nmain: function () nothing {{}}\n"
+        "{opt}To[T]: structure {{\n    target: ref T\n}}\nHolder[T]: structure {{\n    data: Opt[To[T]]\n    make: function () h: Holder[T] {{\n        h = Holder[T] {{ data = .None }}\n    }}\n}}\nf[T]: function () nothing {{\n    a: Opt[T] = .None\n    b: Opt[To[T]] = .None\n    match b {{\n        .None => {{}}\n    }} else {{}}\n}}\nmain: function () nothing {{}}\n"
     );
     assert!(!check_src(&src).has_errors(), "{src}");
-    let src = format!("{opt}f[T]: function () nothing {{\n    a: Opt[ref T] = .Nnoe\n}}\nmain: function () nothing {{}}\n");
+    let src = format!("{opt}f[T]: function () nothing {{\n    a: Opt[T] = .Nnoe\n}}\nmain: function () nothing {{}}\n");
     assert_eq!(codes_of(&check_src(&src)), ["E021"], "{src}");
 }
 
@@ -3986,7 +3986,7 @@ main: function () nothing {{}}
     }
 }
 
-const SCOPED_PRELUDE: &str = "Data: structure {\n    value: @bit32\n}\n\nView: scoped structure {\n    data: ref Data\n}\n\nmake: function (data: ref Data) view: View {\n    view = View { data = data }\n}\n\n";
+const SCOPED_PRELUDE: &str = "Data: structure {\n    value: @bit32\n}\n\nView: scoped structure {\n    data: ref Data\n}\n\nmake: function (data: ref Data) view: View {\n    view = View { data = ref data }\n}\n\n";
 
 fn check_scoped(body: &str) -> Diags {
     check_src(&format!("{SCOPED_PRELUDE}{body}"))
@@ -4000,7 +4000,7 @@ fn a_scoped_value_where_it_cannot_live_is_e072() {
         ("array", "main: function () nothing {\n    x: @array(View, 2) = @array(View, 2) {}\n}\n", "E072"),
         ("global", "kept: View\n\nmain: function () nothing {}\n", "E072"),
         ("store through ref", "put: function (to: ref View, from: View) nothing {\n    to = from\n}\n\nmain: function () nothing {}\n", "E072"),
-        ("@write", "put: function (to: ref View, from: View) nothing {\n    @write(to, from)\n}\n\nmain: function () nothing {}\n", "E072"),
+        ("@write", "put: function (to: ref View, from: View) nothing {\n    @write(ref to, from)\n}\n\nmain: function () nothing {}\n", "E072"),
         ("generic instance", "Wrap[T]: structure {\n    value: T\n}\n\nmain: function () nothing {\n    d: Data = Data { value = 0x1 }\n    w: Wrap[View] = Wrap[View] { value = make(ref d) }\n}\n", "E072"),
     ] {
         let diags = check_scoped(src);
@@ -4043,7 +4043,7 @@ fn a_scoped_value_that_outlives_what_it_borrows_is_e080() {
 fn a_scoped_value_may_borrow_what_outlives_it() {
     let diags = check_scoped(&format!(
         "{SCOPED_PAIR}\
-         pass: function (d: ref Data) view: View {{\n    view = make(d)\n}}\n\n\
+         pass: function (d: ref Data) view: View {{\n    view = make(ref d)\n}}\n\n\
          chain: function (view: View) out: View {{\n    out = again(view)\n}}\n\n\
          main: function () nothing {{\n    a: Data = Data {{ value = 0x1 }}\n    v: View = make(ref a)\n    loop {{\n        b: Data = Data {{ value = 0x2 }}\n        w: View = make(ref b)\n        w = v\n        break\n    }}\n    p: Pair = Pair {{ first = v }}\n    p.set(make(ref a))\n    n: @bit32 = v.data.value\n    moved: Data = @move(a)\n}}\n"
     ));

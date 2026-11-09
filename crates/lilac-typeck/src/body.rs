@@ -20,7 +20,7 @@ use lilac_span::Span;
 use lilac_ty::{Builtin, FuncSig, TypeId, TypeRef};
 
 use crate::calls::Called;
-use crate::readonly::{is_readonly_place, is_readonly_value};
+use crate::readonly::{is_readonly_place, is_readonly_value, Slot};
 use crate::reflect::Assumption;
 use crate::sigs::leading;
 use crate::sink::has_error;
@@ -41,9 +41,6 @@ pub(crate) struct FnCx {
     /// Named results, and parameters of a function without a body: names
     /// only its signature has ([`LocalKind::Signature`]).
     pub signature_only: HashSet<LocalId>,
-    /// Out locals: a `ref` one may be rebound to a readonly reference,
-    /// since the caller's result is readonly again (`readonly.rs`).
-    pub outs: HashSet<LocalId>,
     /// `loop` nesting depth.
     pub loops: u32,
     /// The span of the call a guard or capture `if` is checking: the one
@@ -73,7 +70,6 @@ impl FnCx {
             local_scopes: Vec::new(),
             params: HashSet::new(),
             signature_only: HashSet::new(),
-            outs: HashSet::new(),
             loops: 0,
             handled: None,
             fail_flag: None,
@@ -209,6 +205,18 @@ fn bind_call_refs(fcx: &mut FnCx, place: HirExpr, out: &mut Vec<HirStmt>) -> Hir
     HirExpr { ty, span, kind }
 }
 
+/// Whether `place` is a `ref` variable a `*` reads through: a local, a
+/// field or a global, which `r = ref place` rebinds.
+fn is_variable(place: &HirExpr) -> bool {
+    matches!(
+        place.kind,
+        HirExprKind::Local(_)
+            | HirExprKind::Field { .. }
+            | HirExprKind::Global(_)
+            | HirExprKind::Assumed { base: Some(_), .. }
+    )
+}
+
 /// A hidden local moved out (it is never read again).
 pub(crate) fn moved_local(id: LocalId, ty: TypeRef, span: Span) -> HirExpr {
     HirExpr {
@@ -311,7 +319,6 @@ impl Checker<'_> {
             .zip(&sig.returns)
             .map(|(param, ty)| slot(self, &mut fcx, param, *ty, false))
             .collect();
-        fcx.outs.extend(returns.iter().copied());
         let failure = match (&decl.failures, sig.returns.get(returns.len())) {
             (Some(_), Some(ty)) => {
                 let flag = fcx.hidden(*ty, span);
@@ -371,9 +378,7 @@ impl Checker<'_> {
         };
         let ty = fcx.ty(*out);
         let value = self.check_expr(fcx, expr, Some(ty.id));
-        // A `ref` out may hand back a readonly reference (`readonly.rs`).
-        let want = ty.with_readonly(value.ty.is_readonly);
-        let value = self.coerce(value, want, span);
+        let value = self.hold(value, ty, span, Slot::Out);
         HirBlock {
             stmts: vec![HirStmt::Assign {
                 place: local_expr(*out, ty, span),
@@ -480,15 +485,13 @@ impl Checker<'_> {
             } => {
                 let declared = match value {
                     Expr::Construct { function, .. } => self.construct_type(ty, function),
-                    _ => self.resolve_type(ty),
+                    _ => self.resolve_slot_type(ty),
                 };
                 // A declared type that failed stays the expectation: an error
                 // type, so a tag or literal does not ask for one.
                 let expected = Some(declared.id);
                 let value_hir = self.check_expr(fcx, value, expected);
-                // A `ref` local given a readonly reference holds one.
-                let declared = declared.with_readonly(value_hir.ty.is_readonly);
-                let mut value_hir = self.coerce(value_hir, declared, ty.span);
+                let mut value_hir = self.hold(value_hir, declared, ty.span, Slot::Variable);
                 self.extend_holes(fcx, &mut value_hir, out);
                 let local = self.declare(fcx, name, declared, *span);
                 out.push(HirStmt::Let {
@@ -676,13 +679,14 @@ impl Checker<'_> {
         self.assign_checked(fcx, place, result, target.span(), span, out);
     }
 
-    /// Stores a checked value into a checked place: through a `ref` place
-    /// unless the value is one or the place is opaque (`ref unknown`, a
-    /// function reference: assigning one rebinds it), converted to the
-    /// place's type.
+    /// Stores a checked value into a checked place. A `ref` variable (a
+    /// local, an out, a field) is named as what it points to, so `r =
+    /// value` writes there and `r = ref place` rebinds `r` (the value is
+    /// a reference). An opaque reference is the place itself. The value
+    /// is converted to the place's type.
     ///
-    /// A place reached through a readonly reference is `E082`. A `ref` out
-    /// or a readonly local may be rebound to a readonly reference.
+    /// A place reached through a readonly reference is `E082`; a `ref`
+    /// local or out is never rebound to one (`readonly.rs`).
     fn assign_checked(
         &mut self,
         fcx: &FnCx,
@@ -692,6 +696,14 @@ impl Checker<'_> {
         span: Span,
         out: &mut Vec<HirStmt>,
     ) {
+        let place = match place.kind {
+            HirExprKind::Deref(inner) if is_variable(&inner) && value_hir.ty.is_ref => *inner,
+            kind => HirExpr {
+                ty: place.ty,
+                span: place.span,
+                kind,
+            },
+        };
         let through = !value_hir.ty.is_ref && !self.types.is_opaque_ref(place.ty);
         let (place, want) = if place.ty.is_ref && through {
             let ty = place.ty.deref();
@@ -711,13 +723,7 @@ impl Checker<'_> {
             self.readonly_assign(fcx, &place);
             return;
         }
-        let want = match place.kind {
-            HirExprKind::Local(id) if fcx.outs.contains(&id) => {
-                want.with_readonly(value_hir.ty.is_readonly)
-            }
-            _ => want,
-        };
-        let value_hir = self.coerce(value_hir, want, target_span);
+        let value_hir = self.hold(value_hir, want, target_span, Slot::Variable);
         let through_ref = matches!(
             place.kind,
             HirExprKind::Deref(_) | HirExprKind::Assumed { .. }
@@ -784,7 +790,10 @@ impl Checker<'_> {
         span: Span,
         out: &mut Vec<HirStmt>,
     ) {
-        let declared: Vec<TypeRef> = bindings.iter().map(|b| self.resolve_type(&b.ty)).collect();
+        let declared: Vec<TypeRef> = bindings
+            .iter()
+            .map(|b| self.resolve_slot_type(&b.ty))
+            .collect();
         let Expr::Call {
             callee,
             generic_args,
@@ -834,12 +843,6 @@ impl Checker<'_> {
                 rest: outs[1..].to_vec(),
             },
         };
-        // A `ref` binding given a readonly reference holds one.
-        let declared: Vec<TypeRef> = declared
-            .iter()
-            .zip(&outs)
-            .map(|(want, got)| want.with_readonly(got.is_readonly))
-            .collect();
         let exact = outs
             .iter()
             .zip(&declared)
@@ -864,10 +867,11 @@ impl Checker<'_> {
         for ((binding, want), (got, local)) in
             bindings.iter().zip(&declared).zip(outs.iter().zip(&hidden))
         {
-            let value = self.coerce(
+            let value = self.hold(
                 moved_local(*local, *got, binding.span),
                 *want,
                 binding.ty.span,
+                Slot::Variable,
             );
             let local = self.declare(fcx, &binding.name, *want, binding.span);
             out.push(HirStmt::Let { local, value });
@@ -1032,14 +1036,27 @@ impl Checker<'_> {
         name: &str,
         scrutinee_expr: &HirExpr,
     ) -> (LocalId, bool) {
-        let declared = self.resolve_type(&capture.ty);
+        let declared = self.resolve_slot_type(&capture.ty);
         let mut by_ref = false;
+        // What the capture reaches is readonly when the scrutinee is: only
+        // a `readonly` capture may hold a reference into it.
+        let readonly = is_readonly_value(scrutinee_expr);
         match payload {
             Some(payload) if payload.is_error() || declared.is_error() => {}
-            // `-> v: ref P` on a `P` payload: the payload's address.
+            // `-> v: ref P` (or `readonly P`) on a `P` payload: the
+            // payload's address.
             Some(payload) if declared.is_ref && !payload.is_ref && declared.id == payload.id => {
                 by_ref = true;
                 self.check_ref_capture(scrutinee_expr, payload, capture.span);
+                if readonly && !declared.is_readonly {
+                    self.readonly_capture(fcx, capture, scrutinee_expr, declared);
+                }
+            }
+            // A `ref` payload: a `readonly` capture of it only reads.
+            Some(payload)
+                if payload.is_ref && declared.is_readonly && payload.id == declared.id => {}
+            Some(payload) if payload == declared && payload.is_ref && readonly => {
+                self.readonly_capture(fcx, capture, scrutinee_expr, declared);
             }
             Some(payload) => {
                 if payload != declared {
@@ -1071,8 +1088,6 @@ impl Checker<'_> {
                 );
             }
         }
-        // A `ref` captured from a readonly value is readonly.
-        let declared = declared.with_readonly(is_readonly_value(scrutinee_expr));
         let local = self.declare(fcx, &capture.name, declared, capture.span);
         (local, by_ref)
     }
@@ -1080,8 +1095,7 @@ impl Checker<'_> {
     /// A by-reference capture of a `payload` value needs the enum in
     /// memory: a place, or something behind a `ref`. A temporary is
     /// `E010`, held as dependent on the payload's type, so a template
-    /// (whose payload may be a reference, which copies) reports nothing
-    /// and an instance folds it into `E042`.
+    /// reports nothing and an instance folds it into `E042`.
     fn check_ref_capture(&mut self, scrutinee: &HirExpr, payload: TypeRef, capture: Span) {
         if scrutinee.is_place() || scrutinee.ty.is_error() {
             return;

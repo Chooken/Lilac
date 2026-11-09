@@ -18,8 +18,8 @@ chapter that explains each.
 | `test` | `test "name" { ... }`, a test | 11 |
 | `nothing` | a function with no outs, or no failure outs | 3, 9 |
 | `self` | the value a method was called on | 5 |
-| `ref` | a reference: `ref T` the type, `ref x` the value | 4 |
-| `readonly` | before a parameter's type: a reference the function only reads, passed without `ref` | 4 |
+| `ref` | a reference: `ref T` the type, `ref x` the value; a `ref` variable stands for what it points at, so `ref r` passes it on | 4 |
+| `readonly` | before a parameter's type: a reference the function only reads, passed without `ref`; on an out or local, a reference bound with `ref` that is only read | 4 |
 | `unknown` | `ref unknown`, a reference whose type is forgotten | 16, 18 |
 | `if`, `else` | a branch | 3 |
 | `then` | an `if` value: `if c then a else b` | 3 |
@@ -61,6 +61,9 @@ Inside a function:
 x: Type = value                     // a local variable
 x: Type { field = value }           // the same, for a structure literal
 x = value                           // assignment
+r: ref Type = ref x                 // a reference to x
+r = value                           // writes through r
+r = ref y                           // points r at y instead
 x += 1                              // also -=, *=, /=, %=
 x: Type = f() else { ... }          // a guard: handle a failure, then leave
 if f() -> v: T { ... } else { ... } // a capture: use the value if f works

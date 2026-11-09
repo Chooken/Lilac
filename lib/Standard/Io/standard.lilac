@@ -63,12 +63,12 @@ private {
                 buffer = BufferedWriter.over(placeholder, lines)
                 support = detect_handle(Os.standard_output())
             })
-            out = state.get_ref_unchecked()
+            out = ref state.get_ref_unchecked()
             out.buffer = BufferedWriter.over(out.file.writer(), lines)
             return
         }
 
-        out = state.get_ref_unchecked()
+        out = ref state.get_ref_unchecked()
     }
 
     /// Writes `text` to standard output, then a newline when `line`, and
@@ -78,7 +78,7 @@ private {
     print_standard: function (text: Format, line: Bool) nothing {
 
         guard: Sync.ReentrantMutexGuard[Optional[StandardOutput]] = standard_out.lock()
-        writer: Writer = Writer.over[StandardOutput](set_up(guard.value()), ref locked_table)
+        writer: Writer = Writer.over[StandardOutput](ref set_up(ref guard.value()), ref locked_table)
 
         if line {
             writer.write_line(text) else {
@@ -98,13 +98,13 @@ private {
     /// `standard_output()`'s `write`: into the buffer, under the lock.
     output_write: function (state: ref Sync.ReentrantMutex[Optional[StandardOutput]], bytes: UnsafeSlice[Byte]) result: Result[Int, Error] {
         guard: Sync.ReentrantMutexGuard[Optional[StandardOutput]] = state.lock()
-        result = set_up(guard.value()).buffer.write(bytes)
+        result = set_up(ref guard.value()).buffer.write(bytes)
     }
 
     /// `standard_output()`'s `flush`: the buffer out, under the lock.
     output_flush: function (state: ref Sync.ReentrantMutex[Optional[StandardOutput]]) result: Result[Empty, Error] {
         guard: Sync.ReentrantMutexGuard[Optional[StandardOutput]] = state.lock()
-        result = set_up(guard.value()).buffer.flush()
+        result = set_up(ref guard.value()).buffer.flush()
     }
 
     /// `standard_output()`'s `support`: what detection found.

@@ -144,14 +144,14 @@ ReentrantMutex[T]: structure {
     /// already holds it, else once no other thread does.
     lock: function (self) guard: ReentrantMutexGuard[T] {
         self.raw.lock()
-        guard = ReentrantMutexGuard[T] { mutex = self }
+        guard = ReentrantMutexGuard[T] { mutex = ref self }
     }
 
     /// Holds the mutex if no other thread does, without waiting; fails
     /// when another thread holds it.
     try_lock: function (self) guard: ReentrantMutexGuard[T] else nothing {
         if self.raw.try_lock() {
-            guard = ReentrantMutexGuard[T] { mutex = self }
+            guard = ReentrantMutexGuard[T] { mutex = ref self }
             return
         }
         fail
@@ -161,7 +161,7 @@ ReentrantMutex[T]: structure {
     /// without getting the mutex.
     lock_timeout: function (self, nanos: @bit64) guard: ReentrantMutexGuard[T] else nothing {
         if self.raw.lock_timeout(nanos) {
-            guard = ReentrantMutexGuard[T] { mutex = self }
+            guard = ReentrantMutexGuard[T] { mutex = ref self }
             return
         }
         fail
@@ -169,7 +169,7 @@ ReentrantMutex[T]: structure {
 
     /// The value, with no lock taken: only for a mutex no other thread can
     /// reach yet (or any more), such as while it is being set up.
-    get_unlocked: function (self: readonly ReentrantMutex[T]) value: ref T {
+    get_unlocked: function (self) value: ref T {
         value = ref self.data
     }
 
@@ -201,7 +201,7 @@ ReentrantMutexGuard[T]: structure {
     }
 
     /// The guarded value, the same one every guard of the mutex reaches.
-    value: function (self: readonly ReentrantMutexGuard[T]) value: ref T {
+    value: function (self) value: ref T {
         value = ref self.mutex.data
     }
 

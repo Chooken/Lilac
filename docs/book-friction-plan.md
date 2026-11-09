@@ -319,6 +319,22 @@ or with changes: 7, 14, 16, 23, 25, 36, 38.
 
 ### 38. A `ref` variable writes or rebinds, passes or reads, by type
 
+- **Done** (2026-11-09), as planned (`Checker::implicit_deref`,
+  `TypeRef::from_param` for the generic rule). Where it ended up:
+  every named reference reads through, calls and intrinsics' `ref`
+  results included, so `ref @array_at(ref a, i)` and `ref
+  @byte_buffer_ptr(s)` pass or hold one. A readonly local is set the
+  same way (`held: readonly T = ref x`). A generic argument is never a
+  reference (`E010`, added 2026-11-09 after `List[ref X]` overran its
+  heap slots: `ref T` collapsed onto a `T` of `ref X`, so `@write` wrote
+  a whole `X` where `@size_of(T)` bytes were allocated). This replaced
+  `TypeRef::from_param`. Wrap the reference in a structure, or own the
+  value through `Shared`. C handles
+  (`ref SDL_Window`, an empty structure) get no exemption: the
+  bindings stay C-shaped and write `ref` at each call, and a
+  Lilac-flavoured wrapper (`Window: structure { handle: ref
+  SDL_Window }`) hides the reference, so users copy and pass the
+  wrapper as a value.
 - **Where:** found while checking ch. 13's swap: `slot = numbers.get(1)`
   makes `slot` point at item 1 (a rebinding), while `slot = 20` writes
   through it. `items.get(j - 1) = items.get(j)` writes, because the
@@ -355,10 +371,8 @@ or with changes: 7, 14, 16, 23, 25, 36, 38.
 
   Not covered: opaque references (`ref unknown`, `ref function (…)`),
   which never dereference, so the variable is the reference and is
-  passed bare as today. And in generic code a value of type `T` is a
-  `T` whatever `T` is: when `T` is `ref X`, the template's `value` is
-  still the `T` (the rule follows the type as the code spells it, not
-  the instance), so `List[ref X]` and friends work unchanged.
+  passed bare as today. A generic parameter is never a reference (see
+  above), so generic code needs no rule of its own.
 
   Migrate `lib`, `tests` and `examples` first (see the implementation
   plan, step 4.1); `tests/language` checks every form.

@@ -11,7 +11,7 @@ drops: Int = 0
 Guarded: structure {
     private {
         value: Int
-        next: Optional[ref Guarded]
+        next: Optional[Next]
     }
 
     EMPTY: Guarded => Guarded {
@@ -24,6 +24,10 @@ Guarded: structure {
     @on_drop: function (self) nothing {
         drops = drops + 1
     }
+}
+
+Next: structure {
+    to: ref Guarded
 }
 
 global: Guarded = Guarded.EMPTY

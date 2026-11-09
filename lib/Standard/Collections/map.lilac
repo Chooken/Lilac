@@ -45,7 +45,10 @@ Map[K, V]: structure {
         }
     }
 
-    get: function (self: readonly Map[K, V], key: K) value: ref V else nothing {
+    /// The value of `key`, in place, to read or write; fails when the map
+    /// has no such key. The reference lasts until the map next changes
+    /// its keys.
+    get: function (self, key: K) value: ref V else nothing {
 
         index: Int = get_index_of(key, self.data.get_slice()) else {
             fail
@@ -54,13 +57,24 @@ Map[K, V]: structure {
         value = ref self.data.get(index).value
     }
 
+    /// The value of `key`, in place, to read; fails when the map has no
+    /// such key. The reference lasts until the map next changes its keys.
+    read: function (self: readonly Map[K, V], key: K) value: readonly V else nothing {
+
+        index: Int = get_index_of(key, self.data.get_slice()) else {
+            fail
+        }
+
+        value = ref self.data.read(index).value
+    }
+
     remove: function (self, key: K) nothing {
 
         index: Int = get_index_of(key, self.data.get_slice()) else {
             return
         }
 
-        bucket: ref MapBucket[K, V] = self.data.get(index)
+        bucket: ref MapBucket[K, V] = ref self.data.get(index)
 
         @drop(ref bucket.key)
         @drop(ref bucket.value)
@@ -76,17 +90,17 @@ Map[K, V]: structure {
 
         loop if probe_count < capacity {
 
-            next_bucket: ref MapBucket[K, V] = self.data.get(index)
+            next_bucket: ref MapBucket[K, V] = ref self.data.get(index)
 
             if not next_bucket.is_occupied or next_bucket.psl == 0 as Int32 {
                 break
             }
 
-            Standard.Memory.swap[MapBucket[K, V]](bucket, next_bucket)
+            Standard.Memory.swap[MapBucket[K, V]](ref bucket, ref next_bucket)
 
             bucket.psl -= 1
 
-            bucket = next_bucket
+            bucket = ref next_bucket
             index = wrap_index(index + 1, capacity)
             probe_count += 1
         }
@@ -131,7 +145,7 @@ Map[K, V]: structure {
 
         loop if index < old_capacity {
 
-            bucket: ref MapBucket[K, V] = self.data.get(index)
+            bucket: ref MapBucket[K, V] = ref self.data.get(index)
 
             if bucket.is_occupied {
                 insert_into(@read(ref bucket.key), @read(ref bucket.value), new_data.get_slice())
@@ -155,10 +169,10 @@ Map[K, V]: structure {
 
         loop if index < capacity {
 
-            bucket: ref MapBucket[K,V] = self.data.get(index)
+            bucket: ref MapBucket[K,V] = ref self.data.get(index)
 
             if bucket.is_occupied {
-                @write(new_data.get_slice().get(index), bucket)
+                @write(ref new_data.get_slice().get(index), bucket)
             }
 
             index += 1
@@ -178,7 +192,7 @@ Map[K, V]: structure {
 
         loop if index < capacity {
 
-            bucket: ref MapBucket[K,V] = self.data.get(index)
+            bucket: ref MapBucket[K,V] = ref self.data.get(index)
 
             if bucket.is_occupied {
                 @drop(ref bucket.key)
@@ -199,7 +213,7 @@ Map[K, V]: structure {
         /// `capacity` buckets, all unoccupied.
         empty_buckets: function (capacity: Int, allocator: Heap.Allocator) data: Memory[MapBucket[K, V]] {
             data = Memory[MapBucket[K, V]].new_using(capacity, allocator)
-            @memset(data.get_slice().base() as ref unknown, 0x0, @size_of(MapBucket[K, V]) * capacity)
+            @memset(ref data.get_slice().base() as ref unknown, 0x0, @size_of(MapBucket[K, V]) * capacity)
         }
 
         grow: function (self) nothing {
@@ -219,7 +233,7 @@ Map[K, V]: structure {
 
             index: Int = get_ideal_index(ref key, capacity)
 
-            bucket: ref MapBucket[K, V] = slice.get(index)
+            bucket: ref MapBucket[K, V] = ref slice.get(index)
 
             new_bucket: MapBucket[K, V] {
                 key = @move(key)
@@ -240,16 +254,16 @@ Map[K, V]: structure {
                 }
 
                 if new_bucket.psl > bucket.psl {
-                    Standard.Memory.swap[MapBucket[K, V]](ref new_bucket, bucket)
+                    Standard.Memory.swap[MapBucket[K, V]](ref new_bucket, ref bucket)
                 }
                 
                 new_bucket.psl += 1
                 index = wrap_index(index + 1, capacity)
-                bucket = slice.get(index)
+                bucket = ref slice.get(index)
 
             }
 
-            @write(bucket, @move(new_bucket))
+            @write(ref bucket, @move(new_bucket))
         }
 
         get_index_of: function (key: K, slice: UnsafeSlice[MapBucket[K,V]]) index: Int else nothing {
@@ -261,7 +275,7 @@ Map[K, V]: structure {
 
             loop if probe_count < capacity {
 
-                bucket: ref MapBucket[K, V] = slice.get(index)
+                bucket: ref MapBucket[K, V] = ref slice.get(index)
 
                 if not bucket.is_occupied or probe_count.to_int32_wrapping() > bucket.psl {
                     break

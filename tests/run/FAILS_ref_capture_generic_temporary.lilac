@@ -1,8 +1,7 @@
 // expect-error: E042
 // expect-stderr: error[E042]: type `@bit32` does not satisfy `through_fresh[T]` requirements
 // A reference capture on a temporary in a generic body checks as a
-// template (`T` may be a reference, which copies) and fails where an
-// instance with a value `T` is made.
+// template and fails where an instance is made.
 
 using Standard
 

@@ -36,24 +36,24 @@ block_at: function (address: @bit_native) block: ref Block {
 // Makes the block at `address` `size` bytes, freeing the rest of its old
 // size as a new block when that is big enough to hold one.
 shrink: function (address: @bit_native, size: @bit_native) nothing {
-    block: ref Block = block_at(address)
+    block: ref Block = ref block_at(address)
     spare: @bit_native = @i_sub_native(block.size, size)
     if @i_greater_than_or_equal_u_native(spare, 0x20) {
         block.size = size
-        rest: ref Block = block_at(@i_add_native(address, size))
+        rest: ref Block = ref block_at(@i_add_native(address, size))
         rest.size = spare
         rest.used = 0x0
     }
 }
 
 create_free_list: function (bytes: @bit_native) list: FreeList {
-    pages: ref unknown = map_pages(bytes).get() else {
+    pages: ref unknown = map_pages(bytes) else {
         @panic("out of memory")
     }
     raw: @bit_native = @ptr_to_address(pages)
     start: @bit_native = align_up(raw, header_size)
     end: @bit_native = @i_mul_native(@i_div_u_native(@i_add_native(raw, bytes), header_size), header_size)
-    first: ref Block = block_at(start)
+    first: ref Block = ref block_at(start)
     first.size = @i_sub_native(end, start)
     first.used = 0x0
     list = FreeList { start = start, end = end }
@@ -69,7 +69,7 @@ alloc: function (list: ref FreeList, size: @bit_native, align: @bit_native) payl
     }
     address: @bit_native = list.start
     loop if @i_less_than_u_native(address, list.end) {
-        block: ref Block = block_at(address)
+        block: ref Block = ref block_at(address)
         size_here: @bit_native = block.size
         if @i_greater_than_u_native(block.used, 0x0) {
             address = @i_add_native(address, size_here)
@@ -84,11 +84,11 @@ alloc: function (list: ref FreeList, size: @bit_native, align: @bit_native) payl
         // Free the alignment gap as a block of its own.
         if @i_greater_than_u_native(gap, 0x0) {
             block.size = gap
-            moved: ref Block = block_at(start)
+            moved: ref Block = ref block_at(start)
             moved.size = @i_sub_native(size_here, gap)
         }
         shrink(start, need)
-        taken: ref Block = block_at(start)
+        taken: ref Block = ref block_at(start)
         taken.used = 0x1
         payload = @i_add_native(start, header_size)
         return
@@ -99,11 +99,11 @@ alloc: function (list: ref FreeList, size: @bit_native, align: @bit_native) payl
 coalesce: function (list: ref FreeList) nothing {
     address: @bit_native = list.start
     loop if @i_less_than_u_native(address, list.end) {
-        block: ref Block = block_at(address)
+        block: ref Block = ref block_at(address)
         next: @bit_native = @i_add_native(address, block.size)
         if @i_less_than_u_native(block.used, 0x1) {
             if @i_less_than_u_native(next, list.end) {
-                after: ref Block = block_at(next)
+                after: ref Block = ref block_at(next)
                 if @i_less_than_u_native(after.used, 0x1) {
                     block.size = @i_add_native(block.size, after.size)
                     continue
@@ -115,9 +115,9 @@ coalesce: function (list: ref FreeList) nothing {
 }
 
 free: function (list: ref FreeList, payload: @bit_native) nothing {
-    block: ref Block = block_at(@i_sub_native(payload, header_size))
+    block: ref Block = ref block_at(@i_sub_native(payload, header_size))
     block.used = 0x0
-    coalesce(list)
+    coalesce(ref list)
 }
 
 // Resizes the allocation at `payload` to `size` bytes, keeping its
@@ -125,7 +125,7 @@ free: function (list: ref FreeList, payload: @bit_native) nothing {
 // else by moving it.
 realloc: function (list: ref FreeList, payload: @bit_native, size: @bit_native, align: @bit_native) moved: @bit_native {
     address: @bit_native = @i_sub_native(payload, header_size)
-    block: ref Block = block_at(address)
+    block: ref Block = ref block_at(address)
     need: @bit_native = @i_add_native(align_up(size, header_size), header_size)
     old_size: @bit_native = block.size
     if @i_greater_than_or_equal_u_native(old_size, need) {
@@ -134,7 +134,7 @@ realloc: function (list: ref FreeList, payload: @bit_native, size: @bit_native, 
     }
     next: @bit_native = @i_add_native(address, old_size)
     if @i_less_than_u_native(next, list.end) {
-        after: ref Block = block_at(next)
+        after: ref Block = ref block_at(next)
         if @i_less_than_u_native(after.used, 0x1) {
             if @i_greater_than_or_equal_u_native(@i_add_native(old_size, after.size), need) {
                 block.size = @i_add_native(old_size, after.size)
@@ -144,9 +144,9 @@ realloc: function (list: ref FreeList, payload: @bit_native, size: @bit_native, 
             }
         }
     }
-    moved = alloc(list, size, align)
+    moved = alloc(ref list, size, align)
     if @i_greater_than_u_native(moved, 0x0) {
         @memcpy(@address_to_ptr(moved), @address_to_ptr(payload), @i_sub_native(old_size, header_size))
-        free(list, payload)
+        free(ref list, payload)
     }
 }

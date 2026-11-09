@@ -1,0 +1,18 @@
+// expect-error: E082
+// expect-stderr: error[E082]: a `ref` capture cannot point into a readonly value
+// A `ref` capture of a readonly optional's payload would change it:
+// capture it `readonly`.
+
+using Standard
+
+grow: function (maybe: readonly Optional[Int]) nothing {
+    match maybe {
+        .Some -> value: ref Int {
+            value = 7
+        }
+    }
+}
+
+main: function () nothing {
+    grow(.Some(3))
+}
