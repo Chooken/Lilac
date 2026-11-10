@@ -3,7 +3,7 @@
 //! ([`spawn_worker`]), and comes back as [`Compiled`]: the retained
 //! analyses and the diagnostics to publish.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::panic::{self, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -11,11 +11,11 @@ use std::sync::Arc;
 
 use crossbeam_channel::{Receiver, Sender};
 use lilac_ast::{Item, ItemKind};
-use lilac_driver::{Keep, Session};
+use lilac_driver::{Keep, Session, Target};
 use lilac_error::{Diagnostic, Diags, ErrorGuaranteed};
 use lilac_ir::LirModule;
 use lilac_lex::Lexer;
-use lilac_manifest::Settings;
+use lilac_manifest::{Overrides, Settings};
 use lilac_parse::Parser;
 use lilac_span::FileId;
 use lsp_types::{Diagnostic as LspDiagnostic, Url};
@@ -25,6 +25,7 @@ use crate::documents::Documents;
 use crate::fs::OverlayFs;
 use crate::hints;
 use crate::index::{LirStages, Retained};
+use crate::manifest;
 use crate::roots::canonical_file_uri;
 
 /// One compile's inputs, snapshotted when it starts so edits that arrive
@@ -39,6 +40,9 @@ pub struct Job {
     /// The workspace's settings (its `lilac.toml` under the
     /// `lilac.libraries` setting), applied to every session.
     pub settings: Settings,
+    /// The `lilac.libraries` setting, over another project's `lilac.toml`
+    /// as over the workspace's.
+    pub setting_libraries: Vec<(String, PathBuf)>,
     /// The workspace's `lilac.toml` and its diagnostics, published with
     /// the project's diagnostics that have no span.
     pub manifest: Option<(Url, Vec<LspDiagnostic>)>,
@@ -166,7 +170,8 @@ impl Job {
                 .or_default()
                 .extend(found.iter().cloned());
         }
-        let per_file = self.compile_units(&overlay, &mut covered, &mut by_uri)?;
+        let mut per_file = self.compile_other_projects(&overlay, &mut covered, &mut by_uri)?;
+        per_file.extend(self.compile_units(&overlay, &mut covered, &mut by_uri)?);
 
         // Key everything by the client's spelling of an open document's URI
         // (`file:///c%3A/...`), so one document never gets two diagnostic
@@ -232,6 +237,71 @@ impl Job {
             return Url::from_file_path(main).ok();
         }
         uris.iter().min().map(|uri| (*uri).clone())
+    }
+
+    /// Compiles each other project an open file belongs to, under its own
+    /// `lilac.toml`: the nearest one above the file, when the file is in
+    /// that manifest's project root. A second folder of a multi-root
+    /// workspace is one. Returns each file's compile by canonical URI;
+    /// `None` when [`Job::cancel`] stopped one.
+    fn compile_other_projects(
+        &self,
+        overlay: &HashMap<PathBuf, String>,
+        covered: &mut HashSet<Url>,
+        by_uri: &mut HashMap<Url, Vec<LspDiagnostic>>,
+    ) -> Option<HashMap<Url, Arc<Retained>>> {
+        let canonical = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+        let own = self.settings.manifest_dir.as_deref().map(canonical);
+        let projects: BTreeSet<PathBuf> = self
+            .documents
+            .iter()
+            .filter(|(uri, _)| !covered.contains(&canonical_file_uri(uri)))
+            .filter_map(|(_, document)| manifest::enclosing(&document.path))
+            .filter(|dir| Some(canonical(dir)) != own)
+            .collect();
+        let overrides = Overrides {
+            libraries: self.setting_libraries.clone(),
+            ..Overrides::default()
+        };
+        let mut per_file: HashMap<Url, Arc<Retained>> = HashMap::new();
+        for dir in projects {
+            let Some(file) = manifest::read(&dir) else {
+                continue;
+            };
+            by_uri
+                .entry(file.uri.clone())
+                .or_default()
+                .extend(file.diagnostics.iter().cloned());
+            let settings = Settings::resolve(file.manifest.as_ref(), &overrides, Target::host());
+            let Some(root) = settings.root.clone() else {
+                continue;
+            };
+            let root_canonical = canonical(&root);
+            let any_open = self.documents.iter().any(|(uri, document)| {
+                !covered.contains(&canonical_file_uri(uri))
+                    && canonical(&document.path).starts_with(&root_canonical)
+            });
+            if !any_open {
+                continue;
+            }
+            let mut session = new_session(&settings, &self.cancel);
+            let mut fs = OverlayFs { overlay };
+            let mut capture = Capture::new(self.capture_lir);
+            let result = session.compile_project_with_stages(&root, &mut fs, &mut |name, lir| {
+                capture.stage(name, lir);
+            });
+            if self.cancelled() {
+                return None;
+            }
+            let stages = capture.finish(result);
+            let retained = Arc::new(retain(session, stages, Some(&file.uri), covered, by_uri));
+            for uri in retained.uri_files.keys() {
+                per_file
+                    .entry(canonical_file_uri(uri))
+                    .or_insert_with(|| Arc::clone(&retained));
+            }
+        }
+        Some(per_file)
     }
 
     /// Compiles the open files the project did not cover (`covered`), one

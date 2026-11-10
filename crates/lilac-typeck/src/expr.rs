@@ -390,15 +390,26 @@ impl Checker<'_> {
     /// Wraps a by-value `expr` in its `@conversion` to `to`, if one exists.
     pub(crate) fn try_convert(&mut self, expr: HirExpr, to: TypeId) -> Option<HirExpr> {
         let (from, to) = (TypeRef::value(expr.ty.id), TypeRef::value(to));
-        let (callee, _) = self.find_hook("@conversion", expr.span, |sig| {
+        let found = self.find_hook("@conversion", expr.span, |sig| {
             sig.params == [from] && sig.returns == [to]
-        })?;
+        });
+        let (callee, arg) = if let Some((callee, _)) = found {
+            (callee, expr)
+        } else {
+            // One that only reads its source borrows it, as a `readonly`
+            // parameter does.
+            let reads = TypeRef::reference_of(from.id, true);
+            let (callee, _) = self.find_hook("@conversion", expr.span, |sig| {
+                sig.params == [reads] && sig.returns == [to]
+            })?;
+            (callee, crate::readonly::borrow(expr))
+        };
         Some(HirExpr {
             ty: to,
-            span: expr.span,
+            span: arg.span,
             kind: HirExprKind::Call {
                 callee,
-                args: vec![expr],
+                args: vec![arg],
                 rest: Vec::new(),
             },
         })

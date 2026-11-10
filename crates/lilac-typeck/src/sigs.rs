@@ -376,10 +376,10 @@ fn signature_shape_problem(name: &str, sig: &FuncSig) -> Option<(&'static str, &
         "@conversion" => (
             sig.params.len() == 1
                 && sig.returns.len() == 1
-                && by_value(&sig.params[0])
+                && (by_value(&sig.params[0]) || sig.params[0].is_readonly)
                 && by_value(&sig.returns[0]),
             (
-                "`@conversion` needs exactly one by-value parameter and one by-value return",
+                "`@conversion` needs exactly one parameter, by value or `readonly`, and one by-value return",
                 "bad conversion shape",
             ),
         ),

@@ -585,10 +585,10 @@ mod tests {
         });
         let text = emit(&module);
         let first = text
-            .find("@c0 = private unnamed_addr constant [2 x i8]")
+            .find("@c0 = private unnamed_addr constant [3 x i8]")
             .expect("c0 global");
         let second = text
-            .find("@c1 = private unnamed_addr constant [4 x i8]")
+            .find("@c1 = private unnamed_addr constant [5 x i8]")
             .expect("c1 global");
         assert!(first < second, "{text}");
     }

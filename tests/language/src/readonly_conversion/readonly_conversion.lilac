@@ -1,0 +1,50 @@
+using Standard
+using Standard.Testing
+
+Name: structure {
+    length: Int
+    @on_drop: function (self) nothing {
+        drops += 1
+    }
+    @on_copy: function (self) copy: Name {
+        copies += 1
+        copy = Name { length = self.length }
+    }
+}
+
+Length: structure {
+    value: Int
+}
+
+copies: Int = 0
+drops: Int = 0
+
+/// Only reads its source, so the source is borrowed, not copied.
+@conversion: function (from: readonly Name) to: Length => Length { value = from.length }
+
+take: function (length: Length) Int => length.value
+
+make: function () Name => Name { length = 7 }
+
+test "a readonly conversion borrows a place" {
+    copies = 0
+    name: Name = Name { length = 3 }
+    expect_equal[Int](take(name), 3)
+    expect_equal[Int](take(name), 3)
+    held: Length = name
+    expect_equal[Int](held.value, 3)
+    expect_equal[Int](copies, 0)
+}
+
+test "a readonly conversion keeps a temporary for the statement" {
+    copies = 0
+    drops = 0
+    expect_equal[Int](take(make()), 7)
+    expect_equal[Int](copies, 0)
+    expect_equal[Int](drops, 1)
+}
+
+test "a readonly conversion works with as" {
+    name: Name = Name { length = 5 }
+    expect_equal[Int]((name as Length).value, 5)
+}

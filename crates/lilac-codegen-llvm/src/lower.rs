@@ -477,18 +477,17 @@ impl<'ctx, 'a> Lower<'ctx, 'a> {
     /// declaration order.
     fn define_data(&self) {
         for datum in &self.lir.data {
-            let bytes = datum.bytes.as_slice();
             let i8_ty = self.context.i8_type();
-            let array_ty = i8_ty.array_type(u32::try_from(bytes.len()).unwrap_or(u32::MAX));
-            let init = if bytes.is_empty() {
-                array_ty.const_zero()
-            } else {
-                let values: Vec<_> = bytes
-                    .iter()
-                    .map(|byte| i8_ty.const_int(u64::from(*byte), false))
-                    .collect();
-                i8_ty.const_array(&values)
-            };
+            // A zero byte follows the bytes, outside the literal's length,
+            // so a literal can be read as a C string.
+            let values: Vec<_> = datum
+                .bytes
+                .iter()
+                .chain(&[0])
+                .map(|byte| i8_ty.const_int(u64::from(*byte), false))
+                .collect();
+            let array_ty = i8_ty.array_type(u32::try_from(values.len()).unwrap_or(u32::MAX));
+            let init = i8_ty.const_array(&values);
             let global = self.module.add_global(array_ty, None, datum.name.as_str());
             global.set_linkage(Linkage::Private);
             global.set_constant(true);

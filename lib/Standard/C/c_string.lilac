@@ -3,9 +3,34 @@
 CString: structure {
     data: ref CChar
 
-    /// A C string over `text`'s bytes, which must end in a zero byte
-    /// (`CString.literal("name\x00")`).
+    /// A C string over `text`'s bytes, which must have a zero byte after
+    /// them, as a string literal's do (`CString.literal("name")`).
     literal: function (text: @byte_buffer) CString => CString { data = ref @byte_buffer_ptr(text) as ref unknown as ref CChar }
+
+    /// A string literal as a C string, so `open_file("name")` needs no
+    /// `\x00`: the compiler puts a zero byte after each literal. Panics for
+    /// bytes built at run time that have none after them.
+    @conversion: function (from: @byte_buffer) to: CString {
+        if @load_u8(ref @byte_buffer_ptr(from), @byte_buffer_len(from)) != 0x0 {
+            @panic("Tried to make a CString from bytes with no zero byte after them.")
+        }
+        to = literal(from)
+    }
+
+    /// `from`'s text, in place: a `String` keeps a zero byte after its
+    /// bytes. The C string is only good until `from` changes or drops.
+    /// Panics when `from` holds a zero byte, where C would stop reading.
+    @conversion: function (from: readonly String) to: CString {
+        bytes: UnsafeSlice[Byte] = from.byte_slice()
+        at: Int = 0
+        loop if at < bytes.get_count() {
+            if bytes.get(at) == 0 as Byte {
+                @panic($"Tried to make a CString from a String with a zero byte at {at}.")
+            }
+            at += 1
+        }
+        to = CString { data = ref bytes.base() as ref unknown as ref CChar }
+    }
 
     /// Whether this is C's null pointer, which a C function gives when it
     /// has no string.

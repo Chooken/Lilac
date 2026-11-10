@@ -32,11 +32,11 @@ test "String repairs a sequence the end cuts short" {
     expect_text(text, "ab\xEF\xBF\xBD")
 }
 
-test "A repaired inline String that grows past 23 bytes moves to the heap" {
-    // 20 bytes plus one U+FFFD is 23: still inline.
-    fits: String = $"01234567890123456789\xFF"
+test "A repaired inline String that grows past 22 bytes moves to the heap" {
+    // 19 bytes plus one U+FFFD is 22: still inline.
+    fits: String = $"0123456789012345678\xFF"
     expect(fits.is_inlined())
-    expect_text(fits, "01234567890123456789\xEF\xBF\xBD")
+    expect_text(fits, "0123456789012345678\xEF\xBF\xBD")
 
     // 21 bytes plus one U+FFFD is 24: the heap.
     spills: String = $"012345678901234567890\xFF"

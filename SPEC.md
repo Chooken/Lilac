@@ -205,7 +205,8 @@ library type — the compiler neither names it nor knows any layout for it.
 `s: String = "hi"` works through the ordinary
 `@conversion(from: @byte_buffer) to: String` search (left-to-right, exact-first
 rules in §8); without that binding in scope it is a normal `E043` error.
-UTF-8 validation lives in user-land. Values backed by `data` consts are
+UTF-8 validation lives in user-land. Each literal's bytes are followed by a zero byte outside its length, so
+`Standard`'s `@conversion` to `CString` needs no `\x00`. Values backed by `data` consts are
 borrowed, not owned, and the same ref-class lifetime caveat as any `ref` applies
 if such a view is stored past its statement.
 
@@ -1849,6 +1850,12 @@ toward it. A conversion is attempted only after an exact match fails.
 ```lilac
 @conversion: function (from: CustomType) to: @bit8
 ```
+
+The parameter is by value, or `readonly` for a conversion that only reads its
+source: `@conversion: function (from: readonly String) to: CString`. A by-value
+overload is preferred. The source is borrowed as for a `readonly` parameter (a
+place in place, any other value as a statement temporary), so a result that
+points into it is good only while the source lives and does not change.
 
 Resolution order (normative):
 

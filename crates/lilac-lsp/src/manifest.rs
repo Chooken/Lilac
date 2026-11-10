@@ -25,6 +25,15 @@ pub struct ManifestFile {
     pub diagnostics: Vec<LspDiagnostic>,
 }
 
+/// The nearest folder above `file` with a `lilac.toml`.
+#[must_use]
+pub fn enclosing(file: &Path) -> Option<PathBuf> {
+    file.ancestors()
+        .skip(1)
+        .find(|dir| dir.join(MANIFEST_FILE).is_file())
+        .map(Path::to_path_buf)
+}
+
 /// Reads `workspace/lilac.toml`; `None` when there is none.
 #[must_use]
 pub fn read(workspace: &Path) -> Option<ManifestFile> {

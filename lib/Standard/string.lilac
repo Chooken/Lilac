@@ -522,7 +522,7 @@ String: structure {
     }
 
     /// Makes room for `bytes` bytes in all, so adding up to that many
-    /// allocates nothing more. A string past 23 bytes moves to the heap,
+    /// allocates nothing more. A string past 22 bytes moves to the heap,
     /// over the default allocator.
     reserve: function (self, bytes: Int) nothing {
 
@@ -533,13 +533,13 @@ String: structure {
         match self.layout {
             .Inline -> inline: ref StringInline {
                 heap: StringHeap = StringHeap.new()
-                heap.list.reserve(bytes.max(32))
-                heap.list.add_slice(inline.get_slice())
+                heap.reserve(bytes.max(32))
+                heap.add(inline.get_slice())
                 self.layout = .Heap(heap)
             }
 
             .Heap -> heap: ref StringHeap {
-                heap.list.reserve(bytes)
+                heap.reserve(bytes)
             }
         }
     }
@@ -639,11 +639,11 @@ String: structure {
 
             .Heap -> buffer: readonly StringHeap {
 
-                slice: UnsafeSlice[Uint8] = buffer.list.get_unsafe_slice()
+                slice: UnsafeSlice[Uint8] = buffer.get_slice()
 
                 format.write_bytes(@byte_buffer_from(
                     (ref slice.base()) as ref unknown as ref @bit8,
-                    buffer.list.get_count()
+                    slice.get_count()
                 ))
             }
         }
@@ -656,7 +656,7 @@ String: structure {
 
         /// How many bytes fit before the string next grows.
         capacity: function (self: readonly String) Int => match self.layout {
-            .Heap -> heap: readonly StringHeap => heap.list.get_capacity()
+            .Heap -> heap: readonly StringHeap => heap.capacity()
         } else StringInline.SIZE
 
         /// Panics unless `index` is a position in this string: inside it
@@ -697,15 +697,15 @@ String: structure {
                     // Too long to stay inline: build the heap list whole.
                     old: UnsafeSlice[Byte] = inline.get_slice()
                     heap: StringHeap = StringHeap.new()
-                    heap.list.reserve(total)
-                    heap.list.add_slice(old.slice(Range.of(0, range.min())))
-                    heap.list.add_slice(piece)
-                    heap.list.add_slice(old.slice(Range.of(range.max(), count)))
+                    heap.reserve(total)
+                    heap.add(old.slice(Range.of(0, range.min())))
+                    heap.add(piece)
+                    heap.add(old.slice(Range.of(range.max(), count)))
                     self.layout = .Heap(heap)
                 }
 
                 .Heap -> heap: ref StringHeap {
-                    heap.list.replace_range(range, piece)
+                    heap.splice(range, piece)
                 }
             }
         }
@@ -928,10 +928,11 @@ String: structure {
             match self.layout {
                 .Inline -> inline: ref StringInline {
                     inline.count = count.to_uint8_wrapping()
+                    inline.terminate()
                 }
 
                 .Heap -> heap: ref StringHeap {
-                    heap.list.remove_range(Range.of(count, heap.list.get_count()))
+                    heap.truncate(count)
                 }
             }
         }
@@ -966,10 +967,17 @@ StringLayout: either {
 
 StringInline: structure {
 
+    /// The text, then a zero byte, so a `CString` can point at it.
     buffer: @array(Uint8, 23)
     count: Uint8
 
-    SIZE: Int => 23
+    /// The most text that fits, leaving room for the zero byte.
+    SIZE: Int => 22
+
+    /// Puts the zero byte after the text.
+    terminate: function (self) nothing {
+        @array_at(ref self.buffer, (self.count as Int) as @bit_native) = 0
+    }
 
     new: function () result: StringInline {
         result = StringInline {
@@ -986,8 +994,8 @@ StringInline: structure {
 
             // Spill to the heap: the bytes so far, then the new ones.
             buffer = StringHeap.new()
-            buffer.list.add_slice(self.get_slice())
-            buffer.list.add_slice(text)
+            buffer.add(self.get_slice())
+            buffer.add(text)
             fail
         }
 
@@ -998,6 +1006,7 @@ StringInline: structure {
 
         text.move_to(buffer_slice, self.count)
         self.count += count.to_uint8_wrapping()
+        self.terminate()
     }
 
     get_slice: function (self: readonly StringInline) UnsafeSlice[Byte] => UnsafeSlice[Byte].new(
@@ -1017,12 +1026,15 @@ StringInline: structure {
         whole.slice(Range.of(range.max(), count)).move_to(whole, range.min() + piece.get_count())
         piece.move_to(whole, range.min())
         self.count = (count - range.length() + piece.get_count()).to_uint8_wrapping()
+        self.terminate()
     }
 }
 
 StringHeap: structure {
 
     private {
+        /// The text, then a zero byte, so a `CString` can point at it.
+        /// Being an element, it stays last through growing and copying.
         list: List[Byte]
     }
 
@@ -1034,11 +1046,35 @@ StringHeap: structure {
         result = StringHeap {
             list = List[Uint8].new_using(allocator)
         }
+        result.list.add(0)
+    }
+
+    /// How many bytes of text it holds.
+    count: function (self: readonly StringHeap) Int => self.list.get_count() - 1
+
+    /// How many bytes of text fit before it next grows.
+    capacity: function (self: readonly StringHeap) Int => self.list.get_capacity() - 1
+
+    /// Makes room for `bytes` bytes of text.
+    reserve: function (self, bytes: Int) nothing {
+        self.list.reserve(bytes + 1)
     }
 
     add: function (self, text: UnsafeSlice[Byte]) nothing {
-        self.list.add_slice(text)
+        count: Int = self.count()
+        self.list.replace_range(Range.of(count, count), text)
     }
 
-    get_slice: function (self: readonly StringHeap) UnsafeSlice[Byte] => self.list.get_unsafe_slice()
+    /// Replaces the bytes `range` covers with `piece`.
+    splice: function (self, range: Range, piece: UnsafeSlice[Byte]) nothing {
+        self.list.replace_range(range, piece)
+    }
+
+    /// Shortens the text to its first `count` bytes.
+    truncate: function (self, count: Int) nothing {
+        self.list.remove_range(Range.of(count, self.count()))
+    }
+
+    get_slice: function (self: readonly StringHeap) UnsafeSlice[Byte] =>
+        self.list.get_unsafe_slice().slice(Range.of(0, self.count()))
 }

@@ -3,6 +3,8 @@
 /// `ref CPointer[T]`). It owns nothing.
 CPointer[T]: structure {
     address: ref T
+
+    null: function () CPointer[T] => CPointer[T] { address = @address_to_ptr(0x0) }
 }
 
 /// A C `void *`, or a function pointer, held where Lilac takes no `ref`:

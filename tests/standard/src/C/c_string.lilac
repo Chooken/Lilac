@@ -1,6 +1,7 @@
 using Standard
 using Standard.C
 using Standard.Testing
+using Standard.Heap as Heap
 
 test "a C string counts the bytes before its zero" {
     expect_equal[Int](CString.literal("SDL\x00").count(), 3)
@@ -17,4 +18,83 @@ test "a null C string is empty" {
     expect(not CString.literal("x\x00").is_null())
     expect_equal[Int](null.count(), 0)
     expect_text($"[{null}]", "[]")
+}
+
+/// The position `count` characters in.
+at: function (text: ref String, count: Int) index: StringIndex {
+    index = text.start_index()
+    step: Int = 0
+    loop if step < count {
+        index = text.index_after(index)
+        step += 1
+    }
+}
+
+/// What C reads through `text`, for the tests below.
+read_by_c: function (text: CString) Int => text.count()
+
+/// Takes the text as a `readonly` parameter holds it.
+read_borrowed: function (text: readonly String) Int => read_by_c(text)
+
+test "a string literal is a C string with no zero written" {
+    expect_equal[Int](read_by_c("SDL"), 3)
+    expect_equal[Int](read_by_c(""), 0)
+    named: CString = "caf\xC3\xA9"
+    expect_text($"[{named}]", "[café]")
+}
+
+check_size: function (size: Int) nothing {
+    text: String = String.repeating("x", size)
+    expect_equal[Int](read_by_c(text), size)
+    expect_equal[Int](read_borrowed(text), size)
+}
+
+test "a string is a C string at every size" {
+    // 22 bytes fill the inline form and 23 are the first on the heap.
+    check_size(0)
+    check_size(1)
+    check_size(21)
+    check_size(22)
+    check_size(23)
+    check_size(200)
+}
+
+test "a C string of a string shows its text" {
+    inline: String = String.new("short")
+    expect_text($"[{inline as CString}]", "[short]")
+    long: String = String.new("a string that is well past the inline size")
+    expect_text($"[{long as CString}]", "[a string that is well past the inline size]")
+}
+
+test "a string stays terminated through its edits" {
+    inline: String = String.new("0123456789")
+    inline.remove(StringRange.of(at(ref inline, 4), inline.end_index()))
+    expect_equal[Int](read_by_c(inline), 4)
+    inline.add("ab")
+    expect_equal[Int](read_by_c(inline), 6)
+    inline.clear()
+    expect_equal[Int](read_by_c(inline), 0)
+
+    heap: String = String.repeating("y", 100)
+    heap.remove(StringRange.of(at(ref heap, 30), heap.end_index()))
+    expect_equal[Int](read_by_c(heap), 30)
+    heap.add("zz")
+    expect_equal[Int](read_by_c(heap), 32)
+    heap.insert(heap.start_index(), "ab")
+    expect_equal[Int](read_by_c(heap), 34)
+    heap.clear()
+    expect_equal[Int](read_by_c(heap), 0)
+}
+
+test "a copied string is terminated" {
+    heap: String = String.repeating("y", 100)
+    copy: String = heap
+    copy.add("z")
+    expect_equal[Int](read_by_c(heap), 100)
+    expect_equal[Int](read_by_c(copy), 101)
+}
+
+test "a string with its own allocator is terminated when empty" {
+    text: String = String.new_using("", Heap.get_default_allocator())
+    expect_equal[Int](read_by_c(text), 0)
 }

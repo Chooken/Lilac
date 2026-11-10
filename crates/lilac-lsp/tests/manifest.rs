@@ -230,6 +230,30 @@ fn saving_lilac_toml_recompiles() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// An open file of another project (a second folder of a multi-root
+/// workspace) gets that project's `lilac.toml`, not the first folder's.
+#[test]
+fn a_second_project_uses_its_own_manifest() {
+    let dir = temp_project("second");
+    let first = dir.join("first");
+    std::fs::create_dir_all(&first).expect("mkdir");
+    std::fs::write(first.join("main.lilac"), MAIN).expect("write");
+    std::fs::write(first.join("lilac.toml"), "[build]\nmode = \"debug\"\n").expect("write");
+    let second = dir.join("second");
+    std::fs::create_dir_all(&second).expect("mkdir");
+    let (main, text) = with_library(&second);
+    std::fs::write(second.join("lilac.toml"), "[libraries]\nLib = \"lib\"\n").expect("write");
+
+    let (client, handle) = start_server();
+    initialize(&client, &first);
+    did_open(&client, &main, text);
+    let published = publishes(&client, |found| has(found, "main.lilac", &[]));
+    assert!(has(&published, "main.lilac", &[]), "{published:?}");
+
+    shutdown(&client, handle);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// A syntax error (`E075`) in `lilac.toml` keeps the last good settings:
 /// the library stays mounted.
 #[test]

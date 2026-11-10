@@ -21,7 +21,8 @@
 # Sections
 
 Data sections hold constant declarations: the bytes of string literals
-(`!c: str = "..."`). A data `const` is the address of those bytes
+(`!c: str = "..."`), which a backend follows with one zero byte outside
+the length, so a literal reads as a C string. A data `const` is the address of those bytes
 (`&1: ref #bit8 = const !c`); a string literal is a `#byte_buffer` place
 filled field by field with it and its length, never a call to the
 `.lilac.byte_buffer_from` runtime function. Number literals are `const`

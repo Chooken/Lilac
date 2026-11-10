@@ -531,7 +531,7 @@ impl Server {
                 retained,
                 uri,
                 params.position,
-                &self.settings.libraries,
+                &retained.session.libraries,
             )
             .map_err(refused)?
             .and_then(|range| serde_json::to_value(range).ok())
@@ -551,7 +551,7 @@ impl Server {
                 uri,
                 position.position,
                 &params.new_name,
-                &self.settings.libraries,
+                &retained.session.libraries,
             )
             .map_err(refused)?
             .and_then(|edit| serde_json::to_value(edit).ok())
@@ -810,6 +810,7 @@ impl Server {
             documents: self.documents.clone(),
             root: self.root.clone(),
             settings: self.settings.clone(),
+            setting_libraries: self.setting_libraries.clone(),
             manifest: self
                 .manifest
                 .as_ref()
@@ -971,6 +972,7 @@ mod tests {
             documents: server.documents.clone(),
             root: None,
             settings: Settings::default(),
+            setting_libraries: Vec::new(),
             manifest: None,
             cancel: Arc::new(AtomicBool::new(false)),
             capture_lir: server.ir_view != IrView::Unused,

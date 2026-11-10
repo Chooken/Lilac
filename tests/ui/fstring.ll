@@ -3,7 +3,7 @@ source_filename = "lilac"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
 target triple = "x86_64-unknown-none"
 
-@c0 = private unnamed_addr constant [1 x i8] c"x"
+@c0 = private unnamed_addr constant [2 x i8] c"x\00"
 @0 = private unnamed_addr constant [1 x i8] c"a"
 @1 = private unnamed_addr constant [1 x i8] c"b"
 @fmt0 = private unnamed_addr constant <{ i64, i64, ptr, ptr, i64, ptr, ptr }> <{ i64 1, i64 1, ptr @0, ptr @"@format(ReR3OutE)", i64 1, ptr @1, ptr null }>, align 8

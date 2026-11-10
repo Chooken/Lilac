@@ -1162,7 +1162,10 @@
   with a `lilac.json` and no `lilac.toml` gets one `window/showMessage`
   warning (`lilac.json` is not read).
 - Compile units: the project (the manifest's `project.root`, else the
-  workspace folder); an open file it does not reach is compiled as its library
+  workspace folder); an open file it does not reach is compiled with the
+  project of the nearest `lilac.toml` above it, under that manifest, when
+  the file is in its root (`Job::compile_other_projects`, which is how a
+  later folder of a multi-root workspace gets its settings); else as its library
   namespace (`Session::compile_namespace_with_stages`), else its folder, else
   alone (`compile::unit_of`: alone when the parser finds a top-level `main`
   function, `declares_main`, counting a failed declaration whose header
@@ -1549,6 +1552,17 @@ Where things live:
   owned through `Shared`. Intrinsics' `ref` results (`@array_at`,
   `@byte_buffer_ptr`) read through like any call's, so passing or
   holding one is `ref @array_at(ref a, i)`.
+- C strings: the backend follows every `LirData` with a zero byte outside
+  its length (`define_data`), so `CString`'s `@conversion` from a
+  `@byte_buffer` needs no ` ` (it panics for run-time bytes with none
+  after them). A `String` always keeps a zero byte after its text: inline
+  it is the byte after `count` (`StringInline.terminate`, so `SIZE` is 22
+  of the 23-byte buffer), and on the heap the last element of `list`
+  (`StringHeap` is the only code that touches `list`), which growing and
+  copying keep. `@conversion: function (from: readonly String) to:
+  CString` points into the string. A `@conversion` may take a `readonly`
+  source (`signature_shape_problem`); `try_convert` prefers a by-value
+  overload, else borrows the source (`readonly::borrow`).
 - Readonly references (`lilac-typeck/src/readonly.rs`, SPEC §5
   "Readonly parameters"): `readonly T` (a contextual word, parsed by
   `parse_readonly_type`: `AstType::is_readonly`, which sets `is_ref`

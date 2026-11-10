@@ -311,7 +311,7 @@ test "add_line and the + operator" {
     }
     expect_same(String.new("caf") + accent, $"caf{E_ACUTE}")
 
-    // Past 23 bytes the result moves to the heap.
+    // Past 22 bytes the result moves to the heap.
     long: String = String.new("0123456789") + "0123456789" + "0123456789"
     expect_equal[Int](long.get_count(), 30)
     expect(not long.is_inlined())
