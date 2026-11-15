@@ -1,0 +1,59 @@
+using Standard
+using Standard.C
+
+/// A user attribute on a declaration (`[Blend("alpha")]`,
+/// `[Range(0.0, 1.0)]`; `SlangReflectionUserAttribute`), declared with
+/// `[__AttributeUsage]` in the shader. It borrows the request.
+///
+/// ```
+/// attribute: UserAttribute = entry.find_attribute(String.new("Blend")) else { ... }
+/// mode: String = attribute.argument_string(0) else { ... }
+/// ```
+UserAttribute: scoped structure {
+    request: readonly CompileRequest
+
+    private {
+        handle: ref C.SlangReflectionUserAttribute
+    }
+
+    /// Its name, without the brackets.
+    name: function (self: readonly UserAttribute) String => text_of(C.spReflectionUserAttribute_GetName(ref self.raw()))
+
+    /// How many arguments it was given.
+    argument_count: function (self: readonly UserAttribute) Int => C.spReflectionUserAttribute_GetArgumentCount(ref self.raw()).to_int_wrapping()
+
+    /// Argument `index` as an integer, if it is one.
+    argument_int: function (self: readonly UserAttribute, index: Int) value: Int else nothing {
+        check_index(index, self.argument_count(), "argument")
+        read: CInt = 0
+        if C.spReflectionUserAttribute_GetArgumentValueInt(ref self.raw(), index.to_uint32_wrapping(), ref read) < 0 {
+            fail
+        }
+        value = read as Int
+    }
+
+    /// Argument `index` as a float, if it is one.
+    argument_float: function (self: readonly UserAttribute, index: Int) value: Float32 else nothing {
+        check_index(index, self.argument_count(), "argument")
+        read: CFloat = 0.0
+        if C.spReflectionUserAttribute_GetArgumentValueFloat(ref self.raw(), index.to_uint32_wrapping(), ref read) < 0 {
+            fail
+        }
+        value = read
+    }
+
+    /// Argument `index` as text, if it is a string.
+    argument_string: function (self: readonly UserAttribute, index: Int) value: String else nothing {
+        check_index(index, self.argument_count(), "argument")
+        size: Uint = 0
+        text: CString = C.spReflectionUserAttribute_GetArgumentValueString(ref self.raw(), index.to_uint32_wrapping(), ref size)
+        if text.is_null() {
+            fail
+        }
+        value = String.from_bytes_lossy(UnsafeSlice[Byte].new(ref text.data as ref unknown as ref Byte, size.to_int_wrapping()))
+    }
+
+    /// The `SlangReflectionUserAttribute`, for a call to Slang itself.
+    raw: function (self: readonly UserAttribute) ref C.SlangReflectionUserAttribute =>
+        ref self.handle as ref unknown as ref C.SlangReflectionUserAttribute
+}

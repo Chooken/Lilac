@@ -1,0 +1,20 @@
+using Standard
+using Standard.Collections
+
+/// A picture read back from the GPU: `width` by `height` texels, row by
+/// row from the top, each the texel's 4 bytes (red, green, blue, alpha
+/// for `.Rgba8Unorm`) as one `Uint32`.
+Picture: structure {
+    width: Int
+    height: Int
+    pixels: List[Uint32]
+
+    /// Saves it as a BMP file at `path`.
+    save: function (self: readonly Picture, path: Format) nothing else error: String {
+        text: String = String.new(path)
+        save_bmp(self.pixels.get_unsafe_slice(), self.width, self.height, text) else -> failed: SDL.Error {
+            error = String.new($"saving {text}: {failed}")
+            fail
+        }
+    }
+}

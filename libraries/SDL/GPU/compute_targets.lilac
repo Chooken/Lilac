@@ -1,0 +1,89 @@
+using Standard
+
+/// What a compute pass writes: the storage textures and buffers its
+/// pipelines write, which SDL binds when the pass begins
+/// (`SDL_BeginGPUComputePass`), in the order the shader numbers them.
+/// It holds up to `MAX_TEXTURES` and `MAX_BUFFERS` as SDL takes them, on
+/// the stack, and borrows them, so make it where the pass begins.
+///
+/// ```
+/// targets: ComputeTargets = ComputeTargets.new().with_texture(fog).with_buffer(particles)
+/// pass: ComputePass = cmd.begin_compute_pass(targets)
+/// ```
+ComputeTargets: scoped structure {
+
+    private {
+        textures: @array(C.SDL_GPUStorageTextureReadWriteBinding, 8)
+        texture_count: Int
+        buffers: @array(C.SDL_GPUStorageBufferReadWriteBinding, 8)
+        buffer_count: Int
+    }
+
+    /// The most written storage textures here.
+    MAX_TEXTURES: Int => 8
+
+    /// The most written storage buffers here.
+    MAX_BUFFERS: Int => 8
+
+    /// Nothing written yet.
+    new: function () targets: ComputeTargets {
+        targets = ComputeTargets {
+            textures = @array(C.SDL_GPUStorageTextureReadWriteBinding, 8) {}
+            texture_count = 0
+            buffers = @array(C.SDL_GPUStorageBufferReadWriteBinding, 8) {}
+            buffer_count = 0
+        }
+    }
+
+    /// The same, writing the first layer of `texture`'s first level.
+    with_texture: function (self: ComputeTargets, texture: readonly Texture) targets: ComputeTargets {
+        targets = self.with_texture_layer(texture, 0, 0, false)
+    }
+
+    /// The same, writing `layer` of `texture`'s `level`. With `cycle`, a
+    /// texture the GPU still reads hands back fresh memory. Panics past
+    /// `MAX_TEXTURES`.
+    with_texture_layer: function (self: ComputeTargets, texture: readonly Texture, level: Int, layer: Int, cycle: Bool) targets: ComputeTargets {
+        targets = self
+        if targets.texture_count == MAX_TEXTURES {
+            @panic($"a compute pass writes at most {MAX_TEXTURES} storage textures")
+        }
+        @array_at(ref targets.textures, targets.texture_count as @bit_native) = C.SDL_GPUStorageTextureReadWriteBinding {
+            texture = ref texture.raw()
+            mip_level = level.to_uint32_wrapping()
+            layer = layer.to_uint32_wrapping()
+            cycle = cycle
+            padding1 = 0
+            padding2 = 0
+            padding3 = 0
+        }
+        targets.texture_count += 1
+    }
+
+    /// The same, writing `buffer`. Panics past `MAX_BUFFERS`.
+    with_buffer: function (self: ComputeTargets, buffer: readonly Buffer) targets: ComputeTargets {
+        targets = self.with_buffer_cycled(buffer, false)
+    }
+
+    /// The same, writing `buffer`, cycling it or not.
+    with_buffer_cycled: function (self: ComputeTargets, buffer: readonly Buffer, cycle: Bool) targets: ComputeTargets {
+        targets = self
+        if targets.buffer_count == MAX_BUFFERS {
+            @panic($"a compute pass writes at most {MAX_BUFFERS} storage buffers")
+        }
+        @array_at(ref targets.buffers, targets.buffer_count as @bit_native) = C.SDL_GPUStorageBufferReadWriteBinding {
+            buffer = ref buffer.raw()
+            cycle = cycle
+            padding1 = 0
+            padding2 = 0
+            padding3 = 0
+        }
+        targets.buffer_count += 1
+    }
+
+    /// How many storage textures it writes.
+    get_texture_count: function (self: readonly ComputeTargets) Int => self.texture_count
+
+    /// How many storage buffers it writes.
+    get_buffer_count: function (self: readonly ComputeTargets) Int => self.buffer_count
+}

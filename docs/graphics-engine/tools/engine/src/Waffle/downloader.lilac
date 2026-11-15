@@ -1,0 +1,56 @@
+using Standard
+private {
+    /// `count` `T`s on their way back from the GPU: one download transfer
+    /// buffer. Queue a copy into it, submit with a fence, wait, then map it
+    /// and read the items.
+    ///
+    /// ```
+    /// downloader.from_buffer(ref copy, results)
+    /// ...
+    /// mapping: SDL.GPU.Mapping = downloader.map() else -> error: SDL.Error { ... }
+    /// first: Float32 = downloader.items(mapping).read(0)
+    /// downloader.unmap(mapping)
+    /// ```
+    Downloader[T]: structure {
+
+        private {
+            transfer: SDL.GPU.TransferBuffer
+            count: Int
+        }
+
+        new: function (device: SDL.GPU.Device, count: Int) downloader: Downloader[T] else error: SDL.Error {
+            made: SDL.GPU.TransferBuffer = SDL.GPU.TransferBuffer.new(device, .Download, @size_of(T) * count) else -> failed: SDL.Error {
+                error = failed
+                fail
+            }
+            downloader = Downloader[T] { transfer = made, count = count }
+        }
+
+        /// Queues a copy of `source`, which must hold the same `T`.
+        from_buffer: function (self: readonly Downloader[T], copy: ref SDL.GPU.CopyPass, source: readonly Buffer[T]) nothing {
+            copy.download_from_buffer(source.region(), self.transfer, 0)
+        }
+
+        /// Queues a copy of `source`'s texels. `T` must be its texel type.
+        from_texture: function (self: readonly Downloader[T], copy: lent SDL.GPU.CopyPass, source: readonly Texture) nothing {
+            copy.download_from_texture(source.region(), self.transfer, 0)
+        }
+
+        /// Maps the items, once the fence of the copy's submission has
+        /// signalled. End it with `unmap`.
+        map: function (self: readonly Downloader[T]) mapping: SDL.GPU.Mapping else error: SDL.Error {
+            mapped: SDL.GPU.Mapping = self.transfer.map(false) else -> failed: SDL.Error {
+                error = failed
+                fail
+            }
+            mapping = mapped
+        }
+
+        /// The items in `mapping`.
+        items: function (self: readonly Downloader[T], mapping: readonly SDL.GPU.Mapping) UnsafeSlice[T] => mapping.slice[T](0, self.count)
+
+        unmap: function (self: readonly Downloader[T], mapping: SDL.GPU.Mapping) nothing {
+            self.transfer.unmap(mapping)
+        }
+    }
+}

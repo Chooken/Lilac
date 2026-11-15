@@ -1,0 +1,82 @@
+using Standard
+Vector2Int: structure {
+
+    x: Int32
+    y: Int32
+
+    new: function (x: Int32, y: Int32) Vector2Int => Vector2Int {
+        x = x
+        y = y
+    }
+
+    zero: function () Vector2Int => Vector2Int {
+        x = 0
+        y = 0
+    }
+
+    @add: function (lhs: Vector2Int, rhs: Vector2Int) Vector2Int => Vector2Int {
+        x = lhs.x + rhs.x
+        y = lhs.y + rhs.y
+    }
+
+    @sub: function (lhs: Vector2Int, rhs: Vector2Int) Vector2Int => Vector2Int {
+        x = lhs.x - rhs.x
+        y = lhs.y - rhs.y
+    }
+
+    @mul: function (lhs: Vector2Int, rhs: Vector2Int) Vector2Int => Vector2Int {
+        x = lhs.x * rhs.x
+        y = lhs.y * rhs.y
+    }
+
+    @mul: function (lhs: Vector2Int, rhs: Int32) Vector2Int => Vector2Int {
+        x = lhs.x * rhs
+        y = lhs.y * rhs
+    }
+
+    @mul: function (lhs: Int32, rhs: Vector2Int) Vector2Int => Vector2Int {
+        x = lhs * rhs.x
+        y = lhs * rhs.y
+    }
+
+    @mul: function (lhs: Vector2Int, rhs: @bit32) Vector2Int => Vector2Int {
+        x = lhs.x * rhs
+        y = lhs.y * rhs
+    }
+
+    @mul: function (lhs: @bit32, rhs: Vector2Int) Vector2Int => Vector2Int {
+        x = lhs * rhs.x
+        y = lhs * rhs.y
+    }
+
+    @div: function (lhs: Vector2Int, rhs: Vector2Int) Vector2Int => Vector2Int {
+        x = lhs.x / rhs.x
+        y = lhs.y / rhs.y
+    }
+
+    @div: function (lhs: Vector2Int, rhs: Int32) Vector2Int => Vector2Int {
+        x = lhs.x / rhs
+        y = lhs.y / rhs
+    }
+
+    @div: function (lhs: Int32, rhs: Vector2Int) Vector2Int => Vector2Int {
+        x = lhs / rhs.x
+        y = lhs / rhs.y
+    }
+
+    @div: function (lhs: Vector2Int, rhs: @bit32) Vector2Int => Vector2Int {
+        x = lhs.x / rhs
+        y = lhs.y / rhs
+    }
+
+    @div: function (lhs: @bit32, rhs: Vector2Int) Vector2Int => Vector2Int {
+        x = lhs / rhs.x
+        y = lhs / rhs.y
+    }
+
+    dot: function (a: Vector2Int, b: Vector2Int) Int32 => a.x * b.x + a.y * b.y
+    
+    squared_length: function (self: Vector2Int) Int32 => Vector2Int.dot(self, self)
+    
+    length: function (self: Vector2Int) Float32 => self.squared_length().to_float32_rounded().sqrt()
+}

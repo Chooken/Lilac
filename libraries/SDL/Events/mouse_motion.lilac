@@ -1,0 +1,13 @@
+using Standard
+
+/// The mouse moving over a window.
+MouseMotion: structure {
+    /// Where it is now, in the window's screen coordinates.
+    x: Float32
+    y: Float32
+    /// How far it moved since the last motion event.
+    dx: Float32
+    dy: Float32
+    /// The id of the window it is over.
+    window: Uint32
+}

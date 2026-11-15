@@ -1,0 +1,258 @@
+//# ground
+using Waffle.Math
+using Standard
+using Standard.Collections
+using Waffle
+using Waffle.Shaders
+using Waffle.Curves
+using Waffle.Render
+
+smoothstep: function (low: Float32, high: Float32, x: Float32) value: Float32 {
+    t: Float32 = ((x - low) / (high - low)).clamp(0.0, 1.0)
+    value = t * t * (3.0 - 2.0 * t)
+}
+
+/// The ground: rolling, with a pond dug into it.
+terrain_y: function (x: Float32) y: Float32 {
+    base: Float32 = 60.0 + 18.0 * (0.031 * x).sin() + 6.0 * (0.13 * x).sin()
+    bank: Float32 = smoothstep(-40.0, 0.0, x) * (1.0 - smoothstep(280.0, 320.0, x))
+    level: Float32 = base + (62.0 - base) * bank
+    dip: Float32 = smoothstep(20.0, 60.0, x) * (1.0 - smoothstep(220.0, 260.0, x))
+    y = level + (190.0 - level) * dip
+}
+
+far_hills_y: function (x: Float32) Float32 => 40.0 * (0.0071 * x).sin() + 18.0 * (0.019 * x + 1.3).sin() - 20.0
+middle_hills_y: function (x: Float32) Float32 => 24.0 + 26.0 * (0.013 * x + 2.0).sin() + 9.0 * (0.041 * x).sin()
+near_bushes_y: function (x: Float32) Float32 => 96.0 + 12.0 * (0.05 * x).sin() + 7.0 * (0.17 * x + 1.0).sin()
+
+//# materials
+MATERIAL_SOIL: Uint32 => 0
+MATERIAL_STONE: Uint32 => 1
+MATERIAL_LAMP: Uint32 => 2
+MATERIAL_LEAF: Uint32 => 3
+MATERIAL_DISTANT: Uint32 => 4
+MATERIAL_BARK: Uint32 => 5
+MATERIAL_FOLIAGE: Uint32 => 6
+
+/// One table entry; `painted` adds the tints and the outlines.
+material: function (stepped: Float32, translucency: Float32, edge: Float32, emission: Float32, painted: Bool, shadow: Vector4, light: Vector4, outline: Vector4) MaterialData => MaterialData {
+    stepped = stepped
+    translucency = translucency
+    edge = edge
+    emission = emission
+    shadow_tint = if painted then shadow else white()
+    light_tint = if painted then light else white()
+    outline = if painted then outline else Vector4.new(0.0, 0.0, 0.0, 0.0)
+}
+
+white: function () Vector4 => Vector4.new(1.0, 1.0, 1.0, 1.0)
+
+material_table: function (painted: Bool) table: List[MaterialData] {
+    ink: Vector4 = Vector4.new(0.09, 0.05, 0.08, 1.0)
+    none: Vector4 = Vector4.new(0.0, 0.0, 0.0, 0.0)
+    cool: Vector4 = Vector4.new(0.55, 0.60, 0.95, 1.0)
+    warm: Vector4 = Vector4.new(1.25, 1.15, 0.85, 1.0)
+    table = List[MaterialData].new()
+    table.add(material(1.0, 0.0, 1.0, 0.0, painted, cool, warm, ink))   // soil
+    table.add(material(1.0, 0.0, 1.0, 0.0, painted, cool, warm, ink))   // stone
+    table.add(material(0.0, 0.0, 0.0, 7.0, painted, white(), white(), none))   // lamp
+    table.add(material(1.0, 0.9, 0.0, 0.0, painted, Vector4.new(0.30, 0.55, 0.65, 1.0), Vector4.new(1.3, 1.25, 0.7, 1.0), none))   // blade of grass
+    table.add(material(0.0, 0.0, 0.0, 0.0, painted, Vector4.new(0.8, 0.8, 1.0, 1.0), white(), none))   // distant layers
+    table.add(material(1.0, 0.0, 0.0, 0.0, painted, Vector4.new(0.50, 0.42, 0.75, 1.0), Vector4.new(1.3, 1.15, 0.8, 1.0), ink))   // bark
+    table.add(material(1.0, 0.4, 0.0, 0.0, painted, Vector4.new(0.16, 0.42, 0.62, 1.0), Vector4.new(1.35, 1.3, 0.55, 1.0), ink))   // foliage
+}
+
+rgb: function (r: Float32, g: Float32, b: Float32) Vector4 => Vector4.new(r, g, b, 1.0)
+
+/// One clump of leaves, `size` times the book's, at `at`.
+leaf_clump: function (book: readonly ShapeBook, shape: Uint32, at: Vector2, size: Float32, z: Float32, color: Vector4) item: InstanceData {
+    item = book.instance(shape, MATERIAL_FOLIAGE, 0, color)
+    item.axis_x = Vector2.new(size, 0.0)
+    item.axis_y = Vector2.new(0.0, size)
+    item.translate = at
+    item.z0 = z
+}
+
+//# scene
+/// Every instance of the test scene: what stops light first.
+TestScene: structure {
+    book: ShapeBook
+    instances: List[InstanceData]
+    occluder_count: Int
+    skin: List[SkinVertex]
+    characters: List[SkinnedDraw]
+}
+
+build_test_scene: function () scene: TestScene {
+    book: ShapeBook = ShapeBook.new()
+    rough: NormalStyle { profile = .Round, radius = 10.0, strength = 0.9, noise_scale = 0.09, noise_strength = 1.6 }
+    soft: NormalStyle { profile = .Round, radius = 14.0, strength = 0.5, noise_scale = 0.05, noise_strength = 0.5 }
+    stone: NormalStyle { profile = .Bevel, radius = 6.0, strength = 0.8, noise_scale = 0.12, noise_strength = 0.8 }
+    smooth: NormalStyle { profile = .Round, radius = 4.0, strength = 1.0, noise_scale = 1.0, noise_strength = 0.0 }
+
+    first: Int = book.mark()
+    book.ridge(-800.0, 800.0, 16.0, 400.0, ref terrain_y)
+    terrain: Uint32 = book.finish(first, 48, 1.0, rough)
+
+    first = book.mark()
+    book.rectangle(Vector2.new(-30.0, -60.0), Vector2.new(10.0, 80.0))
+    wall: Uint32 = book.finish(first, 4, 1.0, stone)
+
+    first = book.mark()
+    book.rectangle(Vector2.new(0.0, -60.0), Vector2.new(120.0, 80.0))
+    wall_side: Uint32 = book.finish(first, 4, 1.0, stone)
+
+    first = book.mark()
+    book.rectangle(Vector2.new(0.0, 0.0), Vector2.new(40.0, 16.0))
+    beam: Uint32 = book.finish(first, 4, 1.0, stone)
+
+    first = book.mark()
+    book.circle(Vector2.new(0.0, 0.0), 6.0, 1.0)
+    disc: Uint32 = book.finish(first, 4, 2.0, smooth)
+
+    first = book.mark()
+    book.quad(Vector2.new(-1.4, 0.0), Vector2.new(-0.6, -7.0), Vector2.new(1.6, -14.0))
+    book.quad(Vector2.new(1.6, -14.0), Vector2.new(1.4, -6.0), Vector2.new(1.4, 0.0))
+    book.line(Vector2.new(1.4, 0.0), Vector2.new(-1.4, 0.0))
+    blade: Uint32 = book.finish(first, 4, 4.0, smooth)
+
+    first = book.mark()
+    book.ridge(-1000.0, 1200.0, 32.0, 300.0, ref far_hills_y)
+    far_hills: Uint32 = book.finish(first, 24, 0.5, soft)
+
+    first = book.mark()
+    book.ridge(-800.0, 1000.0, 24.0, 300.0, ref middle_hills_y)
+    middle_hills: Uint32 = book.finish(first, 24, 0.5, soft)
+
+    first = book.mark()
+    book.ridge(-400.0, 700.0, 12.0, 260.0, ref near_bushes_y)
+    near_bushes: Uint32 = book.finish(first, 24, 0.5, rough)
+
+    // A tree: a trunk and two branches, and scalloped clumps of leaves.
+    first = book.mark()
+    book.quad(Vector2.new(-8.0, 2.0), Vector2.new(-3.0, -22.0), Vector2.new(-4.0, -50.0))
+    book.quad(Vector2.new(-4.0, -50.0), Vector2.new(-8.0, -70.0), Vector2.new(-26.0, -86.0))
+    book.line(Vector2.new(-26.0, -86.0), Vector2.new(-22.0, -90.0))
+    book.quad(Vector2.new(-22.0, -90.0), Vector2.new(-6.0, -72.0), Vector2.new(0.0, -60.0))
+    book.quad(Vector2.new(0.0, -60.0), Vector2.new(8.0, -76.0), Vector2.new(20.0, -92.0))
+    book.line(Vector2.new(20.0, -92.0), Vector2.new(24.0, -88.0))
+    book.quad(Vector2.new(24.0, -88.0), Vector2.new(8.0, -70.0), Vector2.new(5.0, -48.0))
+    book.quad(Vector2.new(5.0, -48.0), Vector2.new(4.0, -22.0), Vector2.new(9.0, 2.0))
+    book.line(Vector2.new(9.0, 2.0), Vector2.new(-8.0, 2.0))
+    trunk: Uint32 = book.finish(first, 12, 1.0, NormalStyle { profile = .Round, radius = 6.0, strength = 1.0, noise_scale = 0.3, noise_strength = 0.6 })
+
+    first = book.mark()
+    book.scallop(Vector2.new(0.0, 0.0), 26.0, 11, 0.28)
+    clump: Uint32 = book.finish(first, 12, 1.0, NormalStyle { profile = .Round, radius = 26.0, strength = 1.1, noise_scale = 0.22, noise_strength = 1.0 })
+
+    // An arm: one outline, bent by moving a proxy mesh.
+    first = book.mark()
+    book.quad(Vector2.new(0.0, -6.0), Vector2.new(30.0, -9.0), Vector2.new(60.0, -3.0))
+    book.quad(Vector2.new(60.0, -3.0), Vector2.new(66.0, 0.0), Vector2.new(60.0, 3.0))
+    book.quad(Vector2.new(60.0, 3.0), Vector2.new(30.0, 9.0), Vector2.new(0.0, 6.0))
+    book.quad(Vector2.new(0.0, 6.0), Vector2.new(-6.0, 0.0), Vector2.new(0.0, -6.0))
+    arm: Uint32 = book.finish(first, 8, 2.0, smooth)
+    skin: List[SkinVertex] = List[SkinVertex].new()
+    arm_vertices: Uint32 = add_limb_mesh(ref skin, Vector2.new(-7.0, -10.0), Vector2.new(67.0, 10.0), 16, 30.0, 8.0)
+    characters: List[SkinnedDraw] = List[SkinnedDraw].new()
+    characters.add(SkinnedDraw {
+        first_vertex = 0
+        vertex_count = arm_vertices
+        first_bone = 0
+        shape = arm
+        material = MATERIAL_SOIL
+        flags = FLAG_OCCLUDER
+        z0 = 0.0
+        color = rgb(0.75, 0.35, 0.30)
+    })
+
+    instances: List[InstanceData] = List[InstanceData].new()
+
+    // What stops light.
+    instances.add(book.instance(terrain, MATERIAL_SOIL, FLAG_OCCLUDER, rgb(0.40, 0.30, 0.22)))
+    instances.add(book.instance(wall, MATERIAL_STONE, FLAG_OCCLUDER, rgb(0.55, 0.53, 0.50)))
+    i: Int = 0
+    loop if i < 6 {
+        item: InstanceData = book.instance(beam, MATERIAL_STONE, FLAG_OCCLUDER, rgb(0.35, 0.30, 0.26))
+        item.translate = Vector2.new(to_f32(i) * 72.0 - 20.0, -130.0)
+        instances.add(item)
+        i += 1
+    }
+    lamp: InstanceData = book.instance(disc, MATERIAL_LAMP, FLAG_OCCLUDER, rgb(1.0, 0.62, 0.25))
+    lamp.translate = Vector2.new(92.0, 22.0)
+    instances.add(lamp)
+    lamp.translate = Vector2.new(214.0, 40.0)
+    lamp.color = rgb(0.35, 0.65, 1.0)
+    instances.add(lamp)
+    lamp.translate = Vector2.new(150.0, 150.0)
+    lamp.color = rgb(0.5, 1.0, 0.6)
+    instances.add(lamp)
+    occluder_count: Int = instances.get_count()
+
+    // What only the camera sees.
+    side: InstanceData = book.instance(wall_side, MATERIAL_STONE, 0, rgb(0.42, 0.40, 0.38))
+    side.axis_x = Vector2.new(0.0, 0.0)
+    side.z_per_x = 1.0
+    side.translate = Vector2.new(10.0, 0.0)
+    instances.add(side)
+
+    // The tree stands on the right bank.
+    tree_foot: Vector2 = Vector2.new(292.0, terrain_y(292.0))
+    bark: InstanceData = book.instance(trunk, MATERIAL_BARK, 0, rgb(0.42, 0.28, 0.18))
+    bark.translate = tree_foot
+    bark.z0 = -2.0
+    instances.add(bark)
+    leaves: Vector4 = rgb(0.30, 0.52, 0.16)
+    instances.add(leaf_clump(book, clump, tree_foot + Vector2.new(-44.0, -86.0), 0.70, -1.0, leaves))
+    instances.add(leaf_clump(book, clump, tree_foot + Vector2.new(46.0, -92.0), 0.75, -1.0, leaves))
+    instances.add(leaf_clump(book, clump, tree_foot + Vector2.new(-26.0, -112.0), 1.0, -5.0, leaves))
+    instances.add(leaf_clump(book, clump, tree_foot + Vector2.new(26.0, -118.0), 1.05, -6.0, leaves))
+    instances.add(leaf_clump(book, clump, tree_foot + Vector2.new(0.0, -140.0), 1.0, -8.0, leaves))
+    backdrop: InstanceData = book.instance(far_hills, MATERIAL_DISTANT, 0, rgb(0.30, 0.38, 0.50))
+    backdrop.z0 = 900.0
+    instances.add(backdrop)
+    backdrop = book.instance(middle_hills, MATERIAL_DISTANT, 0, rgb(0.24, 0.34, 0.30))
+    backdrop.z0 = 320.0
+    instances.add(backdrop)
+    backdrop = book.instance(near_bushes, MATERIAL_DISTANT, 0, rgb(0.05, 0.07, 0.05))
+    backdrop.z0 = -150.0
+    backdrop.translate = Vector2.new(0.0, 60.0)
+    instances.add(backdrop)
+
+    // Clutter: a deterministic walk along the ground.
+    random: Random = Random.of(20241 as Uint32)
+    x: Float32 = -500.0
+    loop if x < 700.0 {
+        y: Float32 = terrain_y(x)
+        slope: Float32 = (terrain_y(x + 2.0) - terrain_y(x - 2.0)) / 4.0
+        if slope.abs() < 0.6 {
+            scale: Float32 = random.between(0.6, 1.3)
+            angle: Float32 = random.between(-0.35, 0.35) + slope.atan()
+            c: Float32 = angle.cos() * scale
+            s: Float32 = angle.sin() * scale
+            item: InstanceData = book.instance(blade, MATERIAL_LEAF, 0, rgb(random.between(0.2, 0.35), random.between(0.42, 0.6), random.between(0.12, 0.22)))
+            item.axis_x = Vector2.new(c, s)
+            item.axis_y = Vector2.new(-s, c)
+            item.translate = Vector2.new(x, y + 1.5)
+            item.z0 = random.between(-18.0, 4.0)
+            instances.add(item)
+        }
+        x += random.between(1.0, 5.0)
+    }
+
+    scene = TestScene { book = book, instances = instances, occluder_count = occluder_count, skin = skin, characters = characters }
+}
+
+//# pose
+/// The arm's two bones at `time`, into `poses`.
+pose_arm: function (time: Float32) poses: List[BonePose] {
+    poses = List[BonePose].new()
+    root: Vector2 = Vector2.new(100.0, -10.0)
+    shoulder: Float32 = 0.5 + 0.35 * (time * 1.7).sin()
+    elbow: Float32 = 1.1 + 0.5 * (time * 2.3).sin()
+    upper: BonePose = BonePose.about(Vector2.new(0.0, 0.0), root, shoulder)
+    joint: Vector2 = Vector2.new(30.0, 0.0)
+    lower: BonePose = BonePose.about(joint, upper.apply(joint), shoulder + elbow)
+    poses.add(upper)
+    poses.add(lower)
+}

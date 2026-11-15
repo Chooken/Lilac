@@ -1,0 +1,99 @@
+using Standard
+
+/// How to create a `Texture`: its format, usage and size, with `with_*`
+/// for the rest (one flat layer, one mipmap level, one sample).
+///
+/// ```
+/// info: TextureCreateInfo = TextureCreateInfo.new(.Rgba16Float, TextureUsage.SAMPLER.color_target(), 384, 216)
+/// layers: TextureCreateInfo = info.with_type(.Layers).with_layers(4)
+/// ```
+TextureCreateInfo: structure {
+    /// How its texels are stored.
+    format: TextureFormat
+    /// What it may be used for.
+    usage: TextureUsage
+    /// Its width in texels.
+    width: Int
+    /// Its height in texels.
+    height: Int
+    /// Its shape.
+    type: TextureType
+    /// Its layers (`.Layers`, `.CubeLayers`: six per cube) or depth
+    /// (`.Volume`); 1 otherwise.
+    layers: Int
+    /// Its mipmap levels.
+    levels: Int
+    /// Its samples per texel.
+    samples: SampleCount
+
+    new: function (format: TextureFormat, usage: TextureUsage, width: Int, height: Int) TextureCreateInfo => TextureCreateInfo {
+        format = format
+        usage = usage
+        width = width
+        height = height
+        type = .Flat
+        layers = 1
+        levels = 1
+        samples = .One
+    }
+
+    /// The same with another shape. `.Cube` takes 6 layers.
+    with_type: function (self: TextureCreateInfo, type: TextureType) info: TextureCreateInfo {
+        info = self
+        info.type = type
+        if type == .Cube {
+            info.layers = 6
+        }
+    }
+
+    /// The same with `layers` layers, or a depth of `layers` for a
+    /// `.Volume`.
+    with_layers: function (self: TextureCreateInfo, layers: Int) info: TextureCreateInfo {
+        info = self
+        info.layers = layers
+    }
+
+    /// The same with `levels` mipmap levels.
+    with_levels: function (self: TextureCreateInfo, levels: Int) info: TextureCreateInfo {
+        info = self
+        info.levels = levels
+    }
+
+    /// The same with `samples` samples per texel.
+    with_samples: function (self: TextureCreateInfo, samples: SampleCount) info: TextureCreateInfo {
+        info = self
+        info.samples = samples
+    }
+
+    /// The `SDL_GPUTextureCreateInfo` for these settings. Fails when a
+    /// size is negative or past SDL's 32 bits.
+    to_c: function (self: readonly TextureCreateInfo) info: C.SDL_GPUTextureCreateInfo else error: Error {
+        width: Uint32 = self.width.to_uint32() else {
+            error = Error.new($"a texture width of {self.width} is outside what SDL can make")
+            fail
+        }
+        height: Uint32 = self.height.to_uint32() else {
+            error = Error.new($"a texture height of {self.height} is outside what SDL can make")
+            fail
+        }
+        layers: Uint32 = self.layers.to_uint32() else {
+            error = Error.new($"{self.layers} texture layers are outside what SDL can make")
+            fail
+        }
+        levels: Uint32 = self.levels.to_uint32() else {
+            error = Error.new($"{self.levels} mipmap levels are outside what SDL can make")
+            fail
+        }
+        info = C.SDL_GPUTextureCreateInfo {
+            type = @tag(self.type)
+            format = @tag(self.format)
+            usage = self.usage.raw()
+            width = width
+            height = height
+            layer_count_or_depth = layers
+            num_levels = levels
+            sample_count = @tag(self.samples)
+            props = 0
+        }
+    }
+}

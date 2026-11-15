@@ -1,0 +1,64 @@
+using Standard
+using Standard.Collections
+
+/// What a draw draws into: color textures, in the order the shader's
+/// outputs are, and a depth texture or none. Draws on the same targets
+/// share one render pass. The first pass on a target in a frame clears it
+/// (colors to transparent, depth to the far plane); later ones keep what
+/// is there.
+///
+/// ```
+/// targets: DrawTargets = DrawTargets.new().color(self.albedo).color(self.normal).depth(self.depth)
+/// frame.draw(ref self.sprites, targets, 6, count)
+/// ```
+DrawTargets: structure {
+
+    private {
+        colors: List[Texture]
+        depth_texture: Optional[Texture]
+    }
+
+    /// No targets yet.
+    new: function () DrawTargets => DrawTargets { colors = List[Texture].new(), depth_texture = .None }
+
+    /// The same, drawing to `texture` as the next color output.
+    color: function (self: DrawTargets, texture: Texture) targets: DrawTargets {
+        targets = self
+        targets.colors.add(texture)
+    }
+
+    /// The same, testing and writing depth in `texture`.
+    depth: function (self: DrawTargets, texture: Texture) targets: DrawTargets {
+        targets = self
+        targets.depth_texture = .Some(texture)
+    }
+
+    /// How many color outputs.
+    get_color_count: function (self: readonly DrawTargets) Int => self.colors.get_count()
+
+    /// The format of color output `index`.
+    color_format: function (self: readonly DrawTargets, index: Int) TextureFormat => self.colors.read(index).get_format()
+
+    /// The depth texture's format, or none.
+    depth_format: function (self: readonly DrawTargets) format: Optional[TextureFormat] {
+        format = .None
+        if self.depth_texture.read() -> texture: readonly Texture {
+            format = .Some(texture.get_format())
+        }
+    }
+
+    private {
+        /// Each texture's identity, colors then depth.
+        addresses: function (self: readonly DrawTargets) addresses: List[@bit_native] {
+            addresses = List[@bit_native].new()
+            i: Int = 0
+            loop if i < self.colors.get_count() {
+                addresses.add(self.colors.read(i).address())
+                i += 1
+            }
+            if self.depth_texture.read() -> texture: readonly Texture {
+                addresses.add(texture.address())
+            }
+        }
+    }
+}

@@ -1,0 +1,63 @@
+using Standard
+
+/// How a draw's color mixes with what a target holds
+/// (`SDL_GPUColorTargetBlendState`): each side is multiplied by its factor,
+/// then the two are combined.
+///
+/// ```
+/// target: ColorTargetDescription = ColorTargetDescription.new(.Rgba8Unorm).with_blend(BlendState.ALPHA)
+/// ```
+BlendState: structure {
+    source_color: BlendFactor
+    destination_color: BlendFactor
+    color_operation: BlendOperation
+    source_alpha: BlendFactor
+    destination_alpha: BlendFactor
+    alpha_operation: BlendOperation
+
+    /// Straight alpha: the color over the target by its alpha.
+    ALPHA: BlendState => BlendState {
+        source_color = .SourceAlpha
+        destination_color = .OneMinusSourceAlpha
+        color_operation = .Add
+        source_alpha = .One
+        destination_alpha = .OneMinusSourceAlpha
+        alpha_operation = .Add
+    }
+
+    /// Premultiplied alpha: the color, already multiplied by its alpha,
+    /// over the target.
+    PREMULTIPLIED: BlendState => BlendState {
+        source_color = .One
+        destination_color = .OneMinusSourceAlpha
+        color_operation = .Add
+        source_alpha = .One
+        destination_alpha = .OneMinusSourceAlpha
+        alpha_operation = .Add
+    }
+
+    /// The color added to the target: light.
+    ADDITIVE: BlendState => BlendState {
+        source_color = .One
+        destination_color = .One
+        color_operation = .Add
+        source_alpha = .One
+        destination_alpha = .One
+        alpha_operation = .Add
+    }
+
+    /// The `SDL_GPUColorTargetBlendState`, writing every channel.
+    to_c: function (self: readonly BlendState) C.SDL_GPUColorTargetBlendState => C.SDL_GPUColorTargetBlendState {
+        src_color_blendfactor = @tag(self.source_color)
+        dst_color_blendfactor = @tag(self.destination_color)
+        color_blend_op = @tag(self.color_operation)
+        src_alpha_blendfactor = @tag(self.source_alpha)
+        dst_alpha_blendfactor = @tag(self.destination_alpha)
+        alpha_blend_op = @tag(self.alpha_operation)
+        color_write_mask = ColorWrite.ALL.raw()
+        enable_blend = true
+        enable_color_write_mask = false
+        padding1 = 0
+        padding2 = 0
+    }
+}

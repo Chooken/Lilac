@@ -1,0 +1,72 @@
+using Standard
+using Standard.C
+
+/// A declared variable (`SlangReflectionVariable`): its name, type,
+/// attributes and default value. It borrows the request.
+///
+/// ```
+/// variable: Variable = parameter.variable()
+/// if variable.find_attribute(String.new("Linear")) -> linear: UserAttribute { ... }
+/// ```
+Variable: scoped structure {
+    request: readonly CompileRequest
+
+    private {
+        handle: ref C.SlangReflectionVariable
+    }
+
+    /// Its name.
+    name: function (self: readonly Variable) String => text_of(C.spReflectionVariable_GetName(ref self.raw()))
+
+    /// Its type.
+    type: function (self: readonly Variable) type: Type {
+        type = Type { request = ref self.request, handle = ref C.spReflectionVariable_GetType(ref self.raw()) }
+    }
+
+    /// How many user attributes it has.
+    attribute_count: function (self: readonly Variable) Int => C.spReflectionVariable_GetUserAttributeCount(ref self.raw()).to_int_wrapping()
+
+    /// User attribute `index`; panics past the last.
+    attribute: function (self: readonly Variable, index: Int) attribute: UserAttribute {
+        check_index(index, self.attribute_count(), "attribute")
+        attribute = UserAttribute {
+            request = ref self.request
+            handle = ref C.spReflectionVariable_GetUserAttribute(ref self.raw(), index.to_uint32_wrapping())
+        }
+    }
+
+    /// The user attribute named `name`, if it has one.
+    find_attribute: function (self: readonly Variable, name: readonly String) attribute: UserAttribute else nothing {
+        text: CString = name
+        found: ref C.SlangReflectionUserAttribute = ref C.spReflectionVariable_FindUserAttributeByName(ref self.raw(), ref self.request.get_session().raw(), text)
+        if is_null(ref found as ref unknown) {
+            fail
+        }
+        attribute = UserAttribute { request = ref self.request, handle = ref found }
+    }
+
+    /// Whether its declaration gives it a value (`uniform float t = 0.5`).
+    has_default_value: function (self: readonly Variable) Bool => C.spReflectionVariable_HasDefaultValue(ref self.raw())
+
+    /// Its default value as an integer, if it has one that is.
+    default_int: function (self: readonly Variable) value: Int else nothing {
+        read: Int64 = 0
+        if C.spReflectionVariable_GetDefaultValueInt(ref self.raw(), ref read) < 0 {
+            fail
+        }
+        value = read.to_int_wrapping()
+    }
+
+    /// Its default value as a float, if it has one that is.
+    default_float: function (self: readonly Variable) value: Float32 else nothing {
+        read: Float32 = 0.0
+        if C.spReflectionVariable_GetDefaultValueFloat(ref self.raw(), ref read) < 0 {
+            fail
+        }
+        value = read
+    }
+
+    /// The `SlangReflectionVariable`, for a call to Slang itself.
+    raw: function (self: readonly Variable) ref C.SlangReflectionVariable =>
+        ref self.handle as ref unknown as ref C.SlangReflectionVariable
+}

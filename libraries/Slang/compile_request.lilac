@@ -1,0 +1,127 @@
+using Standard
+using Standard.C
+using Standard.Collections
+
+/// A compiled shader file (`SlangCompileRequest`): its entry points' code,
+/// its reflection and the files it read. `compile` makes one.
+///
+/// It cannot be copied, and it is destroyed when dropped. Its reflection
+/// (`reflection()` and everything reached from it) borrows it, so it
+/// cannot outlive it: copy what is needed out.
+///
+/// ```
+/// session: GlobalSession = GlobalSession.new() else -> error: CompileError { ... }
+/// info: CompileInfo = CompileInfo.new(.Spirv, "spirv_1_5").with_source_file("shaders/Fog.slang")
+/// request: CompileRequest = CompileRequest.compile(session, info) else -> error: CompileError { ... }
+/// code: List[Byte] = request.entry_point_code(0) else -> error: CompileError { ... }
+/// ```
+CompileRequest: structure {
+
+    private {
+        handle: ref C.SlangCompileRequest
+        session: GlobalSession
+    }
+
+    /// Compiles `info`'s sources (`spCreateCompileRequest` to `spCompile`).
+    /// Fails with Slang's diagnostics when the code has errors; warnings
+    /// stay in `diagnostics()`.
+    compile: function (session: GlobalSession, info: readonly CompileInfo) request: CompileRequest else error: CompileError {
+        handle: CPointer[C.SlangCompileRequest] = CPointer[C.SlangCompileRequest].new(ref C.spCreateCompileRequest(ref session.raw()))
+        if handle.is_null() {
+            error = CompileError.new("Slang could not make a compile request")
+            fail
+        }
+        // Owned from here, so a failure below destroys it.
+        made: CompileRequest = CompileRequest { handle = ref handle.address, session = session }
+        target: CInt = C.spAddCodeGenTarget(ref made.handle, @tag(info.target))
+        profile: CString = info.profile
+        C.spSetTargetProfile(ref made.handle, target, C.spFindProfile(ref made.session.raw(), profile))
+        if not info.line_directives {
+            C.spSetTargetLineDirectiveMode(ref made.handle, target, C.SLANG_LINE_DIRECTIVE_MODE_NONE)
+        }
+        index: Int = 0
+        loop if index < info.get_search_path_count() {
+            path: CString = info.read_search_path(index)
+            C.spAddSearchPath(ref made.handle, path)
+            index += 1
+        }
+        unit: CInt = C.spAddTranslationUnit(ref made.handle, C.SLANG_SOURCE_LANGUAGE_SLANG, CString.literal("shader\x00"))
+        index = 0
+        loop if index < info.get_file_count() {
+            path: CString = info.read_file(index)
+            C.spAddTranslationUnitSourceFile(ref made.handle, unit, path)
+            index += 1
+        }
+        index = 0
+        loop if index < info.get_text_count() {
+            source: readonly SourceText = ref info.read_text(index)
+            path: CString = source.path
+            text: CString = source.text
+            C.spAddTranslationUnitSourceString(ref made.handle, unit, path, text)
+            index += 1
+        }
+        if C.spCompile(ref made.handle) < 0 {
+            error = CompileError { message = made.diagnostics() }
+            fail
+        }
+        request = @move(made)
+    }
+
+    /// Slang's warnings and errors, empty when there were none
+    /// (`spGetDiagnosticOutput`).
+    diagnostics: function (self: readonly CompileRequest) text: String {
+        text = String.new($"{C.spGetDiagnosticOutput(ref self.raw())}")
+    }
+
+    /// How many entry points it found.
+    entry_point_count: function (self: readonly CompileRequest) Int => self.reflection().entry_point_count()
+
+    /// Entry point `index`'s code for the target, copied out
+    /// (`spGetEntryPointCode`).
+    entry_point_code: function (self: readonly CompileRequest, index: Int) code: List[Byte] else error: CompileError {
+        if index < 0 or index >= self.entry_point_count() {
+            @panic($"entry point {index} is outside the {self.entry_point_count()} the shader has")
+        }
+        size: Uint = 0
+        address: ref unknown = C.spGetEntryPointCode(ref self.raw(), index.to_int32_wrapping(), ref size)
+        if @ptr_to_address(address) == 0x0 {
+            error = CompileError { message = String.new($"no code for entry point {index}: {self.diagnostics()}") }
+            fail
+        }
+        code = List[Byte].new()
+        code.add_slice(UnsafeSlice[Byte].new(address as ref Byte, size.to_int_wrapping()))
+    }
+
+    /// The program's reflection: its parameters and entry points. It
+    /// borrows this request.
+    reflection: function (self: readonly CompileRequest) reflection: Reflection {
+        reflection = Reflection {
+            request = ref self
+            handle = ref C.spGetReflection(ref self.raw())
+        }
+    }
+
+    /// Every file the compile read, imports included
+    /// (`spGetDependencyFilePath`): what to watch for hot reload.
+    dependencies: function (self: readonly CompileRequest) paths: List[String] {
+        paths = List[String].new()
+        count: CInt = C.spGetDependencyFileCount(ref self.raw())
+        index: CInt = 0
+        loop if index < count {
+            paths.add(String.new($"{C.spGetDependencyFilePath(ref self.raw(), index)}"))
+            index += 1
+        }
+    }
+
+    /// The session it was compiled in.
+    get_session: function (self: readonly CompileRequest) readonly GlobalSession => ref self.session
+
+    /// The `SlangCompileRequest`, for a call to Slang itself: the escape
+    /// hatch to Slang's own API. It stays valid while this request lives.
+    raw: function (self: readonly CompileRequest) ref C.SlangCompileRequest =>
+        ref self.handle as ref unknown as ref C.SlangCompileRequest
+
+    @on_drop: function (self) nothing {
+        C.spDestroyCompileRequest(ref self.handle)
+    }
+}

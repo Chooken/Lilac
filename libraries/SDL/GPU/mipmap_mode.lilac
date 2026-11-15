@@ -1,0 +1,11 @@
+using Standard.C
+
+/// How a sampler reads between mipmap levels (`SDL_GPUSamplerMipmapMode`).
+///
+/// `@tag` gives the C value; `@from_tag(MipmapMode, value)` reads one back.
+MipmapMode: either(CInt) {
+    /// The nearest level.
+    Nearest = 0
+    /// A blend of the two nearest levels.
+    Linear = 1
+}

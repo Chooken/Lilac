@@ -1,0 +1,38 @@
+using Standard
+
+/// Texels of a `Texture`, as an upload or a download names them
+/// (`SDL_GPUTextureRegion`). It borrows the texture, so it lives only
+/// while the texture does: make one where it is used.
+///
+/// ```
+/// copy.upload_to_texture(transfer, 0, texture.region(), false)
+/// ```
+TextureRegion: scoped structure {
+    texture: readonly Texture
+    /// The mipmap level.
+    level: Int
+    /// The first layer (0 for a `.Volume`).
+    layer: Int
+    x: Int
+    y: Int
+    /// The first depth slice of a `.Volume`.
+    z: Int
+    width: Int
+    height: Int
+    /// Depth slices of a `.Volume`; 1 otherwise.
+    depth: Int
+
+    /// The `SDL_GPUTextureRegion`. A texture's sizes fit SDL's 32 bits,
+    /// so the numbers do.
+    to_c: function (self: readonly TextureRegion) C.SDL_GPUTextureRegion => C.SDL_GPUTextureRegion {
+        texture = ref self.texture.raw()
+        mip_level = self.level.to_uint32_wrapping()
+        layer = self.layer.to_uint32_wrapping()
+        x = self.x.to_uint32_wrapping()
+        y = self.y.to_uint32_wrapping()
+        z = self.z.to_uint32_wrapping()
+        w = self.width.to_uint32_wrapping()
+        h = self.height.to_uint32_wrapping()
+        d = self.depth.to_uint32_wrapping()
+    }
+}

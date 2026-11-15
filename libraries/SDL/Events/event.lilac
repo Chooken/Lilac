@@ -1,0 +1,111 @@
+using Standard
+using Standard.C
+
+/// Something that happened, from `EventPump.poll`: SDL's `SDL_Event`
+/// read by its `type`. The events a game needs have their own variants;
+/// the rest are `Other`, with SDL's event type.
+///
+/// ```
+/// loop if pump.poll() -> event: Event {
+///     match event {
+///         .Quit {
+///             running = false
+///         }
+///         .KeyDown -> key: KeyEvent {
+///             print_line($"down: {@tag(key.scancode)}")
+///         }
+///     }
+/// }
+/// ```
+Event: either {
+    /// The player asked the program to end (the last window closed, say).
+    Quit
+    /// A window's close button was pressed; the payload is its id.
+    WindowCloseRequested: Uint32
+    /// A window's drawable size changed.
+    WindowResized: WindowResize
+    KeyDown: KeyEvent
+    KeyUp: KeyEvent
+    MouseMotion: MouseMotion
+    MouseButtonDown: MouseButtonEvent
+    MouseButtonUp: MouseButtonEvent
+    MouseWheel: MouseWheel
+    /// A gamepad was plugged in; the payload is the id to open it with.
+    GamepadAdded: Uint32
+    /// A gamepad was unplugged; the payload is its id.
+    GamepadRemoved: Uint32
+    GamepadButtonDown: GamepadButtonEvent
+    GamepadButtonUp: GamepadButtonEvent
+    GamepadAxisMotion: GamepadAxisMotion
+    /// Any other event; the payload is SDL's `SDL_EventType`.
+    Other: Uint32
+
+    /// Reads SDL's event.
+    from_c: function (raw: readonly C.SDL_Event) event: Event {
+        kind: Uint32 = raw.type
+        event = .Other(kind)
+        if kind == event_type(C.SDL_EVENT_QUIT) {
+            event = .Quit
+        } else if kind == event_type(C.SDL_EVENT_WINDOW_CLOSE_REQUESTED) {
+            event = .WindowCloseRequested(raw.window.windowID)
+        } else if kind == event_type(C.SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED) {
+            event = .WindowResized(WindowResize { window = raw.window.windowID, width = raw.window.data1 as Int, height = raw.window.data2 as Int })
+        } else if kind == event_type(C.SDL_EVENT_KEY_DOWN) {
+            event = .KeyDown(key_of(raw.key))
+        } else if kind == event_type(C.SDL_EVENT_KEY_UP) {
+            event = .KeyUp(key_of(raw.key))
+        } else if kind == event_type(C.SDL_EVENT_MOUSE_MOTION) {
+            event = .MouseMotion(MouseMotion {
+                x = raw.motion.x
+                y = raw.motion.y
+                dx = raw.motion.xrel
+                dy = raw.motion.yrel
+                window = raw.motion.windowID
+            })
+        } else if kind == event_type(C.SDL_EVENT_MOUSE_BUTTON_DOWN) or kind == event_type(C.SDL_EVENT_MOUSE_BUTTON_UP) {
+            number: Uint8 = raw.button.button
+            if @is_tag(MouseButton, number) {
+                pressed: MouseButtonEvent = MouseButtonEvent {
+                    button = @from_tag(MouseButton, number)
+                    x = raw.button.x
+                    y = raw.button.y
+                    clicks = raw.button.clicks as Int
+                    window = raw.button.windowID
+                }
+                event = if raw.button.down then Event.MouseButtonDown(pressed) else Event.MouseButtonUp(pressed)
+            }
+        } else if kind == event_type(C.SDL_EVENT_MOUSE_WHEEL) {
+            sign: Float32 = if raw.wheel.direction == C.SDL_MOUSEWHEEL_FLIPPED then -1.0 else 1.0
+            event = .MouseWheel(MouseWheel { x = raw.wheel.x * sign, y = raw.wheel.y * sign, window = raw.wheel.windowID })
+        } else if kind == event_type(C.SDL_EVENT_GAMEPAD_ADDED) {
+            event = .GamepadAdded(raw.gdevice.which)
+        } else if kind == event_type(C.SDL_EVENT_GAMEPAD_REMOVED) {
+            event = .GamepadRemoved(raw.gdevice.which)
+        } else if kind == event_type(C.SDL_EVENT_GAMEPAD_BUTTON_DOWN) or kind == event_type(C.SDL_EVENT_GAMEPAD_BUTTON_UP) {
+            number: CInt = raw.gbutton.button as CInt
+            if @is_tag(GamepadButton, number) {
+                pressed: GamepadButtonEvent = GamepadButtonEvent { gamepad = raw.gbutton.which, button = @from_tag(GamepadButton, number) }
+                event = if raw.gbutton.down then Event.GamepadButtonDown(pressed) else Event.GamepadButtonUp(pressed)
+            }
+        } else if kind == event_type(C.SDL_EVENT_GAMEPAD_AXIS_MOTION) {
+            number: CInt = raw.gaxis.axis as CInt
+            if @is_tag(GamepadAxis, number) {
+                value: Float32 = ((raw.gaxis.value as Float32) / 32767.0).clamp(-1.0, 1.0)
+                event = .GamepadAxisMotion(GamepadAxisMotion { gamepad = raw.gaxis.which, axis = @from_tag(GamepadAxis, number), value = value })
+            }
+        }
+    }
+}
+
+private {
+    /// An `SDL_EventType` as the `type` field holds it.
+    event_type: function (kind: C.SDL_EventType) Uint32 => kind.to_uint32_wrapping()
+
+    key_of: function (raw: readonly C.SDL_KeyboardEvent) key: KeyEvent {
+        key = KeyEvent {
+            scancode = if @is_tag(Scancode, raw.scancode) then @from_tag(Scancode, raw.scancode) else Scancode.Unknown
+            is_repeat = raw.repeat
+            window = raw.windowID
+        }
+    }
+}

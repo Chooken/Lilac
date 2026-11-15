@@ -1,0 +1,68 @@
+using Standard
+using Standard.C
+
+/// How a texture's texels are stored: the formats the engine draws and
+/// computes with. The names follow WebGPU's; the tags are SDL_GPU's own
+/// numbers, which only the engine reads.
+TextureFormat: either(CInt) {
+    /// One 8-bit channel, 0 to 1.
+    R8Unorm = 2
+    /// Red, green, blue and alpha, 8 bits each, 0 to 1: pictures.
+    Rgba8Unorm = 4
+    /// The same, stored blue first.
+    Bgra8Unorm = 12
+    /// One half-precision float.
+    R16Float = 27
+    /// Two half-precision floats: normals.
+    Rg16Float = 28
+    /// Four half-precision floats: light, before it is tone mapped.
+    Rgba16Float = 29
+    /// One float.
+    R32Float = 30
+    /// Two floats: positions.
+    Rg32Float = 31
+    /// Four floats.
+    Rgba32Float = 32
+    /// One 32-bit unsigned integer.
+    R32Uint = 40
+    /// Depth, 16 bits.
+    Depth16Unorm = 58
+    /// Depth, 24 bits.
+    Depth24Unorm = 59
+    /// Depth, a float.
+    Depth32Float = 60
+
+    /// Bytes per texel.
+    bytes_per_texel: function (self: TextureFormat) bytes: Int {
+        bytes = 4
+        match self {
+            .R8Unorm {
+                bytes = 1
+            }
+            .R16Float {
+                bytes = 2
+            }
+            .Depth16Unorm {
+                bytes = 2
+            }
+            .Rg32Float {
+                bytes = 8
+            }
+            .Rgba16Float {
+                bytes = 8
+            }
+            .Rgba32Float {
+                bytes = 16
+            }
+        }
+    }
+}
+
+private {
+    /// SDL's format for `format`.
+    gpu_format: function (format: TextureFormat) SDL.GPU.TextureFormat => @from_tag(SDL.GPU.TextureFormat, @tag(format))
+
+    /// The engine's name for SDL's `format`; panics for one the engine
+    /// does not make.
+    engine_format: function (format: SDL.GPU.TextureFormat) TextureFormat => @from_tag(TextureFormat, @tag(format))
+}

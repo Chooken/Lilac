@@ -1,0 +1,84 @@
+//# data
+using Waffle.Math
+using Standard
+using Standard.Collections
+using Waffle.Shaders
+
+/// One corner of a proxy mesh. The shader's `SkinVertex`.
+SkinVertex: structure {
+    rest: Vector2
+    bone_a: Uint32
+    bone_b: Uint32
+    weight_b: Float32
+    z: Float32
+}
+
+/// Where a bone has moved rest space to. The shader's `BonePose`.
+BonePose: structure {
+    axis_x: Vector2
+    axis_y: Vector2
+    translate: Vector2
+
+    /// Rest space turned by `angle` about `rest_joint`, which lands on `world_joint`.
+    about: function (rest_joint: Vector2, world_joint: Vector2, angle: Float32) pose: BonePose {
+        c: Float32 = angle.cos()
+        s: Float32 = angle.sin()
+        axis_x: Vector2 = Vector2.new(c, s)
+        axis_y: Vector2 = Vector2.new(0.0 - s, c)
+        pose = BonePose {
+            axis_x = axis_x
+            axis_y = axis_y
+            translate = world_joint - (axis_x * rest_joint.x + axis_y * rest_joint.y)
+        }
+    }
+
+    /// Where this pose puts a rest-space point.
+    apply: function (self: BonePose, point: Vector2) Vector2 => self.axis_x * point.x + self.axis_y * point.y + self.translate
+}
+
+/// One animated shape, and where its data is in the shared buffers.
+SkinnedDraw: structure {
+    first_vertex: Uint32
+    vertex_count: Uint32
+    first_bone: Uint32
+    shape: Uint32
+    material: Uint32
+    flags: Uint32
+    z0: Float32
+    color: Vector4
+}
+
+smooth_step: function (low: Float32, high: Float32, x: Float32) value: Float32 {
+    t: Float32 = ((x - low) / (high - low)).clamp(0.0, 1.0)
+    value = t * t * (3.0 - 2.0 * t)
+}
+
+//# mesh
+/// Appends a grid of triangles covering `low` to `high` to `out`, weighted
+/// for a two-bone chain whose joint is at `joint_x` along x. A character's
+/// mesh is this, or something an artist made in the rig tool.
+add_limb_mesh: function (out: ref List[SkinVertex], low: Vector2, high: Vector2, columns: Int, joint_x: Float32, blend: Float32) count: Uint32 {
+    start: Int = out.get_count()
+    width: Float32 = (high.x - low.x) / to_f32(columns)
+    i: Int = 0
+    loop if i < columns {
+        left: Float32 = low.x + to_f32(i) * width
+        right: Float32 = left + width
+        out.add(skin_corner(left, low.y, joint_x, blend))
+        out.add(skin_corner(right, low.y, joint_x, blend))
+        out.add(skin_corner(left, high.y, joint_x, blend))
+        out.add(skin_corner(right, low.y, joint_x, blend))
+        out.add(skin_corner(right, high.y, joint_x, blend))
+        out.add(skin_corner(left, high.y, joint_x, blend))
+        i += 1
+    }
+    count = to_u32(out.get_count() - start)
+}
+
+skin_corner: function (x: Float32, y: Float32, joint_x: Float32, blend: Float32) SkinVertex => SkinVertex {
+    rest = Vector2.new(x, y)
+    bone_a = 0
+    bone_b = 1
+    weight_b = smooth_step(joint_x - blend, joint_x + blend, x)
+    z = 0.0
+}

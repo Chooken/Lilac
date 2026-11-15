@@ -1,0 +1,32 @@
+using Standard
+
+/// How to create a `Buffer`: what it is for and its size in bytes.
+///
+/// ```
+/// info: BufferCreateInfo = BufferCreateInfo.new(BufferUsage.COMPUTE_READ, 1024)
+/// ```
+BufferCreateInfo: structure {
+    /// What the buffer may be used for.
+    usage: BufferUsage
+    /// Its size in bytes, at most 4 GB less a byte, as SDL holds it.
+    size: Int
+
+    new: function (usage: BufferUsage, size: Int) BufferCreateInfo => BufferCreateInfo {
+        usage = usage
+        size = size
+    }
+
+    /// The `SDL_GPUBufferCreateInfo` for these settings. Fails for a
+    /// negative size or one past what SDL's 32 bits hold.
+    to_c: function (self: readonly BufferCreateInfo) info: C.SDL_GPUBufferCreateInfo else error: Error {
+        size: Uint32 = self.size.to_uint32() else {
+            error = Error.new($"a buffer of {self.size} bytes is outside what SDL can make (0 to 4294967295)")
+            fail
+        }
+        info = C.SDL_GPUBufferCreateInfo {
+            usage = self.usage.raw()
+            size = size
+            props = 0
+        }
+    }
+}

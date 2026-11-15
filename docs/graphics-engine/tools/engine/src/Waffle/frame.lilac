@@ -1,0 +1,171 @@
+using Standard
+using Standard.Collections
+using Waffle.Math
+using Waffle.Render
+using Waffle.Shaders
+
+/// One frame of GPU work, and all a pass gets to see: the camera, the
+/// light, the water and the scene, and through the board what the passes
+/// before it made.
+///
+/// It records statefully. Neither the game nor the passes begin or end
+/// anything: `dispatch`, `draw`, `Buffer.write` and `read_back` each open
+/// what they need, and `submit` (or dropping the frame) ends what is open
+/// and sends the work. `engine.begin` gives one and `engine.show` takes it.
+///
+/// ```
+/// frame: Frame = engine.begin(ref scene)
+/// scene.bones.write(ref frame, poses)
+/// engine.show(@move(frame), camera, time, lighting, water)
+/// ```
+Frame: structure {
+    tools: Tools
+    /// Set by `Renderer.render`, with `lighting` and `water`.
+    view: View
+    lighting: Lighting
+    water: WaterBody
+    scene: ref SceneBuffers
+    board: ref Board
+
+    private {
+        recorder: Recorder
+        /// The engine's per-frame staging memory.
+        uploader: ref Uploader
+        /// Whether `uploader` was mapped this frame yet.
+        staged: Bool
+        readbacks: List[Shared[ReadbackSlot]]
+
+        over: function (tools: Tools, scene: ref SceneBuffers, board: ref Board, uploader: ref Uploader) frame: Frame {
+            frame = Frame {
+                tools = tools
+                view = View.at(Vector2.new(0.0, 0.0), 0.0)
+                lighting = Lighting.daytime(Style.REALISTIC)
+                water = WaterBody.NONE
+                scene = ref scene
+                board = ref board
+                recorder = Recorder.new(tools.device)
+                uploader = ref uploader
+                staged = false
+                readbacks = List[Shared[ReadbackSlot]].new()
+            }
+        }
+
+        /// Ends what is open and submits, giving any readbacks their
+        /// fence; with `wait`, waits for the GPU too.
+        send: function (self, wait: Bool) nothing {
+            if self.recorder.is_submitted() {
+                return
+            }
+            fence: Optional[SDL.GPU.Fence] = self.recorder.submit_now(wait or self.readbacks.get_count() > 0)
+            if fence.read() -> done: readonly SDL.GPU.Fence {
+                i: Int = 0
+                loop if i < self.readbacks.get_count() {
+                    self.readbacks.get(i).value().fence = .Some(done)
+                    i += 1
+                }
+                if wait {
+                    wait_for(done)
+                }
+            }
+        }
+    }
+
+    /// Runs `program`, a compute shader, over `width` by `height` by
+    /// `depth` threads.
+    dispatch: function (self, program: lent ShaderParameters, width: Int, height: Int, depth: Int) nothing {
+        program.record_dispatch(ref self.recorder, width, height, depth)
+    }
+
+    /// Draws `vertices` vertices `instances` times with `program`, a
+    /// graphics shader, into `targets`.
+    draw: function (self, program: lent ShaderParameters, targets: readonly DrawTargets, vertices: Int, instances: Int) nothing {
+        program.record_draw(ref self.recorder, targets, vertices, instances)
+    }
+
+    /// Copies `values` into `buffer` from element `first` on, as the
+    /// frame's next step: what runs after it sees them.
+    write[T]: function (self, buffer: readonly Buffer[T], first: Int, values: UnsafeSlice[T]) nothing {
+        if first < 0 or first + values.get_count() > buffer.get_count() {
+            @panic($"writing {values.get_count()} values from {first} into a buffer of {buffer.get_count()}")
+        }
+        if self.staged {
+            self.uploader.begin_more() else -> error: SDL.Error {
+                @panic($"mapping the frame's uploads: {error}")
+            }
+        } else {
+            self.uploader.begin() else -> error: SDL.Error {
+                @panic($"mapping the frame's uploads: {error}")
+            }
+            self.staged = true
+        }
+        offset: Int = self.uploader.add[T](values)
+        self.uploader.end()
+        self.uploader.to_buffer_range[T](ref self.recorder.copy_pass(), offset, buffer, Range.of(first, first + values.get_count()))
+    }
+
+    /// Copies `texture` back from the GPU, as it is at this point of the
+    /// frame. Its texels must be 4 bytes.
+    read_back: function (self, texture: readonly Texture) back: Readback {
+        if texture.get_format().bytes_per_texel() != 4 as Int {
+            @panic($"read_back takes 4-byte texels, and this texture has {texture.get_format().bytes_per_texel()}")
+        }
+        count: Int = texture.get_width() * texture.get_height()
+        downloader: Downloader[Uint32] = Downloader[Uint32].new(self.tools.device, count) else -> error: SDL.Error {
+            @panic($"making room to read a texture back: {error}")
+        }
+        downloader.from_texture(ref self.recorder.copy_pass(), texture)
+        slot: Shared[ReadbackSlot] = Shared[ReadbackSlot].new(ReadbackSlot { fence = .None })
+        self.readbacks.add(slot)
+        back = Readback { downloader = downloader, width = texture.get_width(), height = texture.get_height(), slot = slot }
+    }
+
+    /// SDL passes begun so far this frame: each switch between copying,
+    /// computing and drawing on other targets is one. A debug overlay
+    /// counts them, since on tiled GPUs each costs a store and a load.
+    pass_count: function (self: readonly Frame) Int => self.recorder.passes
+
+    /// Ends what is open and sends the work to the GPU.
+    submit: function (self: Frame) nothing {
+        self.send(false)
+    }
+
+    /// Sends the work and waits for the GPU to finish it: for tools,
+    /// tests and timing.
+    finish: function (self: Frame) nothing {
+        self.send(true)
+    }
+
+    /// Binds the board's `name` to the shader's texture of that name.
+    read: function (self, program: lent ShaderParameters, name: @byte_buffer) nothing {
+        program.texture(String.new(name), self.board.texture(name))
+    }
+
+    /// Sets the camera, which every picture-space shader declares.
+    bind_camera: function (self, program: lent ShaderParameters) nothing {
+        program.set[Vector2]("camera", self.view.camera)
+        program.set[Vector2]("half_view", half_view())
+        program.set[Float32]("distance", self.view.distance)
+    }
+
+    /// Sets what `rc.slang` reads: where the light field is.
+    bind_light_field: function (self, program: lent ShaderParameters) nothing {
+        program.set[Vector2]("domain_origin", self.view.domain_origin())
+        program.set[Vector2]("domain_size", domain_size())
+        program.set[Vector2]("probes", probes0())
+        program.set[Float32]("spacing", to_f32(SPACING0))
+        self.read(ref program, "cascade0")
+    }
+
+    /// Sets the water's extent, for shaders that treat it as a place.
+    bind_water_extent: function (self, program: lent ShaderParameters) nothing {
+        program.set[Float32]("water_left", self.water.left)
+        program.set[Float32]("water_right", self.water.right)
+        program.set[Float32]("water_level", self.water.level)
+        program.set[Float32]("water_z_near", self.water.z_near)
+        program.set[Float32]("water_z_far", self.water.z_far)
+    }
+
+    @on_drop: function (self) nothing {
+        self.send(false)
+    }
+}

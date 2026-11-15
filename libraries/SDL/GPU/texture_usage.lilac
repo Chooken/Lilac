@@ -1,0 +1,71 @@
+using Standard
+
+/// What a texture may be used for (`SDL_GPUTextureUsageFlags`).
+///
+/// A compute shader that both reads and writes a texture needs
+/// `COMPUTE_READ_WRITE`, not `COMPUTE_READ` and `COMPUTE_WRITE`: SDL binds a
+/// texture made without it as written only.
+///
+/// ```
+/// usage: TextureUsage = TextureUsage.SAMPLER.color_target()
+/// ```
+TextureUsage: structure {
+
+    private {
+        flags: Bits32
+    }
+
+    /// None.
+    NONE: TextureUsage => TextureUsage { flags = 0x0 }
+
+    /// Sampled by shaders.
+    SAMPLER: TextureUsage => TextureUsage { flags = C.SDL_GPU_TEXTUREUSAGE_SAMPLER }
+
+    /// A render pass's color target.
+    COLOR_TARGET: TextureUsage => TextureUsage { flags = C.SDL_GPU_TEXTUREUSAGE_COLOR_TARGET }
+
+    /// A render pass's depth and stencil target.
+    DEPTH_STENCIL_TARGET: TextureUsage => TextureUsage { flags = C.SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET }
+
+    /// A storage texture the vertex and fragment stages read.
+    GRAPHICS_READ: TextureUsage => TextureUsage { flags = C.SDL_GPU_TEXTUREUSAGE_GRAPHICS_STORAGE_READ }
+
+    /// A storage texture compute shaders read.
+    COMPUTE_READ: TextureUsage => TextureUsage { flags = C.SDL_GPU_TEXTUREUSAGE_COMPUTE_STORAGE_READ }
+
+    /// A storage texture compute shaders write.
+    COMPUTE_WRITE: TextureUsage => TextureUsage { flags = C.SDL_GPU_TEXTUREUSAGE_COMPUTE_STORAGE_WRITE }
+
+    /// A storage texture one compute shader both reads and writes.
+    COMPUTE_READ_WRITE: TextureUsage => TextureUsage { flags = C.SDL_GPU_TEXTUREUSAGE_COMPUTE_STORAGE_SIMULTANEOUS_READ_WRITE }
+
+    /// Both sets together.
+    union: function (self: TextureUsage, other: TextureUsage) TextureUsage => TextureUsage { flags = self.flags.union(other.flags) }
+
+    /// Whether every one of `other` is in this set.
+    contains: function (self: TextureUsage, other: TextureUsage) Bool => self.flags.contains(other.flags)
+
+    /// This set and `SAMPLER`.
+    sampler: function (self: TextureUsage) TextureUsage => self.union(SAMPLER)
+
+    /// This set and `COLOR_TARGET`.
+    color_target: function (self: TextureUsage) TextureUsage => self.union(COLOR_TARGET)
+
+    /// This set and `DEPTH_STENCIL_TARGET`.
+    depth_stencil_target: function (self: TextureUsage) TextureUsage => self.union(DEPTH_STENCIL_TARGET)
+
+    /// This set and `GRAPHICS_READ`.
+    graphics_read: function (self: TextureUsage) TextureUsage => self.union(GRAPHICS_READ)
+
+    /// This set and `COMPUTE_READ`.
+    compute_read: function (self: TextureUsage) TextureUsage => self.union(COMPUTE_READ)
+
+    /// This set and `COMPUTE_WRITE`.
+    compute_write: function (self: TextureUsage) TextureUsage => self.union(COMPUTE_WRITE)
+
+    /// This set and `COMPUTE_READ_WRITE`.
+    compute_read_write: function (self: TextureUsage) TextureUsage => self.union(COMPUTE_READ_WRITE)
+
+    /// The C flags, for a call to SDL itself.
+    raw: function (self: TextureUsage) C.SDL_GPUTextureUsageFlags => self.flags
+}

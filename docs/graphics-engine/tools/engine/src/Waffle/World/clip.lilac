@@ -1,0 +1,277 @@
+//# uses
+using Waffle.Math
+using Standard
+using Standard.Collections
+using Standard.Testing
+using Waffle.Curves
+
+//# box
+/// A rectangle of the world.
+Rect: structure {
+    low: Vector2
+    high: Vector2
+
+    grown: function (self: Rect, by: Float32) Rect => Rect {
+        low = Vector2.new(self.low.x - by, self.low.y - by)
+        high = Vector2.new(self.high.x + by, self.high.y + by)
+    }
+
+    contains: function (self: Rect, p: Vector2) Bool =>
+        p.x >= self.low.x and p.x <= self.high.x and p.y >= self.low.y and p.y <= self.high.y
+}
+
+//# curve-math
+/// The point at parameter `t`.
+point_at: function (c: CurveData, t: Float32) Vector2 =>
+    c.p0 * ((1.0 - t) * (1.0 - t)) + c.p1 * (2.0 * t * (1.0 - t)) + c.p2 * (t * t)
+
+/// The part of `c` from parameter `a` to `b`, which is a quadratic too: its
+/// middle control point is the curve's blossom at (a, b).
+piece_of: function (c: CurveData, a: Float32, b: Float32) CurveData => CurveData {
+    p0 = point_at(c, a)
+    p1 = c.p0 * ((1.0 - a) * (1.0 - b)) + c.p1 * ((1.0 - a) * b + a * (1.0 - b)) + c.p2 * (a * b)
+    p2 = point_at(c, b)
+}
+
+/// Adds the parameters in (0, 1) at which `c` crosses `value` along `axis`.
+add_crossings: function (c: CurveData, axis: Int, value: Float32, cuts: lent List[Float32]) nothing {
+    p0: Float32 = component(c.p0, axis)
+    p1: Float32 = component(c.p1, axis)
+    p2: Float32 = component(c.p2, axis)
+    a: Float32 = p0 - 2.0 * p1 + p2
+    b: Float32 = 2.0 * (p1 - p0)
+    k: Float32 = p0 - value
+    if a.abs() < 0.0000001 {
+        if b.abs() > 0.0000001 {
+            add_cut(ref cuts, (0.0 - k) / b)
+        }
+        return
+    }
+    discriminant: Float32 = b * b - 4.0 * a * k
+    if discriminant < 0.0 {
+        return
+    }
+    root: Float32 = discriminant.sqrt()
+    // The form that does not subtract nearly equal numbers.
+    q: Float32 = if b < 0.0 then (root - b) * 0.5 else (0.0 - b - root) * 0.5
+    add_cut(ref cuts, q / a)
+    if q != (0.0 as Float32) {
+        add_cut(ref cuts, k / q)
+    }
+}
+
+add_cut: function (cuts: lent List[Float32], t: Float32) nothing {
+    if t > 0.00001 and t < 0.99999 {
+        cuts.add(t)
+    }
+}
+
+sort_floats: function (values: lent List[Float32]) nothing {
+    i: Int = 1
+    loop if i < values.get_count() {
+        j: Int = i
+        loop if j > 0 and values.read(j - 1) > values.read(j) {
+            held: Float32 = values.read(j)
+            values.get(j) = values.read(j - 1)
+            values.get(j - 1) = held
+            j -= 1
+        }
+        i += 1
+    }
+}
+
+//# clipper
+/// A part of an outline that lies right of the box: all a ray from inside
+/// can tell about it is which way it went, and over which rows.
+Cap: structure {
+    from_y: Float32
+    to_y: Float32
+}
+
+/// Cuts outlines down to a box. Rays from inside the box run towards +x, so
+/// what lies left of the box, above it or below it cannot be seen and goes,
+/// and what lies right of it becomes straight lines along the box's right
+/// edge, which give every ray the same answer.
+Clipper: structure {
+    box: Rect
+
+    private {
+        cuts: List[Float32]
+        caps: List[Cap]
+    }
+
+    of: function (box: Rect) Clipper => Clipper { box = box, cuts = List[Float32].new(), caps = List[Cap].new() }
+
+    //# clip-add
+    /// Sends what survives of `curve` to `book`.
+    add: function (self, curve: CurveData, book: ref ShapeBook) nothing {
+        self.cuts.remove_range(Range.of(0, self.cuts.get_count()))
+        add_crossings(curve, 0, self.box.low.x, ref self.cuts)
+        add_crossings(curve, 0, self.box.high.x, ref self.cuts)
+        add_crossings(curve, 1, self.box.low.y, ref self.cuts)
+        add_crossings(curve, 1, self.box.high.y, ref self.cuts)
+        sort_floats(ref self.cuts)
+        start: Float32 = 0.0
+        i: Int = 0
+        loop if i <= self.cuts.get_count() {
+            end: Float32 = if i < self.cuts.get_count() then self.cuts.read(i) else 1.0
+            if end > start {
+                // Between two cuts, a piece is wholly on one side of each edge.
+                middle: Vector2 = point_at(curve, (start + end) * 0.5)
+                if middle.y >= self.box.low.y and middle.y <= self.box.high.y and middle.x >= self.box.low.x {
+                    piece: CurveData = piece_of(curve, start, end)
+                    if middle.x <= self.box.high.x {
+                        book.curves.add(piece)
+                    } else {
+                        self.caps.add(Cap { from_y = piece.p0.y, to_y = piece.p2.y })
+                    }
+                }
+            }
+            start = end
+            i += 1
+        }
+    }
+
+    //# clip-finish
+    /// Adds the caps, cancelled against each other and joined up: going up
+    /// a row and back down it says nothing to a ray, so it costs nothing.
+    finish: function (self, book: ref ShapeBook) nothing {
+        rows: List[Float32] = List[Float32].new()
+        i: Int = 0
+        loop if i < self.caps.get_count() {
+            rows.add(self.caps.read(i).from_y)
+            rows.add(self.caps.read(i).to_y)
+            i += 1
+        }
+        sort_floats(ref rows)
+        x: Float32 = self.box.high.x
+        running: Int = 0
+        begin: Float32 = 0.0
+        r: Int = 0
+        loop if r + 1 < rows.get_count() {
+            low: Float32 = rows.read(r)
+            high: Float32 = rows.read(r + 1)
+            net: Int = 0
+            // Rows closer than this are one row: two halves of a shape meet
+            // at nearly, not exactly, the same height.
+            if high - low > 0.001 {
+                net = self.net_over((low + high) * 0.5)
+            } else {
+                net = running
+            }
+            if net != running {
+                self.emit(ref book, x, begin, low, running)
+                begin = low
+                running = net
+            }
+            r += 1
+        }
+        if rows.get_count() > 0 {
+            self.emit(ref book, x, begin, rows.read(rows.get_count() - 1), running)
+        }
+    }
+
+    private {
+        /// The caps that span row `y`, counted by direction.
+        net_over: function (self: readonly Clipper, y: Float32) net: Int {
+            net = 0
+            i: Int = 0
+            loop if i < self.caps.get_count() {
+                cap: readonly Cap = ref self.caps.read(i)
+                if cap.from_y <= y and y < cap.to_y {
+                    net += 1
+                } else if cap.to_y <= y and y < cap.from_y {
+                    net -= 1
+                }
+                i += 1
+            }
+        }
+
+        emit: function (self: readonly Clipper, book: ref ShapeBook, x: Float32, low: Float32, high: Float32, net: Int) nothing {
+            n: Int = net.abs()
+            loop if n > 0 {
+                if net > 0 {
+                    book.line(Vector2.new(x, low), Vector2.new(x, high))
+                } else {
+                    book.line(Vector2.new(x, high), Vector2.new(x, low))
+                }
+                n -= 1
+            }
+        }
+    }
+}
+
+//# clip-range
+/// Cuts `count` of `book`'s curves from `first` to `box` and adds the result.
+clip_into: function (book: ref ShapeBook, first: Int, count: Int, box: Rect) nothing {
+    clipper: Clipper = Clipper.of(box)
+    i: Int = 0
+    loop if i < count {
+        curve: CurveData = book.curves.read(first + i)
+        clipper.add(curve, ref book)
+        i += 1
+    }
+    clipper.finish(ref book)
+}
+
+//# tests
+wobble: function (x: Float32) Float32 => 30.0 * (x * 0.05).sin() + 11.0 * (x * 0.21).sin()
+
+/// Whole shapes and their clipped versions agree at many random points.
+expect_clip_agrees: function (book: ref ShapeBook, count: Int, box: Rect, seed: Uint32) nothing {
+    clipped_first: Int = book.mark()
+    clip_into(ref book, 0, count, box)
+    clipped: Int = book.mark() - clipped_first
+    random: Random = Random.of(seed)
+    i: Int = 0
+    loop if i < 4000 {
+        p: Vector2 = Vector2.new(random.between(box.low.x + 0.01, box.high.x - 0.01), random.between(box.low.y + 0.01, box.high.y - 0.01))
+        whole: Int = winding_at(book.curves, 0, count, p)
+        cut: Int = winding_at(book.curves, clipped_first, clipped, p)
+        if whole != cut {
+            expect_with(false, $"at {p.x},{p.y}: {whole} whole, {cut} clipped")
+            return
+        }
+        i += 1
+    }
+}
+
+test "clipping a ridge keeps the winding of every point inside" {
+    book: ShapeBook = ShapeBook.new()
+    book.ridge(-400.0, 400.0, 16.0, 200.0, ref wobble)
+    count: Int = book.mark()
+    expect_clip_agrees(ref book, count, Rect { low = Vector2.new(-120.0, -50.0), high = Vector2.new(100.0, 60.0) }, 11)
+}
+
+test "clipping holes and overlaps keeps the winding" {
+    book: ShapeBook = ShapeBook.new()
+    book.circle(Vector2.new(0.0, 0.0), 80.0, 1.0)
+    book.circle(Vector2.new(10.0, 5.0), 30.0, -1.0)
+    book.circle(Vector2.new(60.0, 20.0), 50.0, 1.0)
+    book.scallop(Vector2.new(-40.0, 30.0), 40.0, 9, 0.4)
+    count: Int = book.mark()
+    expect_clip_agrees(ref book, count, Rect { low = Vector2.new(-30.0, -20.0), high = Vector2.new(45.0, 55.0) }, 22)
+    expect_clip_agrees(ref book, count, Rect { low = Vector2.new(100.0, -90.0), high = Vector2.new(200.0, 90.0) }, 33)
+    expect_clip_agrees(ref book, count, Rect { low = Vector2.new(-200.0, 50.0), high = Vector2.new(5.0, 500.0) }, 44)
+}
+
+test "what cancels out leaves no lines" {
+    book: ShapeBook = ShapeBook.new()
+    // Wholly to the right of the box: the left of its outline goes down the
+    // rows and the right comes back, so a ray from the box sees nothing.
+    book.circle(Vector2.new(100.0, 0.0), 20.0, 1.0)
+    count: Int = book.mark()
+    clip_into(ref book, 0, count, Rect { low = Vector2.new(-10.0, -50.0), high = Vector2.new(10.0, 50.0) })
+    expect_equal[Int](book.mark() - count, 0)
+}
+
+test "a box inside a solid is held up by its caps alone" {
+    book: ShapeBook = ShapeBook.new()
+    book.rectangle(Vector2.new(-100.0, -100.0), Vector2.new(100.0, 100.0))
+    count: Int = book.mark()
+    box: Rect = Rect { low = Vector2.new(-10.0, -10.0), high = Vector2.new(10.0, 10.0) }
+    clip_into(ref book, 0, count, box)
+    clipped: Int = book.mark() - count
+    expect_equal[Int](clipped, 1)
+    expect(winding_at(book.curves, count, clipped, Vector2.new(0.0, 0.0)) != 0 as Int)
+}

@@ -199,7 +199,7 @@ private {
     /// style (added to the one around it) as the formatter's style, then
     /// a reset and the style around it again. Plain where the destination
     /// shows no color.
-    write_styled: function (out: ref Formatter, style: ref Style, text: Format) nothing {
+    write_styled: function (out: ref Formatter, style: readonly Style, text: Format) nothing {
         depth: ColorDepth = out.terminal_support().colors
         if depth == .None or style.is_plain() {
             out.write(text)
@@ -237,7 +237,7 @@ private {
 
     /// Writes `style` as one SGR sequence (`ESC [ 1;31m`), its colors at
     /// `depth`. A plain style writes nothing.
-    write_sequence: function (out: ref Formatter, style: ref Style, depth: ColorDepth) nothing {
+    write_sequence: function (out: ref Formatter, style: readonly Style, depth: ColorDepth) nothing {
         if style.is_plain() {
             return
         }

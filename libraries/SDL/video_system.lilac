@@ -1,0 +1,9 @@
+using Standard
+
+/// SDL's video subsystem, started by `Sdl.video`. A `Video.Window` holds
+/// one, so the subsystem stops only after its last window.
+VideoSystem: structure {
+    private {
+        container: Shared[SubsystemContainer]
+    }
+}

@@ -1,0 +1,435 @@
+//# uses
+using Standard
+using Standard.Collections
+using Standard.Io
+
+/// Debug builds compile shaders themselves and cook them; Release builds
+/// read the cooked files, so they ship without Slang.
+LIVE_SHADERS: Bool => @builtin.Build.mode == .Debug
+
+/// How the shaders treat mistakes in what Lilac sets: an unknown name, a
+/// value of the wrong type, a resource never bound.
+ShaderSettings: structure {
+    /// Each mistake panics. Otherwise each is reported once per shader
+    /// and name, and the frame goes on: a dispatch or draw with an unbound
+    /// resource is skipped.
+    strict: Bool
+
+    /// Strict under `lilac test`, which names the running test in
+    /// `LILAC_TEST`, and lenient otherwise.
+    default: function () ShaderSettings => ShaderSettings { strict = running_tests() }
+}
+
+//# shaders
+/// A file the shader's compile read, and when it last changed.
+Dependency: structure {
+    path: String
+    stamp: Int64
+}
+
+private {
+    /// One loaded shader: its code, its SDL objects, and the pipelines made for
+    /// each set of target formats it has drawn into. The library and every
+    /// `ShaderParameters` share it.
+    ShaderEntry: structure {
+        name: String
+        /// Grows with every reload, so parameters notice.
+        generation: Int
+        /// The code for the device's target; `None` while it has never compiled.
+        code: Optional[TargetCode]
+        device: SDL.GPU.Device
+        compute: Optional[SDL.GPU.ComputePipeline]
+        vertex: Optional[SDL.GPU.Shader]
+        fragment: Optional[SDL.GPU.Shader]
+        pipelines: Map[PipelineKey, SDL.GPU.GraphicsPipeline]
+        /// A sampled texture's sampler, by the resource's index.
+        samplers: List[Optional[SDL.GPU.Sampler]]
+        dependencies: List[Dependency]
+        /// The mistakes already reported, so each is reported once.
+        reported: Set[String]
+        strict: Bool
+
+        /// Reports a mistake in how Lilac uses this shader: once per message,
+        /// or a panic when strict.
+        report: function (self, message: Format) nothing {
+            text: String = String.new($"{self.name}: {message}")
+            if self.strict {
+                @panic($"{text}")
+            }
+            if not self.reported.contains(text) {
+                print_error_line($"shader: {text}")
+                self.reported.add(text)
+            }
+        }
+    }
+}
+
+/// A compiled shader and everything reflection said about it, shared by
+/// every user. Copying one shares it; `ShaderParameters` holds the values
+/// for one dispatch or draw of it.
+Shader: structure {
+    private {
+        entry: Shared[ShaderEntry]
+    }
+
+    /// Its name: the file in `shaders/` without `.slang`.
+    get_name: function (self: readonly Shader) String => self.entry.read().name
+
+    /// Whether it has ever compiled. A shader that has not runs the
+    /// engine's error shader, magenta, until its file is fixed.
+    is_broken: function (self: readonly Shader) Bool => self.entry.read().code.is_none()
+
+    /// The shader's code, while it is not broken.
+    code: function (self: readonly Shader) code: readonly TargetCode {
+        if self.entry.read().code.read() -> found: readonly TargetCode {
+            code = ref found
+            return
+        }
+        @panic($"{self.get_name()} is broken and has no code")
+    }
+
+    /// What it declares, for the device's target; panics on a broken one.
+    layout: function (self: readonly Shader) layout: readonly ShaderLayout {
+        if self.entry.read().code.read() -> code: readonly TargetCode {
+            layout = ref code.layout
+        } else {
+            @panic($"{self.get_name()} has never compiled, so it has no layout")
+        }
+    }
+}
+
+//# library
+/// Every shader of one device, and how they are loaded: compiled from
+/// `shaders/` in Debug (and cooked into `assets/shaders`), read from
+/// `assets/shaders` in Release.
+ShaderLibrary: structure {
+    private {
+        device: SDL.GPU.Device
+        target: ShaderTarget
+        settings: ShaderSettings
+        session: Optional[Slang.GlobalSession]
+        loaded: List[Shader]
+        by_name: Map[String, Int]
+        sampler_cache: Map[SamplerSettings, SDL.GPU.Sampler]
+        error_compute: Optional[Shader]
+        error_graphics: Optional[Shader]
+        next_check: Uint64
+    }
+
+    /// A library for `device`. Debug builds start Slang here.
+    new: function (gpu: readonly GpuDevice, settings: ShaderSettings) library: ShaderLibrary else error: String {
+        device: SDL.GPU.Device = gpu.device
+        library = ShaderLibrary {
+            device = device
+            target = ShaderTarget.of_device(device)
+            settings = settings
+            session = .None
+            loaded = List[Shader].new()
+            by_name = Map[String, Int].new()
+            sampler_cache = Map[SamplerSettings, SDL.GPU.Sampler].new()
+            error_compute = .None
+            error_graphics = .None
+            next_check = 0
+        }
+        if LIVE_SHADERS {
+            session: Slang.GlobalSession = Slang.GlobalSession.new() else -> failed: Slang.CompileError {
+                error = String.new($"starting Slang: {failed.message}")
+                fail
+            }
+            library.session = .Some(session)
+            compute: Shader = library.load_text(String.new("<error compute>"), String.new(ERROR_COMPUTE))
+            graphics: Shader = library.load_text(String.new("<error graphics>"), String.new(ERROR_GRAPHICS))
+            library.error_compute = .Some(compute)
+            library.error_graphics = .Some(graphics)
+        }
+    }
+
+    /// The shader `shaders/<name>.slang`, loaded once: later calls give
+    /// the same one. In Debug a shader that does not compile still loads,
+    /// as the error shader, and compiles again when its file changes.
+    load: function (self, name: readonly String) shader: Shader {
+        if self.by_name.read(name) -> index: readonly Int {
+            shader = self.loaded.read(index)
+            return
+        }
+        entry: ShaderEntry = self.new_entry(name)
+        problems: Problems = Problems.new()
+        compiled: CompiledShader = self.compile_or_read(name, .None, ref problems)
+        if not problems.any() {
+            install(ref entry, self.target, compiled, ref self.sampler_cache, ref problems)
+        }
+        if problems.any() {
+            problems.show()
+            if not LIVE_SHADERS {
+                @panic($"{name} cannot be loaded")
+            }
+            print_error_line($"{name} runs as the error shader until it compiles")
+            if entry.dependencies.get_count() == 0 as Int {
+                path: String = String.new($"shaders/{name}.slang")
+                entry.dependencies.add(Dependency { path = path, stamp = stamp_of(path) })
+            }
+        }
+        shader = Shader { entry = Shared[ShaderEntry].new(entry) }
+        self.by_name.add(name, self.loaded.get_count())
+        self.loaded.add(shader)
+    }
+
+    /// The error shader drawn or dispatched in place of a broken one.
+    error_shader: function (self: readonly ShaderLibrary, compute: Bool) shader: Optional[Shader] {
+        shader = if compute then self.error_compute else self.error_graphics
+    }
+
+    //# reload
+    /// Debug builds, every 300 ms: recompiles each shader whose files
+    /// changed. One that fails to compile keeps running as it was, and says
+    /// why; one that compiles is cooked again.
+    reload_changed: function (self) nothing {
+        if LIVE_SHADERS {
+            now: Uint64 = SDL.Time.ticks()
+            if now < self.next_check {
+                return
+            }
+            self.next_check = now + 300
+            i: Int = 0
+            loop if i < self.loaded.get_count() {
+                shader: ref Shader = ref self.loaded.get(i)
+                entry: ref ShaderEntry = ref shader.entry.value()
+                if changed(entry.dependencies) {
+                    problems: Problems = Problems.new()
+                    compiled: CompiledShader = self.compile_or_read(entry.name, .None, ref problems)
+                    fresh: ShaderEntry = self.new_entry(entry.name)
+                    if not problems.any() {
+                        install(ref fresh, self.target, compiled, ref self.sampler_cache, ref problems)
+                    }
+                    if problems.any() {
+                        problems.show()
+                        // Keep watching: the next edit tries again.
+                        entry.dependencies = stamped(entry.dependencies)
+                    } else {
+                        fresh.generation = entry.generation + 1
+                        entry = @move(fresh)
+                        print_error_line($"reloaded {entry.name}")
+                    }
+                }
+                i += 1
+            }
+        }
+    }
+
+    private {
+        /// The device the shaders run on.
+        get_device: function (self: readonly ShaderLibrary) readonly SDL.GPU.Device => ref self.device
+    }
+
+    /// The target the device runs.
+    get_target: function (self: readonly ShaderLibrary) ShaderTarget => self.target
+
+    //# loading
+    private {
+        new_entry: function (self: readonly ShaderLibrary, name: readonly String) entry: ShaderEntry {
+            entry = ShaderEntry {
+                name = name
+                generation = 0
+                code = .None
+                device = self.device
+                compute = .None
+                vertex = .None
+                fragment = .None
+                pipelines = Map[PipelineKey, SDL.GPU.GraphicsPipeline].new()
+                samplers = List[Optional[SDL.GPU.Sampler]].new()
+                dependencies = List[Dependency].new()
+                reported = Set[String].new()
+                strict = self.settings.strict
+            }
+        }
+
+        /// A shader compiled from `text`, for the engine's own shaders.
+        load_text: function (self, name: String, text: String) shader: Shader {
+            entry: ShaderEntry = self.new_entry(name)
+            problems: Problems = Problems.new()
+            compiled: CompiledShader = self.compile_or_read(name, .Some(text), ref problems)
+            if not problems.any() {
+                install(ref entry, self.target, compiled, ref self.sampler_cache, ref problems)
+            }
+            if problems.any() {
+                problems.show()
+                @panic($"the engine's {name} shader does not compile")
+            }
+            shader = Shader { entry = Shared[ShaderEntry].new(entry) }
+        }
+
+        /// Debug: compiles the shader and cooks it. Release: reads the
+        /// cooked file.
+        compile_or_read: function (self, name: readonly String, text: Optional[String], problems: ref Problems) compiled: CompiledShader {
+            compiled = CompiledShader { name = name, targets = List[TargetCode].new(), dependencies = List[String].new() }
+            if LIVE_SHADERS {
+                if self.session.read() -> session: readonly Slang.GlobalSession {
+                    compiled = compile_shader(session, name, text, ref problems)
+                    if not problems.any() and text.is_none() {
+                        cook_to_disk(compiled, ref problems)
+                    }
+                }
+            } else {
+                bytes: List[Byte] = read_bytes($"assets/shaders/{name}.shader") else -> error: Standard.Io.Error {
+                    problems.add($"{name}: cannot read assets/shaders/{name}.shader: {error}; build in Debug once to cook it")
+                    return
+                }
+                cooked: CompiledShader = read_cooked(bytes) else -> problem: String {
+                    problems.add($"{name}: assets/shaders/{name}.shader: {problem}")
+                    return
+                }
+                compiled = cooked
+            }
+        }
+    }
+}
+
+//# install
+private {
+    /// Makes `entry`'s SDL objects from `compiled`'s code for `target`.
+    install: function (entry: ref ShaderEntry, target: ShaderTarget, compiled: readonly CompiledShader, samplers: lent Map[SamplerSettings, SDL.GPU.Sampler], problems: ref Problems) nothing {
+        code: readonly TargetCode = ref compiled.for_target(target)
+        format: SDL.GPU.ShaderFormat = target.format()
+        if code.is_compute() {
+            stage: readonly StageCode = ref code.stages.read(0)
+            info: SDL.GPU.ComputePipelineCreateInfo = SDL.GPU.ComputePipelineCreateInfo.new(stage.code.get_unsafe_slice(), stage.entry, format)
+            counted: SDL.GPU.ComputePipelineCreateInfo = info.with_samplers(stage.samplers).with_readonly_storage_buffers(stage.storage_buffers).with_readwrite_storage_textures(stage.images).with_readwrite_storage_buffers(stage.writes).with_uniform_buffers(stage.uniform_buffers)
+            pipeline: SDL.GPU.ComputePipeline = SDL.GPU.ComputePipeline.new(entry.device, counted.with_thread_count(stage.threads.x, stage.threads.y, stage.threads.z)) else -> error: SDL.Error {
+                problems.add($"{compiled.name}: SDL refused the compute pipeline: {error}")
+                return
+            }
+            entry.compute = .Some(pipeline)
+        } else {
+            vertex: SDL.GPU.Shader = make_stage(entry.device, code.stages.read(0), format, compiled.name, ref problems) else {
+                return
+            }
+            fragment: SDL.GPU.Shader = make_stage(entry.device, code.stages.read(1), format, compiled.name, ref problems) else {
+                return
+            }
+            entry.vertex = .Some(vertex)
+            entry.fragment = .Some(fragment)
+        }
+        entry.samplers = List[Optional[SDL.GPU.Sampler]].new()
+        r: Int = 0
+        loop if r < code.layout.resources.get_count() {
+            resource: readonly Resource = ref code.layout.resources.read(r)
+            if resource.class == .Sampled {
+                sampler: SDL.GPU.Sampler = sampler_for(entry.device, ref samplers, resource.sampler) else -> error: SDL.Error {
+                    problems.add($"{compiled.name}: SDL refused the sampler of `{resource.name}`: {error}")
+                    return
+                }
+                entry.samplers.add(.Some(sampler))
+            } else {
+                entry.samplers.add(.None)
+            }
+            r += 1
+        }
+        entry.code = .Some(code)
+        entry.dependencies = List[Dependency].new()
+        d: Int = 0
+        loop if d < compiled.dependencies.get_count() {
+            path: String = compiled.dependencies.read(d)
+            entry.dependencies.add(Dependency { path = path, stamp = stamp_of(path) })
+            d += 1
+        }
+    }
+}
+
+//# helpers
+private {
+    ERROR_COMPUTE: @byte_buffer => "RWTexture2D<float4> output;\n[shader(\"compute\")]\n[numthreads(8, 8, 1)]\nvoid error_compute(uint3 id : SV_DispatchThreadID) { output[id.xy] = float4(1.0, 0.0, 1.0, 1.0); }\n"
+
+    ERROR_GRAPHICS: @byte_buffer => "struct Corner { float4 clip : SV_Position; };\n[shader(\"vertex\")]\nCorner error_vertex(uint vertex : SV_VertexID) { Corner o; float2 at = float2((vertex << 1) & 2, vertex & 2); o.clip = float4(at * 2.0 - 1.0, 0.5, 1.0); return o; }\n[shader(\"fragment\")]\nfloat4 error_fragment(Corner input) : SV_Target { return float4(1.0, 0.0, 1.0, 1.0); }\n"
+
+    make_stage: function (device: SDL.GPU.Device, stage: readonly StageCode, format: SDL.GPU.ShaderFormat, name: readonly String, problems: ref Problems) shader: SDL.GPU.Shader else nothing {
+        kind: SDL.GPU.ShaderStage = if stage.stage == .Vertex then SDL.GPU.ShaderStage.Vertex else SDL.GPU.ShaderStage.Fragment
+        info: SDL.GPU.ShaderCreateInfo = SDL.GPU.ShaderCreateInfo.new(stage.code.get_unsafe_slice(), stage.entry, format, kind)
+        counted: SDL.GPU.ShaderCreateInfo = info.with_samplers(stage.samplers).with_storage_buffers(stage.storage_buffers).with_uniform_buffers(stage.uniform_buffers)
+        made: SDL.GPU.Shader = SDL.GPU.Shader.new(device, counted) else -> error: SDL.Error {
+            problems.add($"{name}: SDL refused the {stage.stage} shader: {error}")
+            fail
+        }
+        shader = made
+    }
+
+    /// The sampler for `settings`, made the first time any shader asks.
+    sampler_for: function (device: SDL.GPU.Device, cache: lent Map[SamplerSettings, SDL.GPU.Sampler], settings: SamplerSettings) sampler: SDL.GPU.Sampler else error: SDL.Error {
+        if cache.read(settings) -> found: readonly SDL.GPU.Sampler {
+            sampler = found
+            return
+        }
+        info: SDL.GPU.SamplerCreateInfo = SDL.GPU.SamplerCreateInfo.new().with_filter(settings.filter).with_address_mode(settings.address)
+        made: SDL.GPU.Sampler = SDL.GPU.Sampler.new(device, info) else -> failed: SDL.Error {
+            error = failed
+            fail
+        }
+        cache.add(settings, made)
+        sampler = made
+    }
+
+    /// Writes a compile to `assets/shaders/<name>.shader`, for Release.
+    cook_to_disk: function (compiled: readonly CompiledShader, problems: ref Problems) nothing {
+        SDL.Filesystem.create_directory("assets/shaders") else -> error: SDL.Error {
+            problems.add($"{compiled.name}: cannot make assets/shaders: {error}")
+            return
+        }
+        cooked: ByteWriter = cook_shader(compiled)
+        path: String = $"assets/shaders/{compiled.name}.shader"
+        file: Standard.Io.File = Standard.Io.File.create(path) else -> error: Standard.Io.Error {
+            problems.add($"{compiled.name}: cannot write {path}: {error}")
+            return
+        }
+        file.write_bytes(cooked.bytes.get_unsafe_slice()) else -> error: Standard.Io.Error {
+            problems.add($"{compiled.name}: cannot write {path}: {error}")
+            return
+        }
+    }
+
+    read_bytes: function (path: Format) bytes: List[Byte] else error: Standard.Io.Error {
+        file: Standard.Io.File = Standard.Io.File.open(path) else -> failed: Standard.Io.Error {
+            error = failed
+            fail
+        }
+        bytes = List[Byte].new()
+        file.reader().read_all(ref bytes) else -> failed: Standard.Io.Error {
+            error = failed
+            fail
+        }
+    }
+
+    /// When a file last changed; 0 when it cannot be read.
+    stamp_of: function (path: readonly String) stamp: Int64 {
+        stamp = 0
+        if SDL.Filesystem.path_info(path) -> info: SDL.Filesystem.PathInfo {
+            stamp = info.modify_time
+        }
+    }
+
+    /// Whether any of the files changed since they were stamped.
+    changed: function (dependencies: readonly List[Dependency]) found: Bool {
+        found = false
+        d: Int = 0
+        loop if d < dependencies.get_count() {
+            if stamp_of(dependencies.read(d).path) != dependencies.read(d).stamp {
+                found = true
+                return
+            }
+            d += 1
+        }
+    }
+
+    /// The same files, stamped again.
+    stamped: function (dependencies: readonly List[Dependency]) fresh: List[Dependency] {
+        fresh = List[Dependency].new()
+        d: Int = 0
+        loop if d < dependencies.get_count() {
+            fresh.add(Dependency { path = dependencies.read(d).path, stamp = stamp_of(dependencies.read(d).path) })
+            d += 1
+        }
+    }
+
+    running_tests: function () found: Bool {
+        buffer: @array(@bit8, 8) = @array(@bit8, 8) {}
+        found = Standard.Os.environment_variable("LILAC_TEST", ref @array_at(ref buffer, 0x0), 0x8).is_some()
+    }
+}

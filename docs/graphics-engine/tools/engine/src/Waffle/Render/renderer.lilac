@@ -1,0 +1,120 @@
+//# uses
+using Waffle.Math
+using Standard
+using Standard.Collections
+using Standard.Heap
+
+
+//# renderer
+/// The frame: an ordered list of passes, which it owns, and the board they
+/// share.
+Renderer: structure {
+    private {
+        passes: List[Pass]
+        board: Board
+    }
+
+    new: function () Renderer => Renderer { passes = List[Pass].new(), board = Board.new() }
+
+    /// Runs `pass` after those already added. It moves to the heap once, so
+    /// it stays put; the answer is where, for changing its settings later.
+    add[T]: function (self, name: @byte_buffer, pass: T) added: ref T {
+        added = ref get_default_allocator().create[T](pass)
+        self.passes.add(Pass.of[T](name, ref added))
+    }
+
+    /// Runs `pass` just before the pass called `other`.
+    add_before[T]: function (self, other: @byte_buffer, name: @byte_buffer, pass: T) added: ref T {
+        at: Int = self.index_of(other)
+        added = ref get_default_allocator().create[T](pass)
+        self.passes.insert(at, Pass.of[T](name, ref added))
+    }
+
+    /// A disabled pass is skipped: what it would publish, the pass after it
+    /// finds as the pass before it left it.
+    set_enabled: function (self, name: @byte_buffer, enabled: Bool) nothing {
+        self.passes.get(self.index_of(name)).enabled = enabled
+    }
+
+    /// Records the whole frame into `frame`, seen as `view` says.
+    render: function (self, frame: ref Frame, view: View, lighting: Lighting, water: WaterBody) nothing {
+        self.prepare(ref frame, view, lighting, water)
+        self.board.clear()
+        i: Int = 0
+        loop if i < self.passes.get_count() {
+            if self.passes.read(i).enabled {
+                self.run_pass(i, ref frame)
+            }
+            i += 1
+        }
+    }
+
+    /// Records one pass alone, reading what the last whole frame published:
+    /// how `Profiler` times them.
+    render_only: function (self, which: Int, frame: ref Frame, view: View, lighting: Lighting, water: WaterBody) nothing {
+        self.prepare(ref frame, view, lighting, water)
+        self.run_pass(which, ref frame)
+    }
+
+    /// The board the passes share, which each frame points at.
+    get_board: function (self) ref Board => ref self.board
+
+    pass_count: function (self: readonly Renderer) Int => self.passes.get_count()
+
+    pass_name: function (self: readonly Renderer, which: Int) @byte_buffer => self.passes.read(which).name
+
+    is_enabled: function (self: readonly Renderer, which: Int) Bool => self.passes.read(which).enabled
+
+    /// What the last frame published as `name`: for debug views and readbacks.
+    published: function (self: readonly Renderer, name: @byte_buffer) Texture => self.board.texture(name)
+
+    /// The finished picture of the last frame.
+    picture: function (self: readonly Renderer) Texture => self.published("final")
+
+    @on_drop: function (self) nothing {
+        i: Int = 0
+        loop if i < self.passes.get_count() {
+            self.passes.get(i).destroy()
+            i += 1
+        }
+    }
+
+    private {
+        prepare: function (self, frame: ref Frame, view: View, lighting: Lighting, water: WaterBody) nothing {
+            frame.view = view
+            frame.lighting = lighting
+            frame.water = water
+            frame.recorder.start_frame()
+        }
+
+        run_pass: function (self, which: Int, frame: ref Frame) nothing {
+            self.board.running = self.passes.read(which).name
+            self.passes.get(which).run(ref frame)
+        }
+
+        index_of: function (self: readonly Renderer, name: @byte_buffer) index: Int {
+            index = 0
+            loop if index < self.passes.get_count() {
+                if String.new(self.passes.read(index).name) == name {
+                    return
+                }
+                index += 1
+            }
+            @panic($"there is no pass called `{name}`")
+        }
+    }
+}
+
+//# standard
+/// The engine's frame, in order. Each step is an object of its own: add
+/// only the ones a game wants, or put others between them.
+add_standard_passes: function (renderer: ref Renderer, tools: Tools) nothing {
+    renderer.add[GBufferPass]("g-buffer", GBufferPass.new(tools))
+    renderer.add[LightFieldPass]("light field", LightFieldPass.new(tools, LightSettings.DEFAULT))
+    renderer.add[SkyPass]("sky", SkyPass.new(tools))
+    renderer.add[CloudsPass]("clouds", CloudsPass.new(tools, CloudSettings.DEFAULT))
+    renderer.add[ShadePass]("shade", ShadePass.new(tools, ShadeSettings.DEFAULT))
+    renderer.add[FogPass]("fog", FogPass.new(tools, FogSettings.DEFAULT))
+    renderer.add[WaterPass]("water", WaterPass.new(tools))
+    renderer.add[PostPass]("post", PostPass.new(tools))
+}

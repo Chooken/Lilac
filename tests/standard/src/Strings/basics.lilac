@@ -57,8 +57,10 @@ test "String new_using keeps its allocator" {
     used: Int = arena.get_used()
     expect(used > 0)
 
-    // A copy comes from the same allocator.
+    // A copy comes from the same allocator. `text` is used after, so it
+    // copies rather than moves.
     copy: String = text
     expect(arena.get_used() > used)
     expect_text(copy, "short")
+    expect_text(text, "short")
 }

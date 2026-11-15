@@ -1,0 +1,26 @@
+using Standard
+
+/// SDL's event queue (`SDL_PollEvent`). Poll it once a frame until it is
+/// empty, on the thread that started SDL.
+///
+/// ```
+/// pump: EventPump = EventPump.new(events)
+/// loop if pump.poll() -> event: Event { ... }
+/// ```
+EventPump: structure {
+
+    private {
+        events: EventSystem
+    }
+
+    new: function (events: EventSystem) EventPump => EventPump { events = events }
+
+    /// The next event, taken off the queue; fails when the queue is empty.
+    poll: function (self) event: Event else nothing {
+        raw: C.SDL_Event = C.SDL_Event.common(C.SDL_CommonEvent { type = 0, reserved = 0, timestamp = 0 })
+        if not C.SDL_PollEvent(ref raw) {
+            fail
+        }
+        event = Event.from_c(raw)
+    }
+}

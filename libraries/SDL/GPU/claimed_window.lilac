@@ -1,0 +1,52 @@
+using Standard
+
+private {
+    /// A window claimed for a device, released from it with the last
+    /// `ClaimedWindow` copy, before the window itself can close.
+    ClaimContainer: structure {
+        device: Device
+        window: SDL.Video.Window
+
+        @on_drop: function (self) nothing {
+            C.SDL_ReleaseWindowFromGPUDevice(ref self.device.raw(), ref self.window.raw())
+        }
+    }
+}
+
+/// A window a `Device` draws to (`SDL_ClaimWindowForGPUDevice`): it has a
+/// swapchain, which `CommandBuffer.acquire_swapchain_texture` hands out
+/// one frame at a time.
+///
+/// Copying one shares the claim; the window is released from the device
+/// when the last copy is dropped. It keeps both alive.
+///
+/// ```
+/// claimed: ClaimedWindow = ClaimedWindow.new(device, window) else -> error: Error { ... }
+/// ```
+ClaimedWindow: structure {
+
+    private {
+        container: Shared[ClaimContainer]
+    }
+
+    /// Claims `window` for `device`.
+    new: function (device: Device, window: SDL.Video.Window) claimed: ClaimedWindow else error: Error {
+        if not C.SDL_ClaimWindowForGPUDevice(ref device.raw(), ref window.raw()) {
+            error = Error.current()
+            fail
+        }
+        claimed = ClaimedWindow {
+            container = Shared[ClaimContainer].new(ClaimContainer { device = device, window = window })
+        }
+    }
+
+    /// The window.
+    window: function (self: readonly ClaimedWindow) readonly SDL.Video.Window => ref self.container.read().window
+
+    /// The device.
+    device: function (self: readonly ClaimedWindow) readonly Device => ref self.container.read().device
+
+    /// The format of the swapchain's textures (`SDL_GetGPUSwapchainTextureFormat`).
+    texture_format: function (self: readonly ClaimedWindow) TextureFormat =>
+        @from_tag(TextureFormat, C.SDL_GetGPUSwapchainTextureFormat(ref self.device().raw(), ref self.window().raw()))
+}

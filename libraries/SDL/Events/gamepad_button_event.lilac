@@ -1,0 +1,8 @@
+using Standard
+
+/// A gamepad button going down or up.
+GamepadButtonEvent: structure {
+    /// The id the gamepad was added with.
+    gamepad: Uint32
+    button: GamepadButton
+}

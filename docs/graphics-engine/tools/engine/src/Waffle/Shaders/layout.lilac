@@ -1,0 +1,303 @@
+//# slots
+using Standard
+using Standard.Collections
+
+/// The slot a resource or uniform buffer has in each stage that reads it.
+/// A stage that never reads it has none.
+StageSlots: structure {
+    compute: Optional[Int]
+    vertex: Optional[Int]
+    fragment: Optional[Int]
+
+    /// Read by no stage.
+    NONE: StageSlots => StageSlots { compute = .None, vertex = .None, fragment = .None }
+
+    /// Its slot in `stage`, if that stage reads it.
+    of: function (self: readonly StageSlots, stage: Stage) slot: Optional[Int] {
+        slot = .None
+        match stage {
+            .Compute => slot = self.compute
+            .Vertex => slot = self.vertex
+            .Fragment => slot = self.fragment
+        }
+    }
+
+    /// The same, with `slot` in `stage`.
+    with: function (self: StageSlots, stage: Stage, slot: Int) slots: StageSlots {
+        slots = self
+        match stage {
+            .Compute => slots.compute = .Some(slot)
+            .Vertex => slots.vertex = .Some(slot)
+            .Fragment => slots.fragment = .Some(slot)
+        }
+    }
+
+    /// Whether any stage reads it.
+    is_used: function (self: readonly StageSlots) Bool =>
+        self.compute.is_some() or self.vertex.is_some() or self.fragment.is_some()
+}
+
+//# properties
+/// One value a shader reads from a uniform buffer: a loose `uniform`, or a
+/// field of a `ConstantBuffer`, nested ones under dotted paths
+/// (`params.camera`, `camera.position`).
+Property: structure {
+    path: String
+    shape: ValueShape
+    /// Which of the layout's `buffers` holds it.
+    buffer: Int
+    /// Its bytes' offset in that buffer.
+    offset: Int
+    /// 0 for one value, else the length of the array.
+    count: Int
+    /// The bytes between array elements.
+    stride: Int
+    /// What `[Default(x)]` gave, for a property nothing sets.
+    default: Optional[Float32]
+
+    /// Its last path segment: `position` of `camera.position`.
+    short_name: function (self: readonly Property) String => last_segment(self.path)
+}
+
+/// A uniform buffer: a `ConstantBuffer`, or `globalParams`, where Slang
+/// puts the loose `uniform`s.
+UniformBuffer: structure {
+    name: String
+    size: Int
+    /// Where its bytes start in `ShaderParameters`' copy of every buffer.
+    start: Int
+    slots: StageSlots
+}
+
+//# resources
+/// How a shader reads a resource. SDL binds each kind in its own slots.
+ResourceClass: either(Uint32) {
+    /// A `Sampler2D`, `Sampler2DArray` or `Sampler3D`: a texture with its sampler.
+    Sampled
+    /// A `StructuredBuffer`.
+    StorageRead
+    /// An `RWTexture2D` (or array, or 3D) that a compute shader writes.
+    ImageWrite
+    /// An `RWStructuredBuffer`.
+    StorageWrite
+
+    /// What a message calls it.
+    @format: function (self: readonly ResourceClass, out: ref Formatter) nothing {
+        match self {
+            .Sampled => out.write("sampled texture")
+            .StorageRead => out.write("storage buffer")
+            .ImageWrite => out.write("written texture")
+            .StorageWrite => out.write("written storage buffer")
+        }
+    }
+}
+
+private {
+    /// How a sampled texture is filtered and addressed, from its declaration's
+    /// attributes (`[Linear]`, `[Repeat]`, `[Mirror]`): nearest and clamped by
+    /// default, which suits pixel art.
+    SamplerSettings: structure {
+        filter: SDL.GPU.Filter
+        address: SDL.GPU.AddressMode
+
+        NEAREST: SamplerSettings => SamplerSettings { filter = .Nearest, address = .ClampToEdge }
+
+        /// A key for the engine's map of samplers.
+        hash: function (self: readonly SamplerSettings) @bit64 =>
+            Standard.Hash.Wyhash.hash(0x0, UnsafeSlice[Byte].new(ref self as ref unknown as ref Byte, @size_of(SamplerSettings)))
+    }
+}
+
+/// One scalar of a storage buffer's element, as the shader lays it out: a
+/// `float3` is three of them.
+Leaf: structure {
+    /// The field it belongs to, from the element's top: `axis_x.y`.
+    path: String
+    offset: Int
+    kind: ScalarKind
+}
+
+private {
+    /// A texture or storage buffer a shader declares.
+    Resource: structure {
+        name: String
+        class: ResourceClass
+        /// A texture's shape.
+        kind: TextureKind
+        /// A written texture's `[format("…")]`.
+        format: Optional[SDL.GPU.TextureFormat]
+        /// A sampled texture's filtering.
+        sampler: SamplerSettings
+        /// A buffer's bytes per element, and the element's scalars.
+        stride: Int
+        leaves: List[Leaf]
+        slots: StageSlots
+    }
+}
+
+//# names
+/// What a name means in a shader.
+Name: either {
+    Property: Int
+    Resource: Int
+    /// A last path segment more than one property ends in: only their
+    /// full paths name them.
+    Ambiguous
+}
+
+/// Everything a shader declares that Lilac sets: its properties, its
+/// resources, its uniform buffers, and the names they go by.
+ShaderLayout: structure {
+    properties: List[Property]
+    resources: List[Resource]
+    buffers: List[UniformBuffer]
+    /// Every name a `set_*` or binding call may use: each property's full
+    /// path, each last segment that only one property ends in, and each
+    /// resource's name.
+    names: Map[String, Name]
+    /// The bytes of every uniform buffer together.
+    uniform_bytes: Int
+
+    /// A layout with nothing in it.
+    new: function () ShaderLayout => ShaderLayout {
+        properties = List[Property].new()
+        resources = List[Resource].new()
+        buffers = List[UniformBuffer].new()
+        names = Map[String, Name].new()
+        uniform_bytes = 0
+    }
+
+    /// Fills `names` from the properties and resources, and gives each
+    /// buffer its `start`.
+    finish: function (self) nothing {
+        self.names.clear()
+        start: Int = 0
+        b: Int = 0
+        loop if b < self.buffers.get_count() {
+            self.buffers.get(b).start = start
+            start += self.buffers.read(b).size
+            b += 1
+        }
+        self.uniform_bytes = start
+        i: Int = 0
+        loop if i < self.properties.get_count() {
+            self.names.add(self.properties.read(i).path, .Property(i))
+            i += 1
+        }
+        i = 0
+        loop if i < self.properties.get_count() {
+            short: String = self.properties.read(i).short_name()
+            if short != self.properties.read(i).path {
+                if self.names.contains(short) {
+                    self.names.add(short, .Ambiguous)
+                } else {
+                    self.names.add(short, .Property(i))
+                }
+            }
+            i += 1
+        }
+        i = 0
+        loop if i < self.resources.get_count() {
+            self.names.add(self.resources.read(i).name, .Resource(i))
+            i += 1
+        }
+    }
+
+    /// The full paths of the properties whose last segment is `name`.
+    paths_ending: function (self: readonly ShaderLayout, name: readonly String) list: String {
+        list = String.new("")
+        i: Int = 0
+        loop if i < self.properties.get_count() {
+            if self.properties.read(i).short_name() == name {
+                if not list.is_empty() {
+                    list.add(", ")
+                }
+                list.add($"`{self.properties.read(i).path}`")
+            }
+            i += 1
+        }
+    }
+
+    /// The declared name closest to `name`, for a did-you-mean.
+    closest: function (self: readonly ShaderLayout, name: readonly String) found: String else nothing {
+        found = String.new("")
+        best: Int = name.get_count() / 2 + 2
+        i: Int = 0
+        loop if i < self.properties.get_count() {
+            consider(self.properties.read(i).path, name, ref found, ref best)
+            consider(self.properties.read(i).short_name(), name, ref found, ref best)
+            i += 1
+        }
+        i = 0
+        loop if i < self.resources.get_count() {
+            consider(self.resources.read(i).name, name, ref found, ref best)
+            i += 1
+        }
+        if found.is_empty() {
+            fail
+        }
+    }
+
+    /// Every name it declares, for a message.
+    list_names: function (self: readonly ShaderLayout) list: String {
+        list = String.new("")
+        i: Int = 0
+        loop if i < self.properties.get_count() {
+            list.add($" {self.properties.read(i).path}")
+            i += 1
+        }
+        i = 0
+        loop if i < self.resources.get_count() {
+            list.add($" {self.resources.read(i).name}")
+            i += 1
+        }
+    }
+}
+
+private {
+    /// The text after the last `.`, or all of it.
+    last_segment: function (path: readonly String) segment: String {
+        segment = path
+        if path.find_last(".") -> range: StringRange {
+            segment = path.slice(StringRange.of(range.get_end(), path.end_index()))
+        }
+    }
+
+    /// Keeps `candidate` when it is closer to `name` than `best`.
+    consider: function (candidate: readonly String, name: readonly String, found: ref String, best: ref Int) nothing {
+        distance: Int = edit_distance(candidate, name)
+        if distance < best {
+            best = distance
+            found = candidate
+        }
+    }
+}
+
+/// Levenshtein's distance between two names, in bytes: the edits that turn
+/// one into the other.
+edit_distance: function (a: readonly String, b: readonly String) distance: Int {
+    x: StringByteView = a.bytes()
+    y: StringByteView = b.bytes()
+    row: List[Int] = List[Int].new()
+    j: Int = 0
+    loop if j <= y.get_count() {
+        row.add(j)
+        j += 1
+    }
+    i: Int = 0
+    loop if i < x.get_count() {
+        previous: Int = row.read(0)
+        row.get(0) = i + 1
+        j = 0
+        loop if j < y.get_count() {
+            above: Int = row.read(j + 1)
+            cost: Int = if x.get(i) == y.get(j) then 0 else 1
+            best: Int = (previous + cost).min(above + 1).min(row.read(j) + 1)
+            previous = above
+            row.get(j + 1) = best
+            j += 1
+        }
+        i += 1
+    }
+    distance = row.read(y.get_count())
+}

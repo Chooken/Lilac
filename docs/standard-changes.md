@@ -1,0 +1,47 @@
+# Standard changes for the engine
+
+What the engine work ([the engine plan](engine-plan.md), "Standard
+additions") added to or changed in `Standard`, one entry per change, so
+each can be reviewed apart from the engine. Every one is beginner
+friendly, names no engine, SDL or Slang concept, and is tested in
+`tests/standard` in Debug and Release.
+
+## `Optional.take`
+
+- **What.** `take: function (self) value: Optional[T]` moves the value
+  out and leaves `None` in its place; a `None` gives `None`. Like Rust's
+  `Option::take`.
+- **Why.** A value that cannot be copied cannot be moved out of a field
+  through `self` (`E064`), so a type holding one in an `Optional` field
+  had no way to hand it on. Waffle's `Uploader` keeps a transfer buffer's
+  `Mapping` (move-only) between `begin` and `end`, and `end` must give it
+  back to `TransferBuffer.unmap`.
+- **Files.** `lib/Standard/optional.lilac`.
+- **Tests.** `tests/standard/src/Optional/optional.lilac`: "take moves the
+  value out of a field and leaves None", "take drops the value once, where
+  the taker drops it".
+
+## `Map.clear` compiles again
+
+- **What.** A fix, not an addition: `Map.clear` bound a bucket with
+  `bucket: ref MapBucket[K,V] = self.data.get(index)`, which the rule that
+  a `ref` variable is set with `ref` turned into an error (`E010`, folded
+  into `E042` at every use). It now writes `ref self.data.get(index)`, as
+  `@on_copy` and `@on_drop` beside it do.
+- **Why.** Waffle's `ShaderLayout` rebuilds its map of names, and nothing
+  had called `clear` since the rule landed, so the break went unseen.
+- **Files.** `lib/Standard/Collections/map.lilac`.
+- **Tests.** `tests/standard/src/Collections/map/map.lilac`: "clear drops
+  each value once and leaves the map empty".
+
+## `CPointer.is_null` reads a readonly pointer
+
+- **What.** `CPointer[T].is_null` and `CVoidPointer.is_null` take
+  `self: readonly …`, so a pointer held through a `readonly` reference
+  (a `readonly` parameter, or a field reached through one) can be tested.
+- **Why.** `SDL.GPU.SwapchainTexture` keeps SDL's texture as a
+  `CPointer` (null when the window is minimized), and its readers take
+  `self: readonly SwapchainTexture`. Testing never changed the pointer.
+- **Files.** `lib/Standard/C/c_pointer.lilac`.
+- **Tests.** `tests/standard/src/C/c_pointer.lilac`: "is_null reads a
+  readonly pointer".

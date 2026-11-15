@@ -1,0 +1,87 @@
+using Standard
+using Standard.C
+
+private {
+    /// The one owner of an `SDL_GPUBuffer`, released with the last
+    /// `Buffer` copy through the device that made it.
+    BufferContainer: structure {
+        handle: ref C.SDL_GPUBuffer
+        device: Device
+
+        @on_drop: function (self) nothing {
+            C.SDL_ReleaseGPUBuffer(ref self.device.raw(), ref self.handle)
+        }
+    }
+}
+
+/// Bytes on the GPU: vertices, indices, or a storage buffer shaders read
+/// and write (`SDL_GPUBuffer`).
+///
+/// Copying a `Buffer` shares it; the GPU buffer is released when the last
+/// copy is dropped. A buffer keeps its `Device` alive.
+///
+/// ```
+/// buffer: Buffer = Buffer.new(device, BufferCreateInfo.new(BufferUsage.COMPUTE_READ, 256)) else -> error: Error { ... }
+/// ```
+Buffer: structure {
+
+    private {
+        container: Shared[BufferContainer]
+        size: Int
+        usage: BufferUsage
+    }
+
+    /// A buffer made from `device` as `info` asks (`SDL_CreateGPUBuffer`).
+    new: function (device: Device, info: BufferCreateInfo) buffer: Buffer else error: Error {
+        c_info: C.SDL_GPUBufferCreateInfo = info.to_c() else -> failed: Error {
+            error = failed
+            fail
+        }
+        handle: CPointer[C.SDL_GPUBuffer] = CPointer[C.SDL_GPUBuffer].new(ref C.SDL_CreateGPUBuffer(ref device.raw(), ref c_info))
+        if handle.is_null() {
+            error = Error.current()
+            fail
+        }
+        buffer = Buffer {
+            container = Shared[BufferContainer].new(BufferContainer {
+                handle = ref handle.address
+                device = device
+            })
+            size = info.size
+            usage = info.usage
+        }
+    }
+
+    /// Its size in bytes.
+    get_size: function (self: readonly Buffer) Int => self.size
+
+    /// What it may be used for.
+    get_usage: function (self: readonly Buffer) BufferUsage => self.usage
+
+    /// The whole buffer, as a copy names it.
+    region: function (self: readonly Buffer) region: BufferRegion {
+        region = BufferRegion { buffer = ref self, offset = 0, size = self.size }
+    }
+
+    /// The bytes of `range`; panics unless they are inside the buffer.
+    region_of: function (self: readonly Buffer, range: Range) region: BufferRegion {
+        if range.min() < 0 or range.max() > self.size {
+            @panic($"bytes {range.min()} to {range.max()} are outside a buffer of {self.size}")
+        }
+        region = BufferRegion { buffer = ref self, offset = range.min(), size = range.length() }
+    }
+
+    /// Names the buffer in GPU debuggers (`SDL_SetGPUBufferName`).
+    set_name: function (self: readonly Buffer, name: readonly String) nothing {
+        text: CString = name
+        C.SDL_SetGPUBufferName(ref self.device().raw(), ref self.raw(), text)
+    }
+
+    /// The device it was made from.
+    device: function (self: readonly Buffer) readonly Device => ref self.container.read().device
+
+    /// The `SDL_GPUBuffer`, for a call to SDL itself: the escape hatch to
+    /// SDL's own API. It stays valid while this `Buffer` lives.
+    raw: function (self: readonly Buffer) ref C.SDL_GPUBuffer =>
+        ref self.container.read().handle as ref unknown as ref C.SDL_GPUBuffer
+}

@@ -1,0 +1,104 @@
+using Standard
+using Standard.C
+using Standard.Collections
+
+/// One entry point of a compiled program (`SlangReflectionEntryPoint`):
+/// a function marked `[shader("…")]`. It borrows the request.
+///
+/// ```
+/// entry: EntryPoint = request.reflection().entry_point(0)
+/// if entry.stage() == .Compute {
+///     size: ThreadGroupSize = entry.thread_group_size()
+/// }
+/// ```
+EntryPoint: scoped structure {
+    request: readonly CompileRequest
+
+    private {
+        handle: ref C.SlangReflectionEntryPoint
+        index: Int
+    }
+
+    /// Its function's name.
+    name: function (self: readonly EntryPoint) String => text_of(C.spReflectionEntryPoint_getName(ref self.raw()))
+
+    /// The stage it runs in.
+    stage: function (self: readonly EntryPoint) Stage => @from_tag(Stage, C.spReflectionEntryPoint_getStage(ref self.raw()))
+
+    /// A compute entry point's `[numthreads]`; 1 by 1 by 1 otherwise.
+    thread_group_size: function (self: readonly EntryPoint) size: ThreadGroupSize {
+        sizes: @array(C.SlangUInt, 3) = @array(C.SlangUInt, 3) {}
+        C.spReflectionEntryPoint_getComputeThreadGroupSize(ref self.raw(), 3, ref @array_at(ref sizes, 0x0))
+        size = ThreadGroupSize {
+            x = @array_at(ref sizes, 0x0).to_int_wrapping()
+            y = @array_at(ref sizes, 0x1).to_int_wrapping()
+            z = @array_at(ref sizes, 0x2).to_int_wrapping()
+        }
+    }
+
+    /// How many parameters the function takes (its `uniform` ones
+    /// included).
+    parameter_count: function (self: readonly EntryPoint) Int => C.spReflectionEntryPoint_getParameterCount(ref self.raw()).to_int_wrapping()
+
+    /// Parameter `index`; panics past the last.
+    parameter: function (self: readonly EntryPoint, index: Int) parameter: VariableLayout {
+        check_index(index, self.parameter_count(), "parameter")
+        parameter = VariableLayout {
+            request = ref self.request
+            handle = ref C.spReflectionEntryPoint_getParameterByIndex(ref self.raw(), index.to_uint32_wrapping())
+        }
+    }
+
+    /// How many user attributes the function has (`[Blend("alpha")]`).
+    attribute_count: function (self: readonly EntryPoint) count: Int {
+        count = 0
+        entry_function: ref C.SlangReflectionFunction = ref C.spReflectionEntryPoint_getFunction(ref self.raw())
+        if not is_null(ref entry_function as ref unknown) {
+            count = C.spReflectionFunction_GetUserAttributeCount(ref entry_function).to_int_wrapping()
+        }
+    }
+
+    /// User attribute `index`; panics past the last.
+    attribute: function (self: readonly EntryPoint, index: Int) attribute: UserAttribute {
+        check_index(index, self.attribute_count(), "attribute")
+        entry_function: ref C.SlangReflectionFunction = ref C.spReflectionEntryPoint_getFunction(ref self.raw())
+        attribute = UserAttribute {
+            request = ref self.request
+            handle = ref C.spReflectionFunction_GetUserAttribute(ref entry_function, index.to_uint32_wrapping())
+        }
+    }
+
+    /// The user attribute named `name`, if the function has one.
+    find_attribute: function (self: readonly EntryPoint, name: readonly String) attribute: UserAttribute else nothing {
+        entry_function: ref C.SlangReflectionFunction = ref C.spReflectionEntryPoint_getFunction(ref self.raw())
+        if is_null(ref entry_function as ref unknown) {
+            fail
+        }
+        text: CString = name
+        found: ref C.SlangReflectionUserAttribute = ref C.spReflectionFunction_FindUserAttributeByName(ref entry_function, ref self.request.get_session().raw(), text)
+        if is_null(ref found as ref unknown) {
+            fail
+        }
+        attribute = UserAttribute { request = ref self.request, handle = ref found }
+    }
+
+    /// Its code for the target, copied out (`spGetEntryPointCode`).
+    code: function (self: readonly EntryPoint) code: List[Byte] else error: CompileError {
+        copied: List[Byte] = self.request.entry_point_code(self.index) else -> failed: CompileError {
+            error = failed
+            fail
+        }
+        code = copied
+    }
+
+    /// The `SlangReflectionEntryPoint`, for a call to Slang itself.
+    raw: function (self: readonly EntryPoint) ref C.SlangReflectionEntryPoint =>
+        ref self.handle as ref unknown as ref C.SlangReflectionEntryPoint
+}
+
+/// A compute entry point's threads per group.
+ThreadGroupSize: structure {
+    x: Int
+    y: Int
+    z: Int
+}

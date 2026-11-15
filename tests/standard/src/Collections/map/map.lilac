@@ -114,3 +114,18 @@ test "map" {
     program()
     Transcript.expect_printed("12 1 0\n11 0 1\n100 4950 1\n99 990\na|b|+|ce|dd\n1 0\n")
 }
+
+test "clear drops each value once and leaves the map empty" {
+    {
+        leaves: Map[Key, Leaf] = Map[Key, Leaf].new()
+        leaves.add(Key { n = 1 }, Leaf { c = 'x' })
+        leaves.add(Key { n = 2 }, Leaf { c = 'x' })
+        leaves.clear()
+        print("|")
+        Standard.Testing.expect_equal[Int](leaves.get_count(), 0)
+        Standard.Testing.expect_with(not leaves.contains(Key { n = 1 }), "a cleared map still holds its key")
+        leaves.add(Key { n = 1 }, Leaf { c = 'y' })
+        Standard.Testing.expect_equal[Int](leaves.get_count(), 1)
+    }
+    Transcript.expect_printed("xx|y")
+}

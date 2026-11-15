@@ -80,14 +80,67 @@ on a black background shouldn't read as a line.
 Here's the test scene's material table, with both looks in it, and the terrain
 functions that come with the scene.
 
+The materials are the game's choice, not the engine's, so they live in the
+demo: the game this guide ends with, in its own project beside the engine's.
+It mounts the library as `Waffle`, exactly as any game would:
+
+```toml
+# file: demo/lilac.toml
+# The demo: a game over the `Waffle` library, with no SDL of its own.
+# Run it from the folder above, where `shaders/` and `assets/` are.
+
+[project]
+name = "waffle-demo"
+root = "src"
+usings = [
+    "Standard"
+]
+
+[build]
+mode = "debug"
+target = "host"
+dir = "build"
+
+[libraries]
+Standard = "../../Lilac/lib/Standard"
+SDL = "../../Lilac/libraries/SDL"
+Slang = "../../Lilac/libraries/Slang"
+Waffle = "../src/Waffle"
+
+[link]
+libc = false
+args = [
+    "../libs/slang.lib",
+    "../libs/SDL3-static.lib",
+    "kernel32.lib", "user32.lib", "gdi32.lib", "winmm.lib", "imm32.lib",
+    "ole32.lib", "oleaut32.lib", "version.lib", "uuid.lib", "advapi32.lib",
+    "setupapi.lib", "shell32.lib",
+]
+```
+
+The game still mounts `SDL` and `Slang`, because the library's code names
+them and a library is compiled with the program that mounts it. The game's
+own code names neither.
+
+Until chapter 22 writes the game, its `main` does nothing. A project needs
+one for `lilac check` to know where the program starts:
+
 ```lilac
-// file: src/scene.lilac
+// file: demo/src/main.lilac
+/// The game, for now: chapter 22 writes it.
+main: function () nothing {
+}
+```
+
+```lilac
+// file: demo/src/scene.lilac
+using Waffle.Math
 using Standard
 using Standard.Collections
-using Gpu
-using Shaders
-using Curves
-using Render
+using Waffle
+using Waffle.Shaders
+using Waffle.Curves
+using Waffle.Render
 
 smoothstep: function (low: Float32, high: Float32, x: Float32) value: Float32 {
     t: Float32 = ((x - low) / (high - low)).clamp(0.0, 1.0)
@@ -109,7 +162,7 @@ near_bushes_y: function (x: Float32) Float32 => 96.0 + 12.0 * (0.05 * x).sin() +
 ```
 
 ```lilac
-// file: src/scene.lilac
+// file: demo/src/scene.lilac
 MATERIAL_SOIL: Uint32 => 0
 MATERIAL_STONE: Uint32 => 1
 MATERIAL_LAMP: Uint32 => 2
@@ -119,40 +172,40 @@ MATERIAL_BARK: Uint32 => 5
 MATERIAL_FOLIAGE: Uint32 => 6
 
 /// One table entry; `painted` adds the tints and the outlines.
-material: function (stepped: Float32, translucency: Float32, edge: Float32, emission: Float32, painted: Bool, shadow: Vec4, light: Vec4, outline: Vec4) MaterialData => MaterialData {
+material: function (stepped: Float32, translucency: Float32, edge: Float32, emission: Float32, painted: Bool, shadow: Vector4, light: Vector4, outline: Vector4) MaterialData => MaterialData {
     stepped = stepped
     translucency = translucency
     edge = edge
     emission = emission
     shadow_tint = if painted then shadow else white()
     light_tint = if painted then light else white()
-    outline = if painted then outline else Vec4.of(0.0, 0.0, 0.0, 0.0)
+    outline = if painted then outline else Vector4.new(0.0, 0.0, 0.0, 0.0)
 }
 
-white: function () Vec4 => Vec4.of(1.0, 1.0, 1.0, 1.0)
+white: function () Vector4 => Vector4.new(1.0, 1.0, 1.0, 1.0)
 
 material_table: function (painted: Bool) table: List[MaterialData] {
-    ink: Vec4 = Vec4.of(0.09, 0.05, 0.08, 1.0)
-    none: Vec4 = Vec4.of(0.0, 0.0, 0.0, 0.0)
-    cool: Vec4 = Vec4.of(0.55, 0.60, 0.95, 1.0)
-    warm: Vec4 = Vec4.of(1.25, 1.15, 0.85, 1.0)
+    ink: Vector4 = Vector4.new(0.09, 0.05, 0.08, 1.0)
+    none: Vector4 = Vector4.new(0.0, 0.0, 0.0, 0.0)
+    cool: Vector4 = Vector4.new(0.55, 0.60, 0.95, 1.0)
+    warm: Vector4 = Vector4.new(1.25, 1.15, 0.85, 1.0)
     table = List[MaterialData].new()
     table.add(material(1.0, 0.0, 1.0, 0.0, painted, cool, warm, ink))   // soil
     table.add(material(1.0, 0.0, 1.0, 0.0, painted, cool, warm, ink))   // stone
     table.add(material(0.0, 0.0, 0.0, 7.0, painted, white(), white(), none))   // lamp
-    table.add(material(1.0, 0.9, 0.0, 0.0, painted, Vec4.of(0.30, 0.55, 0.65, 1.0), Vec4.of(1.3, 1.25, 0.7, 1.0), none))   // blade of grass
-    table.add(material(0.0, 0.0, 0.0, 0.0, painted, Vec4.of(0.8, 0.8, 1.0, 1.0), white(), none))   // distant layers
-    table.add(material(1.0, 0.0, 0.0, 0.0, painted, Vec4.of(0.50, 0.42, 0.75, 1.0), Vec4.of(1.3, 1.15, 0.8, 1.0), ink))   // bark
-    table.add(material(1.0, 0.4, 0.0, 0.0, painted, Vec4.of(0.16, 0.42, 0.62, 1.0), Vec4.of(1.35, 1.3, 0.55, 1.0), ink))   // foliage
+    table.add(material(1.0, 0.9, 0.0, 0.0, painted, Vector4.new(0.30, 0.55, 0.65, 1.0), Vector4.new(1.3, 1.25, 0.7, 1.0), none))   // blade of grass
+    table.add(material(0.0, 0.0, 0.0, 0.0, painted, Vector4.new(0.8, 0.8, 1.0, 1.0), white(), none))   // distant layers
+    table.add(material(1.0, 0.0, 0.0, 0.0, painted, Vector4.new(0.50, 0.42, 0.75, 1.0), Vector4.new(1.3, 1.15, 0.8, 1.0), ink))   // bark
+    table.add(material(1.0, 0.4, 0.0, 0.0, painted, Vector4.new(0.16, 0.42, 0.62, 1.0), Vector4.new(1.35, 1.3, 0.55, 1.0), ink))   // foliage
 }
 
-rgb: function (r: Float32, g: Float32, b: Float32) Vec4 => Vec4.of(r, g, b, 1.0)
+rgb: function (r: Float32, g: Float32, b: Float32) Vector4 => Vector4.new(r, g, b, 1.0)
 
 /// One clump of leaves, `size` times the book's, at `at`.
-leaf_clump: function (book: readonly ShapeBook, shape: Uint32, at: Vec2, size: Float32, z: Float32, color: Vec4) item: InstanceData {
+leaf_clump: function (book: readonly ShapeBook, shape: Uint32, at: Vector2, size: Float32, z: Float32, color: Vector4) item: InstanceData {
     item = book.instance(shape, MATERIAL_FOLIAGE, 0, color)
-    item.axis_x = Vec2.of(size, 0.0)
-    item.axis_y = Vec2.of(0.0, size)
+    item.axis_x = Vector2.new(size, 0.0)
+    item.axis_y = Vector2.new(0.0, size)
     item.translate = at
     item.z0 = z
 }

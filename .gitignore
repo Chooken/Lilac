@@ -6,3 +6,4 @@ target/
 build/
 package/
 tools/math-reference/data
+__pycache__/

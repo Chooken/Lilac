@@ -1,0 +1,125 @@
+using Standard
+using Standard.C
+
+/// How to create a `ComputePipeline`: its code, entry point and format,
+/// how many resources of each class it binds, and its thread group size.
+/// SDL numbers each class's bindings from 0 in its own order
+/// (`SDL_CreateGPUComputePipeline` documents it).
+///
+/// The code is only borrowed: keep it alive until `ComputePipeline.new`
+/// returns.
+///
+/// ```
+/// info: ComputePipelineCreateInfo = ComputePipelineCreateInfo.new(code, "main", ShaderFormat.SPIRV).with_thread_count(8, 8, 1).with_readwrite_storage_textures(1)
+/// ```
+ComputePipelineCreateInfo: structure {
+    /// The compiled code.
+    code: UnsafeSlice[Byte]
+    /// The entry point's name in the code.
+    entry_point: String
+    /// The code's format: one of the device's.
+    format: ShaderFormat
+    /// Sampled textures.
+    samplers: Int
+    /// Storage textures it only reads.
+    readonly_storage_textures: Int
+    /// Storage buffers it only reads.
+    readonly_storage_buffers: Int
+    /// Storage textures it writes, bound when the compute pass begins.
+    readwrite_storage_textures: Int
+    /// Storage buffers it writes, bound when the compute pass begins.
+    readwrite_storage_buffers: Int
+    /// Uniform buffers.
+    uniform_buffers: Int
+    /// Threads per group, along x.
+    threads_x: Int
+    /// Along y.
+    threads_y: Int
+    /// Along z.
+    threads_z: Int
+
+    new: function (code: UnsafeSlice[Byte], entry_point: Format, format: ShaderFormat) info: ComputePipelineCreateInfo {
+        info = ComputePipelineCreateInfo {
+            code = code
+            entry_point = String.new(entry_point)
+            format = format
+            samplers = 0
+            readonly_storage_textures = 0
+            readonly_storage_buffers = 0
+            readwrite_storage_textures = 0
+            readwrite_storage_buffers = 0
+            uniform_buffers = 0
+            threads_x = 1
+            threads_y = 1
+            threads_z = 1
+        }
+    }
+
+    /// The same, binding `count` sampled textures.
+    with_samplers: function (self: ComputePipelineCreateInfo, count: Int) info: ComputePipelineCreateInfo {
+        info = self
+        info.samplers = count
+    }
+
+    /// The same, binding `count` storage textures it only reads.
+    with_readonly_storage_textures: function (self: ComputePipelineCreateInfo, count: Int) info: ComputePipelineCreateInfo {
+        info = self
+        info.readonly_storage_textures = count
+    }
+
+    /// The same, binding `count` storage buffers it only reads.
+    with_readonly_storage_buffers: function (self: ComputePipelineCreateInfo, count: Int) info: ComputePipelineCreateInfo {
+        info = self
+        info.readonly_storage_buffers = count
+    }
+
+    /// The same, binding `count` storage textures it writes.
+    with_readwrite_storage_textures: function (self: ComputePipelineCreateInfo, count: Int) info: ComputePipelineCreateInfo {
+        info = self
+        info.readwrite_storage_textures = count
+    }
+
+    /// The same, binding `count` storage buffers it writes.
+    with_readwrite_storage_buffers: function (self: ComputePipelineCreateInfo, count: Int) info: ComputePipelineCreateInfo {
+        info = self
+        info.readwrite_storage_buffers = count
+    }
+
+    /// The same, binding `count` uniform buffers.
+    with_uniform_buffers: function (self: ComputePipelineCreateInfo, count: Int) info: ComputePipelineCreateInfo {
+        info = self
+        info.uniform_buffers = count
+    }
+
+    /// The same, with `x` by `y` by `z` threads per group: the shader's
+    /// `[numthreads]`.
+    with_thread_count: function (self: ComputePipelineCreateInfo, x: Int, y: Int, z: Int) info: ComputePipelineCreateInfo {
+        info = self
+        info.threads_x = x
+        info.threads_y = y
+        info.threads_z = z
+    }
+
+    /// The `SDL_GPUComputePipelineCreateInfo`, pointing into these
+    /// settings' code and entry point: use it while they live.
+    to_c: function (self: readonly ComputePipelineCreateInfo) info: C.SDL_GPUComputePipelineCreateInfo {
+        entry: CString = self.entry_point
+        code: UnsafeSlice[Byte] = self.code
+        info = C.SDL_GPUComputePipelineCreateInfo {
+            code_size = code.get_count().to_uint_wrapping()
+            code = ref code.base()
+            entrypoint = entry
+            format = self.format.raw()
+            num_samplers = self.samplers.to_uint32_wrapping()
+            num_readonly_storage_textures = self.readonly_storage_textures.to_uint32_wrapping()
+            num_readonly_storage_buffers = self.readonly_storage_buffers.to_uint32_wrapping()
+            num_readwrite_storage_textures = self.readwrite_storage_textures.to_uint32_wrapping()
+            num_readwrite_storage_buffers = self.readwrite_storage_buffers.to_uint32_wrapping()
+            num_uniform_buffers = self.uniform_buffers.to_uint32_wrapping()
+            threadcount_x = self.threads_x.to_uint32_wrapping()
+            threadcount_y = self.threads_y.to_uint32_wrapping()
+            threadcount_z = self.threads_z.to_uint32_wrapping()
+            props = 0
+        }
+    }
+}

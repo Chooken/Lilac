@@ -20,6 +20,7 @@ use lilac_span::Span;
 use lilac_ty::{Builtin, FuncSig, TypeId, TypeRef};
 
 use crate::calls::Called;
+use crate::lent::is_lent_value;
 use crate::readonly::{is_readonly_place, is_readonly_value, Slot};
 use crate::reflect::Assumption;
 use crate::sigs::leading;
@@ -491,6 +492,17 @@ impl Checker<'_> {
                 // type, so a tag or literal does not ask for one.
                 let expected = Some(declared.id);
                 let value_hir = self.check_expr(fcx, value, expected);
+                // A `ref` variable set from a lent reference is lent too: it
+                // names part of what was lent, and is kept no longer.
+                let declared = if declared.is_ref
+                    && value_hir.ty.is_ref
+                    && is_lent_value(&value_hir)
+                    && !self.types.is_opaque_ref(declared)
+                {
+                    declared.with_lent(true)
+                } else {
+                    declared
+                };
                 let mut value_hir = self.hold(value_hir, declared, ty.span, Slot::Variable);
                 self.extend_holes(fcx, &mut value_hir, out);
                 let local = self.declare(fcx, name, declared, *span);
@@ -723,7 +735,12 @@ impl Checker<'_> {
             self.readonly_assign(fcx, &place);
             return;
         }
-        let value_hir = self.hold(value_hir, want, target_span, Slot::Variable);
+        let slot = match &place.kind {
+            HirExprKind::Local(id) if fcx.signature_only.contains(id) => Slot::Out,
+            HirExprKind::Field { .. } => Slot::Field,
+            _ => Slot::Variable,
+        };
+        let value_hir = self.hold(value_hir, want, target_span, slot);
         let through_ref = matches!(
             place.kind,
             HirExprKind::Deref(_) | HirExprKind::Assumed { .. }
@@ -1039,8 +1056,10 @@ impl Checker<'_> {
         let declared = self.resolve_slot_type(&capture.ty);
         let mut by_ref = false;
         // What the capture reaches is readonly when the scrutinee is: only
-        // a `readonly` capture may hold a reference into it.
+        // a `readonly` capture may hold a reference into it. It is lent
+        // when the scrutinee is, and so is a capture of its address.
         let readonly = is_readonly_value(scrutinee_expr);
+        let lent = is_lent_value(scrutinee_expr);
         match payload {
             Some(payload) if payload.is_error() || declared.is_error() => {}
             // `-> v: ref P` (or `readonly P`) on a `P` payload: the
@@ -1088,6 +1107,7 @@ impl Checker<'_> {
                 );
             }
         }
+        let declared = declared.with_lent(by_ref && lent);
         let local = self.declare(fcx, &capture.name, declared, capture.span);
         (local, by_ref)
     }

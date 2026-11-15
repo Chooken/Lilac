@@ -1,0 +1,111 @@
+using Standard
+using Standard.Collections
+
+private {
+    /// The formats a draw writes: its color targets' in order, and its depth
+    /// target's. A graphics shader makes one pipeline per key, the first time
+    /// it draws into those formats.
+    PipelineKey: structure {
+        private {
+            /// The color formats' SDL numbers; only `color_count` are used.
+            colors: @array(Int32, 8)
+            color_count: Int32
+            /// The depth format's SDL number, 0 (SDL's "invalid") for none.
+            depth: Int32
+        }
+
+        /// No targets yet.
+        new: function () PipelineKey => PipelineKey { colors = @array(Int32, 8) {}, color_count = 0, depth = 0 }
+
+        /// The same, with one more color target, the fragment shader's next output.
+        with_color: function (self: PipelineKey, format: SDL.GPU.TextureFormat) key: PipelineKey {
+            key = self
+            if key.color_count == 8 as Int32 {
+                @panic("a draw writes at most 8 color targets")
+            }
+            @array_at(ref key.colors, (key.color_count as Int) as @bit_native) = @tag(format)
+            key.color_count += 1
+        }
+
+        /// The same, with a depth target.
+        with_depth: function (self: PipelineKey, format: SDL.GPU.TextureFormat) key: PipelineKey {
+            key = self
+            key.depth = @tag(format)
+        }
+
+        /// The key of a draw into `targets`.
+        for_targets: function (targets: readonly DrawTargets) key: PipelineKey {
+            key = PipelineKey.new()
+            i: Int = 0
+            loop if i < targets.get_color_count() {
+                key = key.with_color(gpu_format(targets.color_format(i)))
+                i += 1
+            }
+            if targets.depth_format().read() -> format: readonly TextureFormat {
+                key = key.with_depth(gpu_format(format))
+            }
+        }
+
+        get_color_count: function (self: readonly PipelineKey) Int => self.color_count as Int
+
+        /// Color target `index`'s format.
+        color: function (self: readonly PipelineKey, index: Int) SDL.GPU.TextureFormat =>
+            @from_tag(SDL.GPU.TextureFormat, @array_at(ref self.colors, index as @bit_native))
+
+        /// The depth target's format, if there is one.
+        depth_format: function (self: readonly PipelineKey) format: Optional[SDL.GPU.TextureFormat] {
+            format = .None
+            if self.depth != 0 as Int32 {
+                format = .Some(@from_tag(SDL.GPU.TextureFormat, self.depth))
+            }
+        }
+
+        hash: function (self: readonly PipelineKey) @bit64 =>
+            Standard.Hash.Wyhash.hash(0x0, UnsafeSlice[Byte].new(ref self as ref unknown as ref Byte, @size_of(PipelineKey)))
+    }
+}
+
+private {
+    /// `entry`'s pipeline for `key`, made the first time.
+    pipeline_for: function (entry: ref ShaderEntry, key: readonly PipelineKey) pipeline: SDL.GPU.GraphicsPipeline else error: SDL.Error {
+        if entry.pipelines.read(key) -> found: readonly SDL.GPU.GraphicsPipeline {
+            pipeline = found
+            return
+        }
+        state: GraphicsState = GraphicsState.DEFAULT
+        if entry.code.read() -> code: readonly TargetCode {
+            state = code.state
+        }
+        vertex: SDL.GPU.Shader = entry.vertex.get() else {
+            error = SDL.Error.new($"{entry.name} is not a graphics shader")
+            fail
+        }
+        fragment: SDL.GPU.Shader = entry.fragment.get() else {
+            error = SDL.Error.new($"{entry.name} is not a graphics shader")
+            fail
+        }
+        info: SDL.GPU.GraphicsPipelineCreateInfo = SDL.GPU.GraphicsPipelineCreateInfo.new(vertex, fragment)
+        blend: Optional[SDL.GPU.BlendState] = state.blend.blend_state()
+        i: Int = 0
+        loop if i < key.get_color_count() {
+            target: SDL.GPU.ColorTargetDescription = SDL.GPU.ColorTargetDescription.new(key.color(i))
+            if blend.read() -> state_of: readonly SDL.GPU.BlendState {
+                target = target.with_blend(state_of)
+            }
+            info = info.with_color_target(target)
+            i += 1
+        }
+        if key.depth_format().read() -> format: readonly SDL.GPU.TextureFormat {
+            info = info.with_depth(format, state.depth_test, state.depth_write)
+        }
+        info = info.with_primitive_type(state.topology).with_culling(state.cull, .CounterClockwise)
+        // Depths past the near and far planes are clamped, not clipped.
+        info.depth_clip = false
+        made: SDL.GPU.GraphicsPipeline = SDL.GPU.GraphicsPipeline.new(entry.device, info) else -> failed: SDL.Error {
+            error = failed
+            fail
+        }
+        entry.pipelines.add(key, made)
+        pipeline = made
+    }
+}

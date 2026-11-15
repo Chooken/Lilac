@@ -1,0 +1,232 @@
+using Standard
+using Standard.Collections
+
+private {
+    /// The pass a `Recorder` has open.
+    OpenPass: either {
+        Copy: SDL.GPU.CopyPass
+        Render: OpenRender
+    }
+
+    /// An open render pass, and the targets it was begun on.
+    OpenRender: structure {
+        pass: SDL.GPU.RenderPass
+        targets: List[@bit_native]
+    }
+
+    /// One command buffer recorded statefully: each request opens the SDL
+    /// pass it needs, ending the one before when it differs, so nothing
+    /// above it begins or ends a pass. It is the only code in Waffle that
+    /// does. `Frame` records through one; so does work done once at
+    /// start-up (`Tools.record`).
+    ///
+    /// A dispatch always has a compute pass of its own: SDL orders no
+    /// writes inside one, and a dispatch often reads what the one before
+    /// it wrote. Draws on the same targets share a render pass, and
+    /// copies share a copy pass.
+    ///
+    /// Dropping one ends what is open and submits.
+    Recorder: structure {
+        cmd: Optional[SDL.GPU.CommandBuffer]
+        open: Optional[OpenPass]
+        /// The render targets begun since `start_frame`: a later pass on
+        /// one loads it instead of clearing it.
+        begun: List[@bit_native]
+        /// SDL passes begun since `start_frame`.
+        passes: Int
+
+        new: function (device: readonly SDL.GPU.Device) recorder: Recorder {
+            cmd: SDL.GPU.CommandBuffer = device.acquire_command_buffer() else -> error: SDL.Error {
+                @panic($"acquiring a command buffer: {error}")
+            }
+            recorder = Recorder { cmd = .Some(@move(cmd)), open = .None, begun = List[@bit_native].new(), passes = 0 }
+        }
+
+        /// The command buffer, for what needs no pass of its own (uniform
+        /// pushes). Panics once submitted.
+        commands: function (self) cmd: ref SDL.GPU.CommandBuffer {
+            if self.cmd.get_ref() -> found: ref SDL.GPU.CommandBuffer {
+                cmd = ref found
+                return
+            }
+            @panic("a frame was used after it was submitted")
+        }
+
+        /// The command buffer with no pass open, for blits and the
+        /// swapchain.
+        outside: function (self) cmd: ref SDL.GPU.CommandBuffer {
+            self.close()
+            cmd = ref self.commands()
+        }
+
+        /// A new frame begins on the same command buffer: its first pass on
+        /// each target clears it again.
+        start_frame: function (self) nothing {
+            self.close()
+            self.begun.remove_range(Range.of(0, self.begun.get_count()))
+            self.passes = 0
+        }
+
+        /// The open copy pass, beginning one when another pass is open.
+        copy_pass: function (self) pass: ref SDL.GPU.CopyPass {
+            if not self.is_copying() {
+                self.close()
+                begun: SDL.GPU.CopyPass = self.commands().begin_copy_pass()
+                self.passes += 1
+                self.open = .Some(OpenPass.Copy(begun))
+            }
+            if self.open.get_ref() -> open: ref OpenPass {
+                match open {
+                    .Copy -> copy: ref SDL.GPU.CopyPass {
+                        pass = ref copy
+                        return
+                    }
+                }
+            }
+            @panic("a copy pass was begun and is not open")
+        }
+
+        /// A compute pass writing `targets`, after ending what is open.
+        /// Give it back with `end_compute`.
+        compute_pass: function (self, targets: readonly SDL.GPU.ComputeTargets) pass: SDL.GPU.ComputePass {
+            self.close()
+            pass = self.commands().begin_compute_pass(targets)
+            self.passes += 1
+        }
+
+        end_compute: function (self, pass: SDL.GPU.ComputePass) nothing {
+            self.commands().end_compute_pass(pass)
+        }
+
+        /// The open render pass on `targets`, beginning one when none is.
+        /// The first pass on a target since `start_frame` clears it
+        /// (colors to transparent, depth to 1); every later one loads it.
+        render_pass: function (self, targets: readonly DrawTargets) pass: ref SDL.GPU.RenderPass {
+            if not self.is_rendering_to(targets) {
+                self.close()
+                listed: SDL.GPU.RenderTargets = SDL.GPU.RenderTargets.new()
+                i: Int = 0
+                loop if i < targets.colors.get_count() {
+                    texture: readonly Texture = ref targets.colors.read(i)
+                    color: SDL.GPU.ColorTarget = SDL.GPU.ColorTarget.new(texture.gpu())
+                    listed = listed.with_color(if self.was_begun(texture) then color else color.cleared(SDL.GPU.Color.TRANSPARENT))
+                    i += 1
+                }
+                if targets.depth_texture.read() -> texture: readonly Texture {
+                    depth: SDL.GPU.DepthTarget = SDL.GPU.DepthTarget.new(texture.gpu())
+                    listed = listed.with_depth(if self.was_begun(texture) then depth.with_load(.Load) else depth)
+                }
+                begun: SDL.GPU.RenderPass = self.commands().begin_render_pass(listed)
+                self.passes += 1
+                self.open = .Some(OpenPass.Render(OpenRender { pass = begun, targets = targets.addresses() }))
+                addresses: List[@bit_native] = targets.addresses()
+                self.begun.add_view(addresses.view())
+            }
+            if self.open.get_ref() -> open: ref OpenPass {
+                match open {
+                    .Render -> render: ref OpenRender {
+                        pass = ref render.pass
+                        return
+                    }
+                }
+            }
+            @panic("a render pass was begun and is not open")
+        }
+
+        /// Ends the open pass, if any.
+        close: function (self) nothing {
+            taken: Optional[OpenPass] = self.open.take()
+            if taken.get() -> open: OpenPass {
+                match open {
+                    .Copy -> copy: SDL.GPU.CopyPass {
+                        self.commands().end_copy_pass(copy)
+                    }
+                    .Render -> render: OpenRender {
+                        self.commands().end_render_pass(render.pass)
+                    }
+                }
+            }
+        }
+
+        /// Ends what is open and submits; with `fence`, gives the fence of
+        /// the work. Nothing can be recorded after it.
+        submit_now: function (self, fence: Bool) done: Optional[SDL.GPU.Fence] {
+            done = .None
+            self.close()
+            taken: Optional[SDL.GPU.CommandBuffer] = self.cmd.take()
+            cmd: SDL.GPU.CommandBuffer = taken.get() else {
+                @panic("a frame was submitted twice")
+            }
+            if fence {
+                made: SDL.GPU.Fence = cmd.submit_with_fence() else -> error: SDL.Error {
+                    @panic($"submitting: {error}")
+                }
+                done = .Some(made)
+            } else {
+                cmd.submit() else -> error: SDL.Error {
+                    @panic($"submitting: {error}")
+                }
+            }
+        }
+
+        /// Submits and waits for the GPU to finish the work.
+        finish: function (self: Recorder) nothing {
+            fence: Optional[SDL.GPU.Fence] = self.submit_now(true)
+            if fence.read() -> done: readonly SDL.GPU.Fence {
+                wait_for(done)
+            }
+        }
+
+        is_submitted: function (self: readonly Recorder) Bool => self.cmd.is_none()
+
+        @on_drop: function (self) nothing {
+            if self.cmd.is_some() {
+                self.submit_now(false)
+            }
+        }
+
+        is_copying: function (self: readonly Recorder) copying: Bool {
+            copying = false
+            if self.open.read() -> open: readonly OpenPass {
+                match open {
+                    .Copy {
+                        copying = true
+                    }
+                }
+            }
+        }
+
+        is_rendering_to: function (self: readonly Recorder, targets: readonly DrawTargets) same: Bool {
+            same = false
+            if self.open.read() -> open: readonly OpenPass {
+                match open {
+                    .Render -> render: readonly OpenRender {
+                        same = same_addresses(render.targets, targets.addresses())
+                    }
+                }
+            }
+        }
+
+        was_begun: function (self: readonly Recorder, texture: readonly Texture) found: Bool {
+            found = false
+            address: @bit_native = texture.address()
+            i: Int = 0
+            loop if i < self.begun.get_count() {
+                if self.begun.read(i) == address {
+                    found = true
+                    return
+                }
+                i += 1
+            }
+        }
+    }
+
+    same_addresses: function (a: readonly List[@bit_native], b: readonly List[@bit_native]) same: Bool {
+        same = a.get_count() == b.get_count()
+        i: Int = 0
+        loop if same and i < a.get_count() {
+            same = a.read(i) == b.read(i)
+            i += 1
+        }
+    }
+}

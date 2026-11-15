@@ -1,0 +1,175 @@
+using Standard
+using Standard.Collections
+
+/// How to create a `GraphicsPipeline`: its two shaders, the targets it
+/// draws to, and its fixed state. `new` draws triangle lists to no target
+/// with no culling and no depth; add targets with `with_color_target` and
+/// `with_depth`.
+///
+/// Vertices come from storage buffers the vertex shader reads by its
+/// vertex index, so the pipeline takes no vertex buffers.
+///
+/// ```
+/// shaders: GraphicsPipelineCreateInfo = GraphicsPipelineCreateInfo.new(vertex, fragment)
+/// info: GraphicsPipelineCreateInfo = shaders.with_color_target(ColorTargetDescription.new(.Rgba16Float)).with_depth(.Depth32Float, .Less, true)
+/// ```
+GraphicsPipelineCreateInfo: structure {
+    vertex: Shader
+    fragment: Shader
+    /// How vertices make shapes.
+    primitive_type: PrimitiveType
+    /// Which triangles are skipped.
+    cull_mode: CullMode
+    /// Which winding faces the camera.
+    front_face: FrontFace
+    /// Filled or as lines.
+    fill_mode: FillMode
+    /// Whether depths past the near and far planes are clipped (true) or
+    /// clamped to them (false, which needs the device's depth clamping).
+    depth_clip: Bool
+    /// Samples per texel of every target.
+    samples: SampleCount
+
+    private {
+        /// The color targets, as SDL takes them.
+        colors: List[C.SDL_GPUColorTargetDescription]
+        depth_format: Optional[TextureFormat]
+        depth_compare: CompareOp
+        depth_write: Bool
+    }
+
+    new: function (vertex: Shader, fragment: Shader) info: GraphicsPipelineCreateInfo {
+        info = GraphicsPipelineCreateInfo {
+            vertex = vertex
+            fragment = fragment
+            primitive_type = .TriangleList
+            cull_mode = .None
+            front_face = .CounterClockwise
+            fill_mode = .Fill
+            depth_clip = true
+            samples = .One
+            colors = List[C.SDL_GPUColorTargetDescription].new()
+            depth_format = .None
+            depth_compare = .Always
+            depth_write = false
+        }
+    }
+
+    /// The same, drawing to one more color target: the next of the
+    /// fragment shader's outputs.
+    with_color_target: function (self: GraphicsPipelineCreateInfo, target: ColorTargetDescription) info: GraphicsPipelineCreateInfo {
+        info = @move(self)
+        info.colors.add(target.to_c())
+    }
+
+    /// The same, testing each texel against a depth target of `format`
+    /// with `compare`, and writing the new depth when `write`.
+    with_depth: function (self: GraphicsPipelineCreateInfo, format: TextureFormat, compare: CompareOp, write: Bool) info: GraphicsPipelineCreateInfo {
+        info = @move(self)
+        info.depth_format = .Some(format)
+        info.depth_compare = compare
+        info.depth_write = write
+    }
+
+    /// The same with `primitive_type`.
+    with_primitive_type: function (self: GraphicsPipelineCreateInfo, primitive_type: PrimitiveType) info: GraphicsPipelineCreateInfo {
+        info = @move(self)
+        info.primitive_type = primitive_type
+    }
+
+    /// The same, skipping `cull_mode`'s triangles, with `front_face`
+    /// facing the camera.
+    with_culling: function (self: GraphicsPipelineCreateInfo, cull_mode: CullMode, front_face: FrontFace) info: GraphicsPipelineCreateInfo {
+        info = @move(self)
+        info.cull_mode = cull_mode
+        info.front_face = front_face
+    }
+
+    /// The same with `samples` samples per texel.
+    with_samples: function (self: GraphicsPipelineCreateInfo, samples: SampleCount) info: GraphicsPipelineCreateInfo {
+        info = @move(self)
+        info.samples = samples
+    }
+
+    /// How many color targets it draws to.
+    get_color_count: function (self: readonly GraphicsPipelineCreateInfo) Int => self.colors.get_count()
+
+    /// The `SDL_GPUGraphicsPipelineCreateInfo`, pointing into these
+    /// settings: use it while they live.
+    to_c: function (self: readonly GraphicsPipelineCreateInfo) info: C.SDL_GPUGraphicsPipelineCreateInfo {
+        // C's null for "none", where SDL takes a list.
+        colors: ref C.SDL_GPUColorTargetDescription = @address_to_ptr(0x0) as ref C.SDL_GPUColorTargetDescription
+        if self.colors.get_count() > 0 {
+            colors = ref self.colors.read(0) as ref unknown as ref C.SDL_GPUColorTargetDescription
+        }
+        depth_format: C.SDL_GPUTextureFormat = C.SDL_GPU_TEXTUREFORMAT_INVALID
+        if self.depth_format.read() -> format: readonly TextureFormat {
+            depth_format = @tag(format)
+        }
+        info = C.SDL_GPUGraphicsPipelineCreateInfo {
+            vertex_shader = ref self.vertex.raw()
+            fragment_shader = ref self.fragment.raw()
+            vertex_input_state = C.SDL_GPUVertexInputState {
+                vertex_buffer_descriptions = @address_to_ptr(0x0) as ref C.SDL_GPUVertexBufferDescription
+                num_vertex_buffers = 0
+                vertex_attributes = @address_to_ptr(0x0) as ref C.SDL_GPUVertexAttribute
+                num_vertex_attributes = 0
+            }
+            primitive_type = @tag(self.primitive_type)
+            rasterizer_state = C.SDL_GPURasterizerState {
+                fill_mode = @tag(self.fill_mode)
+                cull_mode = @tag(self.cull_mode)
+                front_face = @tag(self.front_face)
+                depth_bias_constant_factor = 0.0
+                depth_bias_clamp = 0.0
+                depth_bias_slope_factor = 0.0
+                enable_depth_bias = false
+                enable_depth_clip = self.depth_clip
+                padding1 = 0
+                padding2 = 0
+            }
+            multisample_state = C.SDL_GPUMultisampleState {
+                sample_count = @tag(self.samples)
+                sample_mask = 0
+                enable_mask = false
+                enable_alpha_to_coverage = false
+                padding2 = 0
+                padding3 = 0
+            }
+            depth_stencil_state = C.SDL_GPUDepthStencilState {
+                compare_op = @tag(self.depth_compare)
+                back_stencil_state = unused_stencil()
+                front_stencil_state = unused_stencil()
+                compare_mask = 0
+                write_mask = 0
+                enable_depth_test = self.depth_format.is_some()
+                enable_depth_write = self.depth_write
+                enable_stencil_test = false
+                padding1 = 0
+                padding2 = 0
+                padding3 = 0
+            }
+            target_info = C.SDL_GPUGraphicsPipelineTargetInfo {
+                color_target_descriptions = ref colors
+                num_color_targets = self.colors.get_count().to_uint32_wrapping()
+                depth_stencil_format = depth_format
+                has_depth_stencil_target = self.depth_format.is_some()
+                padding1 = 0
+                padding2 = 0
+                padding3 = 0
+            }
+            props = 0
+        }
+    }
+}
+
+private {
+    /// The stencil state of a pipeline with no stencil test: it keeps
+    /// every value.
+    unused_stencil: function () C.SDL_GPUStencilOpState => C.SDL_GPUStencilOpState {
+        fail_op = C.SDL_GPU_STENCILOP_KEEP
+        pass_op = C.SDL_GPU_STENCILOP_KEEP
+        depth_fail_op = C.SDL_GPU_STENCILOP_KEEP
+        compare_op = C.SDL_GPU_COMPAREOP_ALWAYS
+    }
+}

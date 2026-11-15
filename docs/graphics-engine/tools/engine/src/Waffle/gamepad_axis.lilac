@@ -1,0 +1,13 @@
+using Standard
+using Standard.C
+
+/// A gamepad stick direction or trigger. Sticks run from -1 to 1
+/// (positive is right or down) and triggers from 0 to 1.
+GamepadAxis: either(CInt) {
+    LeftX = 0
+    LeftY = 1
+    RightX = 2
+    RightY = 3
+    LeftTrigger = 4
+    RightTrigger = 5
+}

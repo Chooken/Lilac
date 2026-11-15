@@ -1,0 +1,9 @@
+using Standard
+
+/// A window's drawable size changing, in pixels.
+WindowResize: structure {
+    /// The id of the window.
+    window: Uint32
+    width: Int
+    height: Int
+}

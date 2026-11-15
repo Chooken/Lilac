@@ -1,0 +1,45 @@
+using Standard.C
+
+/// The scalar of a reflected scalar, vector or matrix type (`SlangScalarType`).
+///
+/// `@tag` gives the C value; `@from_tag(ScalarType, value)` reads one back.
+ScalarType: either(CInt) {
+    /// `SLANG_SCALAR_TYPE_NONE`.
+    None = 0
+    /// `SLANG_SCALAR_TYPE_VOID`.
+    Void = 1
+    /// `SLANG_SCALAR_TYPE_BOOL`.
+    Bool = 2
+    /// `SLANG_SCALAR_TYPE_INT32`.
+    Int32 = 3
+    /// `SLANG_SCALAR_TYPE_UINT32`.
+    Uint32 = 4
+    /// `SLANG_SCALAR_TYPE_INT64`.
+    Int64 = 5
+    /// `SLANG_SCALAR_TYPE_UINT64`.
+    Uint64 = 6
+    /// `SLANG_SCALAR_TYPE_FLOAT16`.
+    Float16 = 7
+    /// `SLANG_SCALAR_TYPE_FLOAT32`.
+    Float32 = 8
+    /// `SLANG_SCALAR_TYPE_FLOAT64`.
+    Float64 = 9
+    /// `SLANG_SCALAR_TYPE_INT8`.
+    Int8 = 10
+    /// `SLANG_SCALAR_TYPE_UINT8`.
+    Uint8 = 11
+    /// `SLANG_SCALAR_TYPE_INT16`.
+    Int16 = 12
+    /// `SLANG_SCALAR_TYPE_UINT16`.
+    Uint16 = 13
+    /// `SLANG_SCALAR_TYPE_INTPTR`.
+    IntPointer = 14
+    /// `SLANG_SCALAR_TYPE_UINTPTR`.
+    UintPointer = 15
+    /// `SLANG_SCALAR_TYPE_BFLOAT16`.
+    Bfloat16 = 16
+    /// `SLANG_SCALAR_TYPE_FLOAT_E4M3`.
+    FloatE4m3 = 17
+    /// `SLANG_SCALAR_TYPE_FLOAT_E5M2`.
+    FloatE5m2 = 18
+}

@@ -1,0 +1,100 @@
+using Standard
+private {
+    /// Bytes on their way to the GPU: one upload transfer buffer, refilled
+    /// each frame. `begin` maps it, `add` writes into it and says where, `end`
+    /// unmaps it, and the `to_*` calls queue copies in a copy pass.
+    ///
+    /// ```
+    /// uploader.begin() else -> error: SDL.Error { ... }
+    /// offset: Int = uploader.add[BonePose](poses)
+    /// uploader.end()
+    /// uploader.to_buffer[BonePose](ref copy, offset, bones)
+    /// ```
+    Uploader: structure {
+
+        private {
+            transfer: SDL.GPU.TransferBuffer
+            /// The open mapping, between `begin` and `end`.
+            mapping: Optional[SDL.GPU.Mapping]
+            used: Int
+        }
+
+        /// An uploader of up to `capacity` bytes a frame.
+        new: function (device: SDL.GPU.Device, capacity: Int) uploader: Uploader else error: SDL.Error {
+            made: SDL.GPU.TransferBuffer = SDL.GPU.TransferBuffer.new(device, .Upload, capacity) else -> failed: SDL.Error {
+                error = failed
+                fail
+            }
+            uploader = Uploader { transfer = made, mapping = .None, used = 0 }
+        }
+
+        /// Starts a frame's uploads. Cycling hands back fresh memory when the
+        /// GPU still reads the last frame's.
+        begin: function (self) nothing else error: SDL.Error {
+            if self.mapping.is_some() {
+                @panic("Uploader.begin while already begun: call end first")
+            }
+            mapped: SDL.GPU.Mapping = self.transfer.map(true) else -> failed: SDL.Error {
+                error = failed
+                fail
+            }
+            self.mapping = .Some(mapped)
+            self.used = 0
+        }
+
+        /// Maps it again within a frame, keeping what is staged so far: the
+        /// copies queued from it have not run yet.
+        begin_more: function (self) nothing else error: SDL.Error {
+            if self.mapping.is_some() {
+                @panic("Uploader.begin_more while already begun: call end first")
+            }
+            mapped: SDL.GPU.Mapping = self.transfer.map(false) else -> failed: SDL.Error {
+                error = failed
+                fail
+            }
+            self.mapping = .Some(mapped)
+        }
+
+        /// Room for `bytes` more, and where it starts.
+        reserve: function (self, bytes: Int) offset: Int {
+            offset = self.used
+            if self.used + bytes > self.transfer.get_size() {
+                @panic($"an upload of {bytes} bytes is past the capacity: {self.used} of {self.transfer.get_size()} used")
+            }
+            self.used += bytes
+        }
+
+        /// Copies `items` in and says where they went.
+        add[T]: function (self, items: UnsafeSlice[T]) offset: Int {
+            offset = self.reserve(@size_of(T) * items.get_count())
+            mapping: ref SDL.GPU.Mapping = self.mapping.get_ref() else {
+                @panic("Uploader.add before begin")
+            }
+            mapping.write_slice[T](offset, items)
+        }
+
+        /// Ends the writes; a copy pass may now read them.
+        end: function (self) nothing {
+            open: Optional[SDL.GPU.Mapping] = self.mapping.take()
+            mapping: SDL.GPU.Mapping = open.get() else {
+                @panic("Uploader.end before begin")
+            }
+            self.transfer.unmap(mapping)
+        }
+
+        /// Queues the items written at `offset` for the whole of `target`.
+        to_buffer[T]: function (self: readonly Uploader, copy: ref SDL.GPU.CopyPass, offset: Int, target: readonly Buffer[T]) nothing {
+            copy.upload_to_buffer(self.transfer, offset, target.region(), false)
+        }
+
+        /// Queues the items written at `offset` for `range` of `target`.
+        to_buffer_range[T]: function (self: readonly Uploader, copy: lent SDL.GPU.CopyPass, offset: Int, target: readonly Buffer[T], range: Range) nothing {
+            copy.upload_to_buffer(self.transfer, offset, target.region_range(range), false)
+        }
+
+        /// Queues pixels written at `offset`, tightly packed, for `target`.
+        to_texture: function (self: readonly Uploader, copy: ref SDL.GPU.CopyPass, offset: Int, target: readonly Texture) nothing {
+            copy.upload_to_texture(self.transfer, offset, target.region(), false)
+        }
+    }
+}

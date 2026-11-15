@@ -1,0 +1,142 @@
+using Standard
+using Standard.C
+
+private {
+    /// The one owner of an `SDL_GPUTexture`, released with the last
+    /// `Texture` copy through the device that made it.
+    TextureContainer: structure {
+        handle: ref C.SDL_GPUTexture
+        device: Device
+
+        @on_drop: function (self) nothing {
+            C.SDL_ReleaseGPUTexture(ref self.device.raw(), ref self.handle)
+        }
+    }
+}
+
+/// An image on the GPU (`SDL_GPUTexture`): sampled by shaders, drawn to as
+/// a render target, or read and written as storage.
+///
+/// Copying a `Texture` shares it; the GPU texture is released when the
+/// last copy is dropped. A texture keeps its `Device` alive.
+///
+/// ```
+/// info: TextureCreateInfo = TextureCreateInfo.new(.Rgba8Unorm, TextureUsage.COLOR_TARGET, 384, 216)
+/// texture: Texture = Texture.new(device, info) else -> error: Error { ... }
+/// ```
+Texture: structure {
+
+    private {
+        container: Shared[TextureContainer]
+        info: TextureCreateInfo
+    }
+
+    /// A texture made from `device` as `info` asks (`SDL_CreateGPUTexture`).
+    new: function (device: Device, info: TextureCreateInfo) texture: Texture else error: Error {
+        c_info: C.SDL_GPUTextureCreateInfo = info.to_c() else -> failed: Error {
+            error = failed
+            fail
+        }
+        handle: CPointer[C.SDL_GPUTexture] = CPointer[C.SDL_GPUTexture].new(ref C.SDL_CreateGPUTexture(ref device.raw(), ref c_info))
+        if handle.is_null() {
+            error = Error.current()
+            fail
+        }
+        texture = Texture {
+            container = Shared[TextureContainer].new(TextureContainer {
+                handle = ref handle.address
+                device = device
+            })
+            info = info
+        }
+    }
+
+    /// How its texels are stored.
+    get_format: function (self: readonly Texture) TextureFormat => self.info.format
+
+    /// What it may be used for.
+    get_usage: function (self: readonly Texture) TextureUsage => self.info.usage
+
+    /// Its shape.
+    get_type: function (self: readonly Texture) TextureType => self.info.type
+
+    /// Its width in texels.
+    get_width: function (self: readonly Texture) Int => self.info.width
+
+    /// Its height in texels.
+    get_height: function (self: readonly Texture) Int => self.info.height
+
+    /// Its layers, or its depth for a `.Volume`.
+    get_layers: function (self: readonly Texture) Int => self.info.layers
+
+    /// Its mipmap levels.
+    get_levels: function (self: readonly Texture) Int => self.info.levels
+
+    /// The settings it was made with.
+    get_info: function (self: readonly Texture) TextureCreateInfo => self.info
+
+    /// All of its first level: every layer, or the whole depth of a
+    /// `.Volume`.
+    region: function (self: readonly Texture) region: TextureRegion {
+        depth: Int = 1
+        if self.info.type == .Volume {
+            depth = self.info.layers
+        }
+        region = TextureRegion {
+            texture = ref self
+            level = 0
+            layer = 0
+            x = 0
+            y = 0
+            z = 0
+            width = self.info.width
+            height = self.info.height
+            depth = depth
+        }
+    }
+
+    /// One layer of its first level; panics past the last layer.
+    layer_region: function (self: readonly Texture, layer: Int) region: TextureRegion {
+        if layer < 0 or layer >= self.info.layers {
+            @panic($"layer {layer} is outside a texture of {self.info.layers}")
+        }
+        region = TextureRegion {
+            texture = ref self
+            level = 0
+            layer = layer
+            x = 0
+            y = 0
+            z = 0
+            width = self.info.width
+            height = self.info.height
+            depth = 1
+        }
+    }
+
+    /// All of its first level's first layer, as a blit names it.
+    blit_region: function (self: readonly Texture) region: BlitRegion {
+        region = BlitRegion {
+            handle = ref self.raw()
+            level = 0
+            layer = 0
+            x = 0
+            y = 0
+            width = self.info.width
+            height = self.info.height
+        }
+    }
+
+    /// Names the texture in GPU debuggers (`SDL_SetGPUTextureName`).
+    set_name: function (self: readonly Texture, name: readonly String) nothing {
+        text: CString = name
+        C.SDL_SetGPUTextureName(ref self.device().raw(), ref self.raw(), text)
+    }
+
+    /// The device it was made from.
+    device: function (self: readonly Texture) readonly Device => ref self.container.read().device
+
+    /// The `SDL_GPUTexture`, for a call to SDL itself: the escape hatch to
+    /// SDL's own API. It stays valid while this `Texture` lives.
+    raw: function (self: readonly Texture) ref C.SDL_GPUTexture =>
+        ref self.container.read().handle as ref unknown as ref C.SDL_GPUTexture
+}

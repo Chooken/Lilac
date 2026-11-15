@@ -1,0 +1,11 @@
+using Standard.C
+
+/// How a sampler or a blit reads between texels (`SDL_GPUFilter`).
+///
+/// `@tag` gives the C value; `@from_tag(Filter, value)` reads one back.
+Filter: either(CInt) {
+    /// The nearest texel.
+    Nearest = 0
+    /// A blend of the nearest texels.
+    Linear = 1
+}

@@ -254,5 +254,7 @@ left out, and `Map` still requires `hash`.
   a generic could also require up front. The tests above are its
   parts, so this plan does not block it.
 - Iterating over fields (`@fields(T)`), names as text
-  (`@type_name(T)`), or any run-time reflection.
+  (`@type_name(T)`), or any run-time reflection. A type's layout
+  leaves as numbers and text are the `@layout_*` intrinsics
+  (`docs/engine-plan.md`, step 3), which hand back no types.
 - Deciding `=>` predicates (`is_hashable[T]()`) as tests.

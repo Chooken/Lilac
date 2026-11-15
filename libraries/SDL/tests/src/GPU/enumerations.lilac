@@ -1,0 +1,191 @@
+// Every enumeration's tag numbers against SDL's C constants, so a
+// variant can never drift from the value SDL reads.
+
+using Standard
+using Standard.Testing
+using SDL.GPU
+
+test "TextureFormat tags" {
+    expect(@tag(TextureFormat.A8Unorm) == SDL.C.SDL_GPU_TEXTUREFORMAT_A8_UNORM)
+    expect(@tag(TextureFormat.R8Unorm) == SDL.C.SDL_GPU_TEXTUREFORMAT_R8_UNORM)
+    expect(@tag(TextureFormat.Rg8Unorm) == SDL.C.SDL_GPU_TEXTUREFORMAT_R8G8_UNORM)
+    expect(@tag(TextureFormat.Rgba8Unorm) == SDL.C.SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM)
+    expect(@tag(TextureFormat.R16Unorm) == SDL.C.SDL_GPU_TEXTUREFORMAT_R16_UNORM)
+    expect(@tag(TextureFormat.Rg16Unorm) == SDL.C.SDL_GPU_TEXTUREFORMAT_R16G16_UNORM)
+    expect(@tag(TextureFormat.Rgba16Unorm) == SDL.C.SDL_GPU_TEXTUREFORMAT_R16G16B16A16_UNORM)
+    expect(@tag(TextureFormat.Rgb10a2Unorm) == SDL.C.SDL_GPU_TEXTUREFORMAT_R10G10B10A2_UNORM)
+    expect(@tag(TextureFormat.B5g6r5Unorm) == SDL.C.SDL_GPU_TEXTUREFORMAT_B5G6R5_UNORM)
+    expect(@tag(TextureFormat.Bgr5a1Unorm) == SDL.C.SDL_GPU_TEXTUREFORMAT_B5G5R5A1_UNORM)
+    expect(@tag(TextureFormat.Bgra4Unorm) == SDL.C.SDL_GPU_TEXTUREFORMAT_B4G4R4A4_UNORM)
+    expect(@tag(TextureFormat.Bgra8Unorm) == SDL.C.SDL_GPU_TEXTUREFORMAT_B8G8R8A8_UNORM)
+    expect(@tag(TextureFormat.Bc1RgbaUnorm) == SDL.C.SDL_GPU_TEXTUREFORMAT_BC1_RGBA_UNORM)
+    expect(@tag(TextureFormat.Bc2RgbaUnorm) == SDL.C.SDL_GPU_TEXTUREFORMAT_BC2_RGBA_UNORM)
+    expect(@tag(TextureFormat.Bc3RgbaUnorm) == SDL.C.SDL_GPU_TEXTUREFORMAT_BC3_RGBA_UNORM)
+    expect(@tag(TextureFormat.Bc4RUnorm) == SDL.C.SDL_GPU_TEXTUREFORMAT_BC4_R_UNORM)
+    expect(@tag(TextureFormat.Bc5RgUnorm) == SDL.C.SDL_GPU_TEXTUREFORMAT_BC5_RG_UNORM)
+    expect(@tag(TextureFormat.Bc7RgbaUnorm) == SDL.C.SDL_GPU_TEXTUREFORMAT_BC7_RGBA_UNORM)
+    expect(@tag(TextureFormat.Bc6hRgbFloat) == SDL.C.SDL_GPU_TEXTUREFORMAT_BC6H_RGB_FLOAT)
+    expect(@tag(TextureFormat.Bc6hRgbUfloat) == SDL.C.SDL_GPU_TEXTUREFORMAT_BC6H_RGB_UFLOAT)
+    expect(@tag(TextureFormat.R8Snorm) == SDL.C.SDL_GPU_TEXTUREFORMAT_R8_SNORM)
+    expect(@tag(TextureFormat.Rg8Snorm) == SDL.C.SDL_GPU_TEXTUREFORMAT_R8G8_SNORM)
+    expect(@tag(TextureFormat.Rgba8Snorm) == SDL.C.SDL_GPU_TEXTUREFORMAT_R8G8B8A8_SNORM)
+    expect(@tag(TextureFormat.R16Snorm) == SDL.C.SDL_GPU_TEXTUREFORMAT_R16_SNORM)
+    expect(@tag(TextureFormat.Rg16Snorm) == SDL.C.SDL_GPU_TEXTUREFORMAT_R16G16_SNORM)
+    expect(@tag(TextureFormat.Rgba16Snorm) == SDL.C.SDL_GPU_TEXTUREFORMAT_R16G16B16A16_SNORM)
+    expect(@tag(TextureFormat.R16Float) == SDL.C.SDL_GPU_TEXTUREFORMAT_R16_FLOAT)
+    expect(@tag(TextureFormat.Rg16Float) == SDL.C.SDL_GPU_TEXTUREFORMAT_R16G16_FLOAT)
+    expect(@tag(TextureFormat.Rgba16Float) == SDL.C.SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT)
+    expect(@tag(TextureFormat.R32Float) == SDL.C.SDL_GPU_TEXTUREFORMAT_R32_FLOAT)
+    expect(@tag(TextureFormat.Rg32Float) == SDL.C.SDL_GPU_TEXTUREFORMAT_R32G32_FLOAT)
+    expect(@tag(TextureFormat.Rgba32Float) == SDL.C.SDL_GPU_TEXTUREFORMAT_R32G32B32A32_FLOAT)
+    expect(@tag(TextureFormat.Rg11b10Ufloat) == SDL.C.SDL_GPU_TEXTUREFORMAT_R11G11B10_UFLOAT)
+    expect(@tag(TextureFormat.R8Uint) == SDL.C.SDL_GPU_TEXTUREFORMAT_R8_UINT)
+    expect(@tag(TextureFormat.Rg8Uint) == SDL.C.SDL_GPU_TEXTUREFORMAT_R8G8_UINT)
+    expect(@tag(TextureFormat.Rgba8Uint) == SDL.C.SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UINT)
+    expect(@tag(TextureFormat.R16Uint) == SDL.C.SDL_GPU_TEXTUREFORMAT_R16_UINT)
+    expect(@tag(TextureFormat.Rg16Uint) == SDL.C.SDL_GPU_TEXTUREFORMAT_R16G16_UINT)
+    expect(@tag(TextureFormat.Rgba16Uint) == SDL.C.SDL_GPU_TEXTUREFORMAT_R16G16B16A16_UINT)
+    expect(@tag(TextureFormat.R32Uint) == SDL.C.SDL_GPU_TEXTUREFORMAT_R32_UINT)
+    expect(@tag(TextureFormat.Rg32Uint) == SDL.C.SDL_GPU_TEXTUREFORMAT_R32G32_UINT)
+    expect(@tag(TextureFormat.Rgba32Uint) == SDL.C.SDL_GPU_TEXTUREFORMAT_R32G32B32A32_UINT)
+    expect(@tag(TextureFormat.R8Sint) == SDL.C.SDL_GPU_TEXTUREFORMAT_R8_INT)
+    expect(@tag(TextureFormat.Rg8Sint) == SDL.C.SDL_GPU_TEXTUREFORMAT_R8G8_INT)
+    expect(@tag(TextureFormat.Rgba8Sint) == SDL.C.SDL_GPU_TEXTUREFORMAT_R8G8B8A8_INT)
+    expect(@tag(TextureFormat.R16Sint) == SDL.C.SDL_GPU_TEXTUREFORMAT_R16_INT)
+    expect(@tag(TextureFormat.Rg16Sint) == SDL.C.SDL_GPU_TEXTUREFORMAT_R16G16_INT)
+    expect(@tag(TextureFormat.Rgba16Sint) == SDL.C.SDL_GPU_TEXTUREFORMAT_R16G16B16A16_INT)
+    expect(@tag(TextureFormat.R32Sint) == SDL.C.SDL_GPU_TEXTUREFORMAT_R32_INT)
+    expect(@tag(TextureFormat.Rg32Sint) == SDL.C.SDL_GPU_TEXTUREFORMAT_R32G32_INT)
+    expect(@tag(TextureFormat.Rgba32Sint) == SDL.C.SDL_GPU_TEXTUREFORMAT_R32G32B32A32_INT)
+    expect(@tag(TextureFormat.Rgba8UnormSrgb) == SDL.C.SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM_SRGB)
+    expect(@tag(TextureFormat.Bgra8UnormSrgb) == SDL.C.SDL_GPU_TEXTUREFORMAT_B8G8R8A8_UNORM_SRGB)
+    expect(@tag(TextureFormat.Bc1RgbaUnormSrgb) == SDL.C.SDL_GPU_TEXTUREFORMAT_BC1_RGBA_UNORM_SRGB)
+    expect(@tag(TextureFormat.Bc2RgbaUnormSrgb) == SDL.C.SDL_GPU_TEXTUREFORMAT_BC2_RGBA_UNORM_SRGB)
+    expect(@tag(TextureFormat.Bc3RgbaUnormSrgb) == SDL.C.SDL_GPU_TEXTUREFORMAT_BC3_RGBA_UNORM_SRGB)
+    expect(@tag(TextureFormat.Bc7RgbaUnormSrgb) == SDL.C.SDL_GPU_TEXTUREFORMAT_BC7_RGBA_UNORM_SRGB)
+    expect(@tag(TextureFormat.Depth16Unorm) == SDL.C.SDL_GPU_TEXTUREFORMAT_D16_UNORM)
+    expect(@tag(TextureFormat.Depth24Unorm) == SDL.C.SDL_GPU_TEXTUREFORMAT_D24_UNORM)
+    expect(@tag(TextureFormat.Depth32Float) == SDL.C.SDL_GPU_TEXTUREFORMAT_D32_FLOAT)
+    expect(@tag(TextureFormat.Depth24UnormStencil8) == SDL.C.SDL_GPU_TEXTUREFORMAT_D24_UNORM_S8_UINT)
+    expect(@tag(TextureFormat.Depth32FloatStencil8) == SDL.C.SDL_GPU_TEXTUREFORMAT_D32_FLOAT_S8_UINT)
+}
+
+test "TextureType tags" {
+    expect(@tag(TextureType.Flat) == SDL.C.SDL_GPU_TEXTURETYPE_2D)
+    expect(@tag(TextureType.Layers) == SDL.C.SDL_GPU_TEXTURETYPE_2D_ARRAY)
+    expect(@tag(TextureType.Volume) == SDL.C.SDL_GPU_TEXTURETYPE_3D)
+    expect(@tag(TextureType.Cube) == SDL.C.SDL_GPU_TEXTURETYPE_CUBE)
+    expect(@tag(TextureType.CubeLayers) == SDL.C.SDL_GPU_TEXTURETYPE_CUBE_ARRAY)
+}
+
+test "SampleCount tags" {
+    expect(@tag(SampleCount.One) == SDL.C.SDL_GPU_SAMPLECOUNT_1)
+    expect(@tag(SampleCount.Two) == SDL.C.SDL_GPU_SAMPLECOUNT_2)
+    expect(@tag(SampleCount.Four) == SDL.C.SDL_GPU_SAMPLECOUNT_4)
+    expect(@tag(SampleCount.Eight) == SDL.C.SDL_GPU_SAMPLECOUNT_8)
+}
+
+test "LoadOp tags" {
+    expect(@tag(LoadOp.Load) == SDL.C.SDL_GPU_LOADOP_LOAD)
+    expect(@tag(LoadOp.Clear) == SDL.C.SDL_GPU_LOADOP_CLEAR)
+    expect(@tag(LoadOp.DontCare) == SDL.C.SDL_GPU_LOADOP_DONT_CARE)
+}
+
+test "StoreOp tags" {
+    expect(@tag(StoreOp.Store) == SDL.C.SDL_GPU_STOREOP_STORE)
+    expect(@tag(StoreOp.DontCare) == SDL.C.SDL_GPU_STOREOP_DONT_CARE)
+    expect(@tag(StoreOp.Resolve) == SDL.C.SDL_GPU_STOREOP_RESOLVE)
+    expect(@tag(StoreOp.ResolveAndStore) == SDL.C.SDL_GPU_STOREOP_RESOLVE_AND_STORE)
+}
+
+test "Filter tags" {
+    expect(@tag(Filter.Nearest) == SDL.C.SDL_GPU_FILTER_NEAREST)
+    expect(@tag(Filter.Linear) == SDL.C.SDL_GPU_FILTER_LINEAR)
+}
+
+test "MipmapMode tags" {
+    expect(@tag(MipmapMode.Nearest) == SDL.C.SDL_GPU_SAMPLERMIPMAPMODE_NEAREST)
+    expect(@tag(MipmapMode.Linear) == SDL.C.SDL_GPU_SAMPLERMIPMAPMODE_LINEAR)
+}
+
+test "AddressMode tags" {
+    expect(@tag(AddressMode.Repeat) == SDL.C.SDL_GPU_SAMPLERADDRESSMODE_REPEAT)
+    expect(@tag(AddressMode.MirrorRepeat) == SDL.C.SDL_GPU_SAMPLERADDRESSMODE_MIRRORED_REPEAT)
+    expect(@tag(AddressMode.ClampToEdge) == SDL.C.SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE)
+}
+
+test "CompareOp tags" {
+    expect(@tag(CompareOp.Never) == SDL.C.SDL_GPU_COMPAREOP_NEVER)
+    expect(@tag(CompareOp.Less) == SDL.C.SDL_GPU_COMPAREOP_LESS)
+    expect(@tag(CompareOp.Equal) == SDL.C.SDL_GPU_COMPAREOP_EQUAL)
+    expect(@tag(CompareOp.LessOrEqual) == SDL.C.SDL_GPU_COMPAREOP_LESS_OR_EQUAL)
+    expect(@tag(CompareOp.Greater) == SDL.C.SDL_GPU_COMPAREOP_GREATER)
+    expect(@tag(CompareOp.NotEqual) == SDL.C.SDL_GPU_COMPAREOP_NOT_EQUAL)
+    expect(@tag(CompareOp.GreaterOrEqual) == SDL.C.SDL_GPU_COMPAREOP_GREATER_OR_EQUAL)
+    expect(@tag(CompareOp.Always) == SDL.C.SDL_GPU_COMPAREOP_ALWAYS)
+}
+
+test "PrimitiveType tags" {
+    expect(@tag(PrimitiveType.TriangleList) == SDL.C.SDL_GPU_PRIMITIVETYPE_TRIANGLELIST)
+    expect(@tag(PrimitiveType.TriangleStrip) == SDL.C.SDL_GPU_PRIMITIVETYPE_TRIANGLESTRIP)
+    expect(@tag(PrimitiveType.LineList) == SDL.C.SDL_GPU_PRIMITIVETYPE_LINELIST)
+    expect(@tag(PrimitiveType.LineStrip) == SDL.C.SDL_GPU_PRIMITIVETYPE_LINESTRIP)
+    expect(@tag(PrimitiveType.PointList) == SDL.C.SDL_GPU_PRIMITIVETYPE_POINTLIST)
+}
+
+test "BlendFactor tags" {
+    expect(@tag(BlendFactor.Zero) == SDL.C.SDL_GPU_BLENDFACTOR_ZERO)
+    expect(@tag(BlendFactor.One) == SDL.C.SDL_GPU_BLENDFACTOR_ONE)
+    expect(@tag(BlendFactor.Source) == SDL.C.SDL_GPU_BLENDFACTOR_SRC_COLOR)
+    expect(@tag(BlendFactor.OneMinusSource) == SDL.C.SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_COLOR)
+    expect(@tag(BlendFactor.Destination) == SDL.C.SDL_GPU_BLENDFACTOR_DST_COLOR)
+    expect(@tag(BlendFactor.OneMinusDestination) == SDL.C.SDL_GPU_BLENDFACTOR_ONE_MINUS_DST_COLOR)
+    expect(@tag(BlendFactor.SourceAlpha) == SDL.C.SDL_GPU_BLENDFACTOR_SRC_ALPHA)
+    expect(@tag(BlendFactor.OneMinusSourceAlpha) == SDL.C.SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA)
+    expect(@tag(BlendFactor.DestinationAlpha) == SDL.C.SDL_GPU_BLENDFACTOR_DST_ALPHA)
+    expect(@tag(BlendFactor.OneMinusDestinationAlpha) == SDL.C.SDL_GPU_BLENDFACTOR_ONE_MINUS_DST_ALPHA)
+    expect(@tag(BlendFactor.Constant) == SDL.C.SDL_GPU_BLENDFACTOR_CONSTANT_COLOR)
+    expect(@tag(BlendFactor.OneMinusConstant) == SDL.C.SDL_GPU_BLENDFACTOR_ONE_MINUS_CONSTANT_COLOR)
+    expect(@tag(BlendFactor.SourceAlphaSaturated) == SDL.C.SDL_GPU_BLENDFACTOR_SRC_ALPHA_SATURATE)
+}
+
+test "BlendOperation tags" {
+    expect(@tag(BlendOperation.Add) == SDL.C.SDL_GPU_BLENDOP_ADD)
+    expect(@tag(BlendOperation.Subtract) == SDL.C.SDL_GPU_BLENDOP_SUBTRACT)
+    expect(@tag(BlendOperation.ReverseSubtract) == SDL.C.SDL_GPU_BLENDOP_REVERSE_SUBTRACT)
+    expect(@tag(BlendOperation.Min) == SDL.C.SDL_GPU_BLENDOP_MIN)
+    expect(@tag(BlendOperation.Max) == SDL.C.SDL_GPU_BLENDOP_MAX)
+}
+
+test "CullMode tags" {
+    expect(@tag(CullMode.None) == SDL.C.SDL_GPU_CULLMODE_NONE)
+    expect(@tag(CullMode.Front) == SDL.C.SDL_GPU_CULLMODE_FRONT)
+    expect(@tag(CullMode.Back) == SDL.C.SDL_GPU_CULLMODE_BACK)
+}
+
+test "FillMode tags" {
+    expect(@tag(FillMode.Fill) == SDL.C.SDL_GPU_FILLMODE_FILL)
+    expect(@tag(FillMode.Line) == SDL.C.SDL_GPU_FILLMODE_LINE)
+}
+
+test "FrontFace tags" {
+    expect(@tag(FrontFace.CounterClockwise) == SDL.C.SDL_GPU_FRONTFACE_COUNTER_CLOCKWISE)
+    expect(@tag(FrontFace.Clockwise) == SDL.C.SDL_GPU_FRONTFACE_CLOCKWISE)
+}
+
+test "TransferBufferUsage tags" {
+    expect(@tag(TransferBufferUsage.Upload) == SDL.C.SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD)
+    expect(@tag(TransferBufferUsage.Download) == SDL.C.SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD)
+}
+
+test "ShaderStage tags" {
+    expect(@tag(ShaderStage.Vertex) == SDL.C.SDL_GPU_SHADERSTAGE_VERTEX)
+    expect(@tag(ShaderStage.Fragment) == SDL.C.SDL_GPU_SHADERSTAGE_FRAGMENT)
+}
+
+test "FlipMode tags" {
+    expect(@tag(FlipMode.None) == SDL.C.SDL_FLIP_NONE)
+    expect(@tag(FlipMode.Horizontal) == SDL.C.SDL_FLIP_HORIZONTAL)
+    expect(@tag(FlipMode.Vertical) == SDL.C.SDL_FLIP_VERTICAL)
+    expect(@tag(FlipMode.Both) == SDL.C.SDL_FLIP_HORIZONTAL_AND_VERTICAL)
+}

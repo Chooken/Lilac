@@ -113,7 +113,7 @@ Map[K, V]: structure {
 
         loop if index < capacity {
 
-            bucket: ref MapBucket[K,V] = self.data.get(index)
+            bucket: ref MapBucket[K,V] = ref self.data.get(index)
 
             if bucket.is_occupied {
                 @drop(ref bucket.key)

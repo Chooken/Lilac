@@ -1,0 +1,59 @@
+using Standard
+using Standard.C
+
+private {
+    /// The one owner of a `MIX_Group`, destroyed with the last `Group`
+    /// copy. Its filter binding stays here, in place, for SDL_mixer.
+    GroupContainer: structure {
+        handle: ref C.MIX_Group
+        mixer: Mixer
+        binding: FilterBinding
+
+        @on_drop: function (self) nothing {
+            C.MIX_DestroyGroup(ref self.handle)
+        }
+    }
+}
+
+/// Tracks mixed together before the rest (`MIX_Group`), so a filter can
+/// run over all of them at once: a bus. Copying one shares it.
+Group: structure {
+
+    private {
+        container: Shared[GroupContainer]
+    }
+
+    new: function (mixer: Mixer) group: Group else error: Error {
+        handle: CPointer[C.MIX_Group] = CPointer[C.MIX_Group].new(ref C.MIX_CreateGroup(ref mixer.raw()))
+        if handle.is_null() {
+            error = Error.current()
+            fail
+        }
+        group = Group {
+            container = Shared[GroupContainer].new(GroupContainer { handle = ref handle.address, mixer = mixer, binding = FilterBinding.none() })
+        }
+    }
+
+    /// Runs `filter` over the group's mixed samples, on the audio thread,
+    /// every time it mixes (`MIX_SetGroupPostMixCallback`). See `MixFilter`.
+    set_filter: function (self, filter: ref MixFilter, state: ref unknown) nothing else error: Error {
+        container: ref GroupContainer = ref self.container.value()
+        container.binding = FilterBinding { filter = filter, state = state }
+        if not C.MIX_SetGroupPostMixCallback(ref container.handle, ref sdl_mixer_group_filter, ref container.binding as ref unknown) {
+            error = Error.current()
+            fail
+        }
+    }
+
+    /// Stops running the filter `set_filter` gave. Once it returns, the
+    /// filter's state is no longer read.
+    clear_filter: function (self) nothing {
+        container: ref GroupContainer = ref self.container.value()
+        C.MIX_SetGroupPostMixCallback(ref container.handle, @address_to_ptr(0x0) as ref C.MIX_GroupMixCallback, @address_to_ptr(0x0))
+        container.binding = FilterBinding.none()
+    }
+
+    /// The `MIX_Group`, for a call to SDL_mixer itself: the escape hatch.
+    raw: function (self: readonly Group) ref C.MIX_Group =>
+        ref self.container.read().handle as ref unknown as ref C.MIX_Group
+}

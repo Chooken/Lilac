@@ -1,0 +1,114 @@
+using Standard
+
+
+Vector4Int: structure {
+
+    x: Int32
+    y: Int32
+    z: Int32
+    w: Int32
+
+    new: function (x: Int32, y: Int32, z: Int32, w: Int32) Vector4Int => Vector4Int {
+        x = x
+        y = y
+        z = z
+        w = w
+    }
+
+    zero: function () Vector4Int => Vector4Int {
+        x = 0
+        y = 0
+        z = 0
+        w = 0
+    }
+
+    @add: function (lhs: Vector4Int, rhs: Vector4Int) Vector4Int => Vector4Int {
+        x = lhs.x + rhs.x
+        y = lhs.y + rhs.y
+        z = lhs.z + rhs.z
+        w = lhs.w + rhs.w
+    }
+
+    @sub: function (lhs: Vector4Int, rhs: Vector4Int) Vector4Int => Vector4Int {
+        x = lhs.x - rhs.x
+        y = lhs.y - rhs.y
+        z = lhs.z - rhs.z
+        w = lhs.w - rhs.w
+    }
+
+    @mul: function (lhs: Vector4Int, rhs: Vector4Int) Vector4Int => Vector4Int {
+        x = lhs.x * rhs.x
+        y = lhs.y * rhs.y
+        z = lhs.z * rhs.z
+        w = lhs.w * rhs.w
+    }
+
+    @mul: function (lhs: Vector4Int, rhs: Int32) Vector4Int => Vector4Int {
+        x = lhs.x * rhs
+        y = lhs.y * rhs
+        z = lhs.z * rhs
+        w = lhs.w * rhs
+    }
+
+    @mul: function (lhs: Int32, rhs: Vector4Int) Vector4Int => Vector4Int {
+        x = lhs * rhs.x
+        y = lhs * rhs.y
+        z = lhs * rhs.z
+        w = lhs * rhs.w
+    }
+
+    @mul: function (lhs: Vector4Int, rhs: @bit32) Vector4Int => Vector4Int {
+        x = lhs.x * rhs
+        y = lhs.y * rhs
+        z = lhs.z * rhs
+        w = lhs.w * rhs
+    }
+
+    @mul: function (lhs: @bit32, rhs: Vector4Int) Vector4Int => Vector4Int {
+        x = lhs * rhs.x
+        y = lhs * rhs.y
+        z = lhs * rhs.z
+        w = lhs * rhs.w
+    }
+
+    @div: function (lhs: Vector4Int, rhs: Vector4Int) Vector4Int => Vector4Int {
+        x = lhs.x / rhs.x
+        y = lhs.y / rhs.y
+        z = lhs.z / rhs.z
+        w = lhs.w / rhs.w
+    }
+
+    @div: function (lhs: Vector4Int, rhs: Int32) Vector4Int => Vector4Int {
+        x = lhs.x / rhs
+        y = lhs.y / rhs
+        z = lhs.z / rhs
+        w = lhs.w / rhs
+    }
+
+    @div: function (lhs: Int32, rhs: Vector4Int) Vector4Int => Vector4Int {
+        x = lhs / rhs.x
+        y = lhs / rhs.y
+        z = lhs / rhs.z
+        w = lhs / rhs.w
+    }
+
+    @div: function (lhs: Vector4Int, rhs: @bit32) Vector4Int => Vector4Int {
+        x = lhs.x / rhs
+        y = lhs.y / rhs
+        z = lhs.z / rhs
+        w = lhs.w / rhs
+    }
+
+    @div: function (lhs: @bit32, rhs: Vector4Int) Vector4Int => Vector4Int {
+        x = lhs / rhs.x
+        y = lhs / rhs.y
+        z = lhs / rhs.z
+        w = lhs / rhs.w
+    }
+
+    dot: function (a: Vector4Int, b: Vector4Int) Int32 => a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w
+    
+    squared_length: function (self: Vector4Int) Int32 => Vector4Int.dot(self, self)
+    
+    length: function (self: Vector4Int) Float32 => self.squared_length().to_float32_rounded().sqrt()
+}

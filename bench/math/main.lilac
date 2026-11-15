@@ -31,7 +31,7 @@ fill: function (low: Float64, high: Float64) nothing {
     i: Int = 0
     loop {
         if i >= COUNT { break }
-        slot: ref Float64 = @array_at(ref inputs, i as @bit_native)
+        slot: ref Float64 = ref @array_at(ref inputs, i as @bit_native)
         slot = low + (high - low) * next(ref state)
         i = i + 1
     }

@@ -1,0 +1,93 @@
+using Standard
+
+private {
+    /// The one owner of SDL itself: `SDL_Quit` runs with the last `Sdl`
+    /// copy, which every subsystem holds, so SDL quits after all of them.
+    SdlContainer: structure {
+        @on_drop: function (self) nothing {
+            C.SDL_Quit()
+        }
+    }
+
+    /// One started subsystem, stopped with the last copy of the system
+    /// that holds it. It keeps `Sdl` alive.
+    SubsystemContainer: structure {
+        sdl: Sdl
+        flags: C.SDL_InitFlags
+
+        start: function (sdl: Sdl, flags: C.SDL_InitFlags) system: Shared[SubsystemContainer] else error: Error {
+            if not C.SDL_InitSubSystem(flags) {
+                error = Error.current()
+                fail
+            }
+            system = Shared[SubsystemContainer].new(SubsystemContainer { sdl = sdl, flags = flags })
+        }
+
+        @on_drop: function (self) nothing {
+            C.SDL_QuitSubSystem(self.flags)
+        }
+    }
+}
+
+/// SDL itself (`SDL_Init`): what every subsystem is started from.
+///
+/// Copying an `Sdl` shares it. SDL quits when the last copy, and the last
+/// subsystem and object made from one, is gone. Start it on the main
+/// thread, which is where SDL wants windows and events handled.
+///
+/// ```
+/// sdl: Sdl = Sdl.start() else -> error: Error { ... }
+/// video: VideoSystem = sdl.video() else -> error: Error { ... }
+/// window: Video.Window = Video.Window.new(video, Video.WindowSettings.new("Hello", 640, 360)) else -> error: Error { ... }
+/// ```
+Sdl: structure {
+
+    private {
+        container: Shared[SdlContainer]
+    }
+
+    /// Starts SDL with no subsystem; each one starts when asked for.
+    start: function () sdl: Sdl else error: Error {
+        if not C.SDL_Init(0x0) {
+            error = Error.current()
+            fail
+        }
+        sdl = Sdl { container = Shared[SdlContainer].new(SdlContainer {}) }
+    }
+
+    /// Windows and displays (`SDL_INIT_VIDEO`, which starts events too).
+    video: function (self: readonly Sdl) system: VideoSystem else error: Error {
+        started: Shared[SubsystemContainer] = SubsystemContainer.start(self, C.SDL_INIT_VIDEO) else -> failed: Error {
+            error = failed
+            fail
+        }
+        system = VideoSystem { container = started }
+    }
+
+    /// The event queue (`SDL_INIT_EVENTS`).
+    events: function (self: readonly Sdl) system: EventSystem else error: Error {
+        started: Shared[SubsystemContainer] = SubsystemContainer.start(self, C.SDL_INIT_EVENTS) else -> failed: Error {
+            error = failed
+            fail
+        }
+        system = EventSystem { container = started }
+    }
+
+    /// Sound devices (`SDL_INIT_AUDIO`).
+    audio: function (self: readonly Sdl) system: AudioSystem else error: Error {
+        started: Shared[SubsystemContainer] = SubsystemContainer.start(self, C.SDL_INIT_AUDIO) else -> failed: Error {
+            error = failed
+            fail
+        }
+        system = AudioSystem { container = started }
+    }
+
+    /// Gamepads (`SDL_INIT_GAMEPAD`, which starts joysticks and events).
+    gamepads: function (self: readonly Sdl) system: GamepadSystem else error: Error {
+        started: Shared[SubsystemContainer] = SubsystemContainer.start(self, C.SDL_INIT_GAMEPAD) else -> failed: Error {
+            error = failed
+            fail
+        }
+        system = GamepadSystem { container = started }
+    }
+}

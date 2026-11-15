@@ -1,0 +1,73 @@
+//# uses
+using Waffle.Math
+using Standard
+using Waffle.Shaders
+using Waffle.Curves
+
+//# settings
+ShadeSettings: structure {
+    /// How far the gathered directions lift out of the plane.
+    elevation: Float32
+    /// Layers this far from z = 0 (near) fade to the ambient light (far),
+    /// because the light field only knows about the plane z = 0.
+    gi_near: Float32
+    gi_far: Float32
+
+    DEFAULT: ShadeSettings => ShadeSettings { elevation = 0.6, gi_near = 80.0, gi_far = 260.0 }
+}
+
+//# pass
+/// The G-buffer lit, then folded down to the final size over `background`.
+/// Publishes `color`: the picture so far, with z in its alpha.
+ShadePass: structure {
+    settings: ShadeSettings
+
+    private {
+        shade: ShaderParameters
+        resolve: ShaderParameters
+        shaded: Texture
+        resolved: Texture
+    }
+
+    new: function (tools: Tools, settings: ShadeSettings) ShadePass => ShadePass {
+        settings = settings
+        shade = tools.shader("Shade")
+        resolve = tools.shader("Resolve")
+        shaded = tools.target(.Rgba16Float, FINAL_W * tools.scale, FINAL_H * tools.scale)
+        resolved = tools.target(.Rgba16Float, FINAL_W, FINAL_H)
+    }
+
+    run: function (self, frame: ref Frame) nothing {
+        lighting: Lighting = frame.lighting
+        frame.bind_camera(ref self.shade)
+        frame.bind_light_field(ref self.shade)
+        frame.bind_water_extent(ref self.shade)
+        self.shade.set[Float32]("scale", to_f32(frame.tools.scale))
+        self.shade.set[Float32]("bands_per_stop", lighting.style.bands_per_stop)
+        self.shade.set[Float32]("elevation", self.settings.elevation)
+        self.shade.set[Float32]("gi_near", self.settings.gi_near)
+        self.shade.set[Float32]("gi_far", self.settings.gi_far)
+        self.shade.set[Vector4]("sun_direction", lighting.sun_direction)
+        self.shade.set[Vector4]("sun_color", lighting.sun_color)
+        self.shade.set[Vector4]("ambient", lighting.ambient)
+        self.shade.set[Vector4]("edge_depth", lighting.edge_depth)
+        self.shade.set[Vector4]("water_extinction", frame.water.extinction)
+        self.shade.buffer[MaterialData]("materials", frame.scene.materials)
+        frame.read(ref self.shade, "albedo")
+        frame.read(ref self.shade, "normal")
+        frame.read(ref self.shade, "light")
+        frame.read(ref self.shade, "surface")
+        frame.read(ref self.shade, "sun")
+        frame.read(ref self.shade, "air")
+        self.shade.image("output", self.shaded)
+        frame.dispatch(ref self.shade, self.shaded.get_width(), self.shaded.get_height(), 1)
+
+        self.resolve.set[Int32]("scale", to_i32(frame.tools.scale))
+        self.resolve.texture("shaded", self.shaded)
+        frame.read(ref self.resolve, "light")
+        frame.read(ref self.resolve, "background")
+        self.resolve.image("output", self.resolved)
+        frame.dispatch(ref self.resolve, self.resolved.get_width(), self.resolved.get_height(), 1)
+        frame.board.publish("color", self.resolved)
+    }
+}

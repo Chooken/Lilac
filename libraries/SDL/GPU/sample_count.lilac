@@ -1,0 +1,15 @@
+using Standard.C
+
+/// Samples per texel, for multisampling (`SDL_GPUSampleCount`).
+///
+/// `@tag` gives the C value; `@from_tag(SampleCount, value)` reads one back.
+SampleCount: either(CInt) {
+    /// One sample: no multisampling.
+    One = 0
+    /// Two samples.
+    Two = 1
+    /// Four samples.
+    Four = 2
+    /// Eight samples.
+    Eight = 3
+}

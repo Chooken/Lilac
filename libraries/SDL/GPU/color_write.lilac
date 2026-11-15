@@ -1,0 +1,53 @@
+using Standard
+
+/// Which of a color target's channels a draw writes
+/// (`SDL_GPUColorComponentFlags`).
+///
+/// ```
+/// usage: ColorWrite = ColorWrite.RED.alpha()
+/// ```
+ColorWrite: structure {
+
+    private {
+        flags: Bits8
+    }
+
+    /// None.
+    NONE: ColorWrite => ColorWrite { flags = 0x0 }
+
+    /// Red.
+    RED: ColorWrite => ColorWrite { flags = C.SDL_GPU_COLORCOMPONENT_R }
+
+    /// Green.
+    GREEN: ColorWrite => ColorWrite { flags = C.SDL_GPU_COLORCOMPONENT_G }
+
+    /// Blue.
+    BLUE: ColorWrite => ColorWrite { flags = C.SDL_GPU_COLORCOMPONENT_B }
+
+    /// Alpha.
+    ALPHA: ColorWrite => ColorWrite { flags = C.SDL_GPU_COLORCOMPONENT_A }
+
+    /// Every channel.
+    ALL: ColorWrite => RED.union(GREEN).union(BLUE).union(ALPHA)
+
+    /// Both sets together.
+    union: function (self: ColorWrite, other: ColorWrite) ColorWrite => ColorWrite { flags = self.flags.union(other.flags) }
+
+    /// Whether every one of `other` is in this set.
+    contains: function (self: ColorWrite, other: ColorWrite) Bool => self.flags.contains(other.flags)
+
+    /// This set and `RED`.
+    red: function (self: ColorWrite) ColorWrite => self.union(RED)
+
+    /// This set and `GREEN`.
+    green: function (self: ColorWrite) ColorWrite => self.union(GREEN)
+
+    /// This set and `BLUE`.
+    blue: function (self: ColorWrite) ColorWrite => self.union(BLUE)
+
+    /// This set and `ALPHA`.
+    alpha: function (self: ColorWrite) ColorWrite => self.union(ALPHA)
+
+    /// The C flags, for a call to SDL itself.
+    raw: function (self: ColorWrite) C.SDL_GPUColorComponentFlags => self.flags
+}

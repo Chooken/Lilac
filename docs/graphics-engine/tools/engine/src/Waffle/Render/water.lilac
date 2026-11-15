@@ -1,0 +1,38 @@
+//# uses
+using Waffle.Math
+using Standard
+using Waffle.Shaders
+
+//# pass
+/// One slab of water over `color`, from above, at the surface or below it.
+WaterPass: structure {
+    private {
+        program: ShaderParameters
+        output: Texture
+    }
+
+    new: function (tools: Tools) WaterPass => WaterPass {
+        program = tools.shader("Water")
+        output = tools.target(.Rgba16Float, FINAL_W, FINAL_H)
+    }
+
+    run: function (self, frame: ref Frame) nothing {
+        body: WaterBody = frame.water
+        frame.bind_camera(ref self.program)
+        frame.bind_light_field(ref self.program)
+        self.program.set[Float32]("left", body.left)
+        self.program.set[Float32]("right", body.right)
+        self.program.set[Float32]("level", body.level)
+        self.program.set[Float32]("z_near", body.z_near)
+        self.program.set[Float32]("z_far", body.z_far)
+        self.program.set[Float32]("time", frame.view.time)
+        self.program.set[Vector4]("extinction", body.extinction)
+        self.program.set[Vector4]("scatter", body.scatter)
+        self.program.set[Vector4]("waterline", body.line)
+        self.program.set[Vector4]("sky", frame.lighting.horizon)
+        frame.read(ref self.program, "color")
+        self.program.image("output", self.output)
+        frame.dispatch(ref self.program, self.output.get_width(), self.output.get_height(), 1)
+        frame.board.publish("color", self.output)
+    }
+}

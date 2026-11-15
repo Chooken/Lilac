@@ -1,0 +1,13 @@
+[project]
+name = "spikes"
+root = "src"
+
+[build]
+target = "host"
+
+[libraries]
+Standard = "../../lib/Standard"
+Slang = "../../libraries/Slang"
+
+[link]
+args = ["../../examples/slang/slang.lib"]

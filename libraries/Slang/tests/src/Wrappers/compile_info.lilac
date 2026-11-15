@@ -1,0 +1,21 @@
+// `CompileInfo` keeps what it is given, in order. Compiling needs Slang's
+// library, which this project does not link; `examples/gpu` compiles.
+
+using Standard
+using Standard.Testing
+using Slang
+
+test "CompileInfo keeps its sources and search paths" {
+    first: CompileInfo = CompileInfo.new(.Metal, "metal").with_source_file("shaders/Fog.slang").with_search_path("shaders")
+    info: CompileInfo = first.with_search_path("library").with_source_text("inline.slang", "float twice(float x) { return x * 2.0; }")
+    expect(info.target == .Metal)
+    expect_text($"{info.profile}", "metal")
+    expect(not info.line_directives)
+    expect_equal[Int](info.get_file_count(), 1)
+    expect_text($"{info.read_file(0)}", "shaders/Fog.slang")
+    expect_equal[Int](info.get_search_path_count(), 2)
+    expect_text($"{info.read_search_path(1)}", "library")
+    expect_equal[Int](info.get_text_count(), 1)
+    expect_text($"{info.read_text(0).path}", "inline.slang")
+    expect(info.with_line_directives(true).line_directives)
+}

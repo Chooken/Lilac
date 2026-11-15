@@ -1,0 +1,13 @@
+using Standard.C
+
+/// What a pass does with a target's texels when it begins (`SDL_GPULoadOp`).
+///
+/// `@tag` gives the C value; `@from_tag(LoadOp, value)` reads one back.
+LoadOp: either(CInt) {
+    /// Keep them.
+    Load = 0
+    /// Clear them to the target's clear value.
+    Clear = 1
+    /// Leave them undefined: the cheapest, when every texel is drawn.
+    DontCare = 2
+}

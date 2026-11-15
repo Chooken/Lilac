@@ -1,0 +1,10 @@
+using Standard
+
+/// What runs on the audio thread for a `Track` or `Group`, given its
+/// `state`, the samples as interleaved floats (left, right, left, ...
+/// for stereo), changed in place, and the channel count.
+///
+/// It runs while the game runs, on SDL's audio thread: it must not
+/// allocate, lock or panic, and whatever `state` points at must outlive
+/// the filter.
+MixFilter: alias function (state: ref unknown, samples: UnsafeSlice[Float32], channels: Int) nothing

@@ -1,0 +1,82 @@
+using Standard
+Vector2Uint: structure {
+
+    x: Uint32
+    y: Uint32
+
+    new: function (x: Uint32, y: Uint32) Vector2Uint => Vector2Uint {
+        x = x
+        y = y
+    }
+
+    zero: function () Vector2Uint => Vector2Uint {
+        x = 0
+        y = 0
+    }
+
+    @add: function (lhs: Vector2Uint, rhs: Vector2Uint) Vector2Uint => Vector2Uint {
+        x = lhs.x + rhs.x
+        y = lhs.y + rhs.y
+    }
+
+    @sub: function (lhs: Vector2Uint, rhs: Vector2Uint) Vector2Uint => Vector2Uint {
+        x = lhs.x - rhs.x
+        y = lhs.y - rhs.y
+    }
+
+    @mul: function (lhs: Vector2Uint, rhs: Vector2Uint) Vector2Uint => Vector2Uint {
+        x = lhs.x * rhs.x
+        y = lhs.y * rhs.y
+    }
+
+    @mul: function (lhs: Vector2Uint, rhs: Uint32) Vector2Uint => Vector2Uint {
+        x = lhs.x * rhs
+        y = lhs.y * rhs
+    }
+
+    @mul: function (lhs: Uint32, rhs: Vector2Uint) Vector2Uint => Vector2Uint {
+        x = lhs * rhs.x
+        y = lhs * rhs.y
+    }
+
+    @mul: function (lhs: Vector2Uint, rhs: @bit32) Vector2Uint => Vector2Uint {
+        x = lhs.x * rhs
+        y = lhs.y * rhs
+    }
+
+    @mul: function (lhs: @bit32, rhs: Vector2Uint) Vector2Uint => Vector2Uint {
+        x = lhs * rhs.x
+        y = lhs * rhs.y
+    }
+
+    @div: function (lhs: Vector2Uint, rhs: Vector2Uint) Vector2Uint => Vector2Uint {
+        x = lhs.x / rhs.x
+        y = lhs.y / rhs.y
+    }
+
+    @div: function (lhs: Vector2Uint, rhs: Uint32) Vector2Uint => Vector2Uint {
+        x = lhs.x / rhs
+        y = lhs.y / rhs
+    }
+
+    @div: function (lhs: Uint32, rhs: Vector2Uint) Vector2Uint => Vector2Uint {
+        x = lhs / rhs.x
+        y = lhs / rhs.y
+    }
+
+    @div: function (lhs: Vector2Uint, rhs: @bit32) Vector2Uint => Vector2Uint {
+        x = lhs.x / rhs
+        y = lhs.y / rhs
+    }
+
+    @div: function (lhs: @bit32, rhs: Vector2Uint) Vector2Uint => Vector2Uint {
+        x = lhs / rhs.x
+        y = lhs / rhs.y
+    }
+
+    dot: function (a: Vector2Uint, b: Vector2Uint) Uint32 => a.x * b.x + a.y * b.y
+    
+    squared_length: function (self: Vector2Uint) Uint32 => Vector2Uint.dot(self, self)
+    
+    length: function (self: Vector2Uint) Float32 => self.squared_length().to_float32_rounded().sqrt()
+}

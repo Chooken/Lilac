@@ -1,0 +1,12 @@
+// expect-error: E083
+// A layout intrinsic that lists leaves takes a type of at most 65,536,
+// since each is a case; the count alone has no limit.
+
+Grid: structure {
+    cells: @array(@bit8, 0x10001)
+}
+
+main: function () nothing {
+    count: @bit_native = @layout_count(Grid)
+    path: @byte_buffer = @layout_path(Grid, count)
+}

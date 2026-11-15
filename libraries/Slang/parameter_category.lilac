@@ -1,0 +1,58 @@
+using Standard.C
+
+/// What a parameter takes room in: a binding class, uniform bytes, a
+/// register space (`SlangParameterCategory`).
+///
+/// `@tag` gives the C value; `@from_tag(ParameterCategory, value)` reads one back.
+ParameterCategory: either(CInt) {
+    /// `SLANG_PARAMETER_CATEGORY_NONE`.
+    None = 0
+    /// `SLANG_PARAMETER_CATEGORY_MIXED`.
+    Mixed = 1
+    /// `SLANG_PARAMETER_CATEGORY_CONSTANT_BUFFER`.
+    ConstantBuffer = 2
+    /// `SLANG_PARAMETER_CATEGORY_SHADER_RESOURCE`.
+    ShaderResource = 3
+    /// `SLANG_PARAMETER_CATEGORY_UNORDERED_ACCESS`.
+    UnorderedAccess = 4
+    /// `SLANG_PARAMETER_CATEGORY_VARYING_INPUT`.
+    VaryingInput = 5
+    /// `SLANG_PARAMETER_CATEGORY_VARYING_OUTPUT`.
+    VaryingOutput = 6
+    /// `SLANG_PARAMETER_CATEGORY_SAMPLER_STATE`.
+    SamplerState = 7
+    /// `SLANG_PARAMETER_CATEGORY_UNIFORM`.
+    Uniform = 8
+    /// `SLANG_PARAMETER_CATEGORY_DESCRIPTOR_TABLE_SLOT`.
+    DescriptorTableSlot = 9
+    /// `SLANG_PARAMETER_CATEGORY_SPECIALIZATION_CONSTANT`.
+    SpecializationConstant = 10
+    /// `SLANG_PARAMETER_CATEGORY_PUSH_CONSTANT_BUFFER`.
+    PushConstantBuffer = 11
+    /// `SLANG_PARAMETER_CATEGORY_REGISTER_SPACE`.
+    RegisterSpace = 12
+    /// `SLANG_PARAMETER_CATEGORY_GENERIC`.
+    Generic = 13
+    /// `SLANG_PARAMETER_CATEGORY_RAY_PAYLOAD`.
+    RayPayload = 14
+    /// `SLANG_PARAMETER_CATEGORY_HIT_ATTRIBUTES`.
+    HitAttributes = 15
+    /// `SLANG_PARAMETER_CATEGORY_CALLABLE_PAYLOAD`.
+    CallablePayload = 16
+    /// `SLANG_PARAMETER_CATEGORY_SHADER_RECORD`.
+    ShaderRecord = 17
+    /// `SLANG_PARAMETER_CATEGORY_EXISTENTIAL_TYPE_PARAM`.
+    ExistentialTypeParam = 18
+    /// `SLANG_PARAMETER_CATEGORY_EXISTENTIAL_OBJECT_PARAM`.
+    ExistentialObjectParam = 19
+    /// `SLANG_PARAMETER_CATEGORY_SUB_ELEMENT_REGISTER_SPACE`.
+    SubElementRegisterSpace = 20
+    /// `SLANG_PARAMETER_CATEGORY_SUBPASS`.
+    Subpass = 21
+    /// `SLANG_PARAMETER_CATEGORY_METAL_ARGUMENT_BUFFER_ELEMENT`.
+    MetalArgumentBufferElement = 22
+    /// `SLANG_PARAMETER_CATEGORY_METAL_ATTRIBUTE`.
+    MetalAttribute = 23
+    /// `SLANG_PARAMETER_CATEGORY_METAL_PAYLOAD`.
+    MetalPayload = 24
+}

@@ -1,0 +1,12 @@
+using Standard
+
+/// What `path_info` found at a path (`SDL_PathInfo`). Times are
+/// nanoseconds since 1970 began, in UTC.
+PathInfo: structure {
+    type: PathType
+    /// Its size in bytes; 0 for a directory.
+    size: Uint64
+    create_time: Int64
+    modify_time: Int64
+    access_time: Int64
+}

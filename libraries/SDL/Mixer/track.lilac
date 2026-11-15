@@ -1,0 +1,139 @@
+using Standard
+using Standard.C
+
+private {
+    /// The one owner of a `MIX_Track`, destroyed with the last `Track`
+    /// copy. It keeps its sound and group alive while it plays them.
+    TrackContainer: structure {
+        handle: ref C.MIX_Track
+        mixer: Mixer
+        sound: Optional[Sound]
+        group: Optional[Group]
+        binding: FilterBinding
+
+        @on_drop: function (self) nothing {
+            C.MIX_DestroyTrack(ref self.handle)
+        }
+    }
+}
+
+/// One voice of the mixer (`MIX_Track`): it plays one sound at a time,
+/// at its own gain and pan. Copying one shares it.
+///
+/// ```
+/// track.set_sound(drip) else -> error: Error { ... }
+/// track.set_gain(0.5) else -> error: Error { ... }
+/// track.play(0) else -> error: Error { ... }
+/// ```
+Track: structure {
+
+    private {
+        container: Shared[TrackContainer]
+    }
+
+    new: function (mixer: Mixer) track: Track else error: Error {
+        handle: CPointer[C.MIX_Track] = CPointer[C.MIX_Track].new(ref C.MIX_CreateTrack(ref mixer.raw()))
+        if handle.is_null() {
+            error = Error.current()
+            fail
+        }
+        track = Track {
+            container = Shared[TrackContainer].new(TrackContainer {
+                handle = ref handle.address
+                mixer = mixer
+                sound = .None
+                group = .None
+                binding = FilterBinding.none()
+            })
+        }
+    }
+
+    /// What `play` plays (`MIX_SetTrackAudio`).
+    set_sound: function (self, sound: Sound) nothing else error: Error {
+        if not C.MIX_SetTrackAudio(ref self.raw(), ref sound.raw()) {
+            error = Error.current()
+            fail
+        }
+        self.container.value().sound = .Some(sound)
+    }
+
+    /// Mixes it into `group` (`MIX_SetTrackGroup`).
+    set_group: function (self, group: Group) nothing else error: Error {
+        if not C.MIX_SetTrackGroup(ref self.raw(), ref group.raw()) {
+            error = Error.current()
+            fail
+        }
+        self.container.value().group = .Some(group)
+    }
+
+    /// Plays its sound from the start, then `loops` more times; -1 loops
+    /// forever (`MIX_PlayTrack`).
+    play: function (self: readonly Track, loops: Int) nothing else error: Error {
+        options: Properties = Properties.new() else -> failed: Error {
+            error = failed
+            fail
+        }
+        options.set_number(C.MIX_PROP_PLAY_LOOPS_NUMBER, loops as Int64) else -> failed: Error {
+            error = failed
+            fail
+        }
+        if not C.MIX_PlayTrack(ref self.raw(), options.raw()) {
+            error = Error.current()
+            fail
+        }
+    }
+
+    /// Stops it, fading out over `fade_frames` sample frames (0 stops at
+    /// once; `MIX_StopTrack`).
+    stop: function (self: readonly Track, fade_frames: Int) nothing else error: Error {
+        if not C.MIX_StopTrack(ref self.raw(), fade_frames as Int64) {
+            error = Error.current()
+            fail
+        }
+    }
+
+    /// Whether it is playing now (`MIX_TrackPlaying`).
+    is_playing: function (self: readonly Track) Bool => C.MIX_TrackPlaying(ref self.raw())
+
+    /// Its loudness, 1 as recorded (`MIX_SetTrackGain`).
+    set_gain: function (self: readonly Track, gain: Float32) nothing else error: Error {
+        if not C.MIX_SetTrackGain(ref self.raw(), gain) {
+            error = Error.current()
+            fail
+        }
+    }
+
+    /// The gains of its left and right channels, for panning
+    /// (`MIX_SetTrackStereo`).
+    set_stereo: function (self: readonly Track, left: Float32, right: Float32) nothing else error: Error {
+        gains: C.MIX_StereoGains = C.MIX_StereoGains { left = left, right = right }
+        if not C.MIX_SetTrackStereo(ref self.raw(), ref gains) {
+            error = Error.current()
+            fail
+        }
+    }
+
+    /// Runs `filter` over its samples, on the audio thread, after they
+    /// are decoded and before they are mixed (`MIX_SetTrackCookedCallback`).
+    /// See `MixFilter`.
+    set_filter: function (self, filter: ref MixFilter, state: ref unknown) nothing else error: Error {
+        container: ref TrackContainer = ref self.container.value()
+        container.binding = FilterBinding { filter = filter, state = state }
+        if not C.MIX_SetTrackCookedCallback(ref container.handle, ref sdl_mixer_track_filter, ref container.binding as ref unknown) {
+            error = Error.current()
+            fail
+        }
+    }
+
+    /// Stops running the filter `set_filter` gave. Once it returns, the
+    /// filter's state is no longer read.
+    clear_filter: function (self) nothing {
+        container: ref TrackContainer = ref self.container.value()
+        C.MIX_SetTrackCookedCallback(ref container.handle, @address_to_ptr(0x0) as ref C.MIX_TrackMixCallback, @address_to_ptr(0x0))
+        container.binding = FilterBinding.none()
+    }
+
+    /// The `MIX_Track`, for a call to SDL_mixer itself: the escape hatch.
+    raw: function (self: readonly Track) ref C.MIX_Track =>
+        ref self.container.read().handle as ref unknown as ref C.MIX_Track
+}

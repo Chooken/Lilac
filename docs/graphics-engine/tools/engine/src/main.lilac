@@ -1,0 +1,6 @@
+// This project is the engine's own: `src/Waffle` is the library games
+// mount as `Waffle`, and `lilac test` here runs its tests. The demo and
+// the open-world flight are a game of their own, in `demo/`.
+
+main: function () nothing {
+}

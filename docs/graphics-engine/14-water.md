@@ -83,11 +83,14 @@ so a mirror of the sky is drawn from the picture itself if the sky's visible the
 and a constant otherwise.
 
 ```slang
-// file: shaders/Water.comp.slang
+// file: shaders/Water.slang
 // A slab of water seen through a pinhole. The whole effect is one piece of
 // geometry: where each view ray enters and leaves the slab. Above, at or
 // below the surface, the same code runs, so a camera at the waterline splits
 // the screen at the horizon with no special case.
+import engine;
+import rc;
+
 struct WaterParams {
     float2 camera;
     float2 half_view;
@@ -110,16 +113,13 @@ struct WaterParams {
 
 ConstantBuffer<WaterParams> params;
 Sampler2D<float4> color;
-Sampler2D<float4> cascade0;
 [format("rgba16f")] RWTexture2D<float4> output;
-
-#include "rc_common.slang"
 
 static const float NOTHING = 50000.0;   // Resolve leaves 60000 where only the sky is
 ```
 
 ```slang
-// file: shaders/Water.comp.slang
+// file: shaders/Water.slang
 // The ripples' slope along the screen.
 float ripple(float x, float z) {
     float t = params.time;
@@ -164,7 +164,7 @@ would pick up the distorted position of the banks and lamps, and you'd see ghost
 them in the water.
 
 ```slang
-// file: shaders/Water.comp.slang
+// file: shaders/Water.slang
 // The interval of the view ray (t = 1 is z = 0) inside the slab, up to `limit`.
 float2 slab_interval(float2 s, float h, float limit) {
     float D = params.distance;
@@ -212,7 +212,7 @@ the view of it.
 ## The reflection walk
 
 ```slang
-// file: shaders/Water.comp.slang
+// file: shaders/Water.slang
 struct Mirrored {
     float3 color;
     float z;
@@ -265,7 +265,7 @@ range, the ray crossed it.
 ## Putting it together
 
 ```slang
-// file: shaders/Water.comp.slang
+// file: shaders/Water.slang
 [shader("compute")]
 [numthreads(8, 8, 1)]
 void cs_main(uint3 id : SV_DispatchThreadID) {
@@ -357,7 +357,7 @@ Drawing a thin bright line there gives the water a definite edge. It's a small t
 that does a lot for readability.
 
 ```slang
-// file: shaders/Water.comp.slang
+// file: shaders/Water.slang
     // The front of the slab stops at the surface: that edge is one row of the
     // picture, moved a little by the ripples. It is drawn over everything
     // behind the front, so it runs unbroken from bank to bank.
@@ -380,22 +380,21 @@ and alpha is the thickness in final pixels, with 0 meaning no line.
 ## The pass
 
 ```lilac
-// file: src/Render/water.lilac
+// file: src/Waffle/Render/water.lilac
+using Waffle.Math
 using Standard
-using SDL.C
-using Gpu
-using Shaders
+using Waffle.Shaders
 
 /// One slab of water over `color`, from above, at the surface or below it.
 WaterPass: structure {
     private {
-        program: ref Program
+        program: ShaderParameters
         output: Texture
     }
 
     new: function (tools: Tools) WaterPass => WaterPass {
-        program = ref tools.library.compute("Water.comp")
-        output = tools.target(SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT, FINAL_W, FINAL_H)
+        program = tools.shader("Water")
+        output = tools.target(.Rgba16Float, FINAL_W, FINAL_H)
     }
 
     run: function (self, frame: ref Frame) nothing {
@@ -408,13 +407,13 @@ WaterPass: structure {
         self.program.set[Float32]("z_near", body.z_near)
         self.program.set[Float32]("z_far", body.z_far)
         self.program.set[Float32]("time", frame.view.time)
-        self.program.set[Vec4]("extinction", body.extinction)
-        self.program.set[Vec4]("scatter", body.scatter)
-        self.program.set[Vec4]("waterline", body.line)
-        self.program.set[Vec4]("sky", frame.lighting.horizon)
+        self.program.set[Vector4]("extinction", body.extinction)
+        self.program.set[Vector4]("scatter", body.scatter)
+        self.program.set[Vector4]("waterline", body.line)
+        self.program.set[Vector4]("sky", frame.lighting.horizon)
         frame.read(ref self.program, "color")
         self.program.image("output", self.output)
-        self.program.dispatch(ref frame.cmd, self.output.width, self.output.height)
+        frame.dispatch(ref self.program, self.output.get_width(), self.output.get_height(), 1)
         frame.board.publish("color", self.output)
     }
 }

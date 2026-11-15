@@ -1,0 +1,47 @@
+using Standard
+using Standard.C
+
+private {
+    /// The one owner of a `SlangSession`.
+    GlobalSessionContainer: structure {
+        handle: ref C.SlangSession
+
+        @on_drop: function (self) nothing {
+            C.spDestroySession(ref self.handle)
+        }
+    }
+}
+
+/// Slang itself (`spCreateSession`): it loads the standard modules, which
+/// takes a moment, so make one and share it. Copying one shares it; it is
+/// destroyed with the last copy, and every `CompileRequest` keeps one.
+///
+/// ```
+/// session: GlobalSession = GlobalSession.new() else -> error: CompileError { ... }
+/// ```
+GlobalSession: structure {
+
+    private {
+        container: Shared[GlobalSessionContainer]
+    }
+
+    new: function () session: GlobalSession else error: CompileError {
+        // The argument is unused; Slang takes C's null.
+        unused: CString = CString { data = @address_to_ptr(0x0) as ref CChar }
+        handle: CPointer[C.SlangSession] = CPointer[C.SlangSession].new(ref C.spCreateSession(unused))
+        if handle.is_null() {
+            error = CompileError.new("Slang could not start (spCreateSession failed)")
+            fail
+        }
+        session = GlobalSession {
+            container = Shared[GlobalSessionContainer].new(GlobalSessionContainer { handle = ref handle.address })
+        }
+    }
+
+    /// The `SlangSession`, for a call to Slang itself: the escape hatch to
+    /// Slang's own API. It stays valid while this session lives. Slang's
+    /// objects change inside however they are held, so a `readonly
+    /// GlobalSession` gives it too.
+    raw: function (self: readonly GlobalSession) ref C.SlangSession =>
+        ref self.container.read().handle as ref unknown as ref C.SlangSession
+}

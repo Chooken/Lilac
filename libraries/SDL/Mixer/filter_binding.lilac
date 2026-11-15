@@ -1,0 +1,34 @@
+using Standard
+using Standard.C
+
+private {
+    /// A filter and its state, where SDL_mixer's one `userdata` pointer
+    /// can reach both: inside a track's or group's container, which stays
+    /// in place while it is shared.
+    FilterBinding: structure {
+        filter: ref MixFilter
+        state: ref unknown
+
+        none: function () FilterBinding => FilterBinding { filter = ref no_filter, state = @address_to_ptr(0x0) }
+
+        run: function (self, pcm: ref CFloat, samples: CInt, channels: CInt) nothing {
+            self.filter(self.state, UnsafeSlice[Float32].new(ref pcm, samples as Int), (channels as Int).max(1))
+        }
+    }
+
+    no_filter: function (state: ref unknown, samples: UnsafeSlice[Float32], channels: Int) nothing {
+    }
+
+    /// SDL_mixer's cooked callback for every track: it runs the track's
+    /// binding.
+    sdl_mixer_track_filter: export function (userdata: ref unknown, track: ref C.MIX_Track, spec: ref SDL.C.SDL_AudioSpec, pcm: ref CFloat, samples: CInt) nothing {
+        binding: ref FilterBinding = userdata as ref FilterBinding
+        binding.run(ref pcm, samples, spec.channels)
+    }
+
+    /// SDL_mixer's post-mix callback for every group.
+    sdl_mixer_group_filter: export function (userdata: ref unknown, group: ref C.MIX_Group, spec: ref SDL.C.SDL_AudioSpec, pcm: ref CFloat, samples: CInt) nothing {
+        binding: ref FilterBinding = userdata as ref FilterBinding
+        binding.run(ref pcm, samples, spec.channels)
+    }
+}

@@ -55,6 +55,7 @@ impl Checker<'_> {
             id: self.types.intern_format_args(resolved.id),
             is_ref: ty.is_ref,
             is_readonly: false,
+            is_lent: false,
         }
     }
 
@@ -234,6 +235,11 @@ impl Checker<'_> {
         };
         if value.ty.is_readonly && !sig.params[0].is_readonly {
             self.readonly_operand(&value, "@format", "value", span);
+            return None;
+        }
+        let param = sig.params[0];
+        if crate::lent::is_lent_value(&value) && !param.is_readonly && !param.is_lent {
+            self.lent_operand(&value, "@format", "value", span);
             return None;
         }
         Some(HirHole { value, format })

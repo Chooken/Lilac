@@ -1,0 +1,11 @@
+using Standard.C
+
+/// Which way a transfer buffer carries bytes (`SDL_GPUTransferBufferUsage`).
+///
+/// `@tag` gives the C value; `@from_tag(TransferBufferUsage, value)` reads one back.
+TransferBufferUsage: either(CInt) {
+    /// From the program to the GPU.
+    Upload = 0
+    /// From the GPU to the program.
+    Download = 1
+}

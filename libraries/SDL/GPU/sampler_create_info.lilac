@@ -1,0 +1,81 @@
+using Standard
+
+/// How to create a `Sampler`: how it reads between texels and past the
+/// edges. `new` reads the nearest texel and clamps to the edge.
+///
+/// ```
+/// smooth: SamplerCreateInfo = SamplerCreateInfo.new().with_filter(.Linear).with_address_mode(.Repeat)
+/// ```
+SamplerCreateInfo: structure {
+    /// How it reads when a texel covers less than a pixel.
+    min_filter: Filter
+    /// How it reads when a texel covers more than a pixel.
+    mag_filter: Filter
+    /// How it reads between mipmap levels.
+    mipmap_mode: MipmapMode
+    /// Past the left and right edges.
+    address_mode_u: AddressMode
+    /// Past the top and bottom edges.
+    address_mode_v: AddressMode
+    /// Past the front and back of a `.Volume`.
+    address_mode_w: AddressMode
+    /// The most anisotropic samples, or 0 for none.
+    max_anisotropy: Float32
+
+    new: function () SamplerCreateInfo => SamplerCreateInfo {
+        min_filter = .Nearest
+        mag_filter = .Nearest
+        mipmap_mode = .Nearest
+        address_mode_u = .ClampToEdge
+        address_mode_v = .ClampToEdge
+        address_mode_w = .ClampToEdge
+        max_anisotropy = 0.0
+    }
+
+    /// The same with `filter` both ways.
+    with_filter: function (self: SamplerCreateInfo, filter: Filter) info: SamplerCreateInfo {
+        info = self
+        info.min_filter = filter
+        info.mag_filter = filter
+    }
+
+    /// The same with `mode` between mipmap levels.
+    with_mipmap_mode: function (self: SamplerCreateInfo, mode: MipmapMode) info: SamplerCreateInfo {
+        info = self
+        info.mipmap_mode = mode
+    }
+
+    /// The same with `mode` past every edge.
+    with_address_mode: function (self: SamplerCreateInfo, mode: AddressMode) info: SamplerCreateInfo {
+        info = self
+        info.address_mode_u = mode
+        info.address_mode_v = mode
+        info.address_mode_w = mode
+    }
+
+    /// The same with anisotropic filtering of up to `samples` samples.
+    with_anisotropy: function (self: SamplerCreateInfo, samples: Float32) info: SamplerCreateInfo {
+        info = self
+        info.max_anisotropy = samples
+    }
+
+    /// The `SDL_GPUSamplerCreateInfo` for these settings.
+    to_c: function (self: readonly SamplerCreateInfo) C.SDL_GPUSamplerCreateInfo => C.SDL_GPUSamplerCreateInfo {
+        min_filter = @tag(self.min_filter)
+        mag_filter = @tag(self.mag_filter)
+        mipmap_mode = @tag(self.mipmap_mode)
+        address_mode_u = @tag(self.address_mode_u)
+        address_mode_v = @tag(self.address_mode_v)
+        address_mode_w = @tag(self.address_mode_w)
+        mip_lod_bias = 0.0
+        max_anisotropy = self.max_anisotropy
+        compare_op = C.SDL_GPU_COMPAREOP_INVALID
+        min_lod = 0.0
+        max_lod = 1000.0
+        enable_anisotropy = self.max_anisotropy > 0.0
+        enable_compare = false
+        padding1 = 0
+        padding2 = 0
+        props = 0
+    }
+}

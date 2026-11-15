@@ -27,12 +27,19 @@ impl TypeId {
 pub struct TypeRef {
     /// Base type.
     pub id: TypeId,
-    /// Whether this is `ref <base>` (also set for `readonly <base>`).
+    /// Whether this is `ref <base>` (also set for `readonly <base>` and
+    /// `lent <base>`).
     pub is_ref: bool,
     /// Whether this reference is `readonly`: what it points to is only
     /// read through it. A parameter's `readonly T`, and every `ref` taken
     /// from or handed back for one (`is_ref` is set too).
     pub is_readonly: bool,
+    /// Whether this reference is lent: it lasts only for the call it was
+    /// given to, so nothing keeps it (`docs/errors/E084.md`). A
+    /// parameter's `lent T` and the bare `self`, and every reference taken
+    /// from a place reached through one (`is_ref` is set too). A reference
+    /// taken from one and handed to a `readonly` parameter is both.
+    pub is_lent: bool,
 }
 
 impl TypeRef {
@@ -41,6 +48,7 @@ impl TypeRef {
         id: TypeId::ERROR,
         is_ref: false,
         is_readonly: false,
+        is_lent: false,
     };
 
     /// The by-value type `id`.
@@ -50,6 +58,7 @@ impl TypeRef {
             id,
             is_ref: false,
             is_readonly: false,
+            is_lent: false,
         }
     }
 
@@ -60,6 +69,7 @@ impl TypeRef {
             id,
             is_ref: true,
             is_readonly: false,
+            is_lent: false,
         }
     }
 
@@ -70,6 +80,7 @@ impl TypeRef {
             id,
             is_ref: true,
             is_readonly: true,
+            is_lent: false,
         }
     }
 
@@ -80,6 +91,7 @@ impl TypeRef {
             id,
             is_ref: true,
             is_readonly: readonly,
+            is_lent: false,
         }
     }
 
@@ -93,11 +105,42 @@ impl TypeRef {
         }
     }
 
+    /// `lent id`.
+    #[must_use]
+    pub fn lent(id: TypeId) -> Self {
+        Self {
+            id,
+            is_ref: true,
+            is_readonly: false,
+            is_lent: true,
+        }
+    }
+
+    /// This type, made lent when `lent` is and it is a reference.
+    #[must_use]
+    pub fn with_lent(self, lent: bool) -> Self {
+        Self {
+            is_lent: self.is_lent || (lent && self.is_ref),
+            ..self
+        }
+    }
+
+    /// The same reference, neither readonly nor lent: a plain `ref`.
+    #[must_use]
+    pub fn plain(self) -> Self {
+        Self {
+            is_readonly: false,
+            is_lent: false,
+            ..self
+        }
+    }
+
     /// The same reference without `readonly`.
     #[must_use]
     pub fn writable(self) -> Self {
         Self {
             is_readonly: false,
+            is_lent: false,
             ..self
         }
     }
@@ -515,6 +558,7 @@ impl Types {
             id: value.id,
             is_ref: ty.is_ref,
             is_readonly: ty.is_readonly,
+            is_lent: ty.is_lent,
         }
     }
 
@@ -688,6 +732,8 @@ impl Types {
         }
         if ty.is_readonly {
             out.push_str("readonly ");
+        } else if ty.is_lent {
+            out.push_str("lent ");
         } else if ty.is_ref {
             out.push_str("ref ");
         }
@@ -840,6 +886,7 @@ mod tests {
                 id: bit32,
                 is_ref: true,
                 is_readonly: false,
+                is_lent: false,
             }),
             "ref @bit32"
         );
@@ -854,11 +901,13 @@ mod tests {
             id: bit8,
             is_ref: false,
             is_readonly: false,
+            is_lent: false,
         }];
         let returns = vec![TypeRef {
             id: bit32,
             is_ref: false,
             is_readonly: false,
+            is_lent: false,
         }];
         let one = types.intern_func(params.clone(), returns.clone());
         let again = types.intern_func(params, returns);
@@ -915,6 +964,7 @@ mod tests {
             id: bit32,
             is_ref: false,
             is_readonly: false,
+            is_lent: false,
         };
         let first = types.intern_instance(DefId(1), vec![arg]);
         let again = types.intern_instance(DefId(1), vec![arg]);
@@ -925,6 +975,7 @@ mod tests {
                 id: bit8,
                 is_ref: false,
                 is_readonly: false,
+                is_lent: false,
             }],
         );
         assert_ne!(first, other);
@@ -939,6 +990,7 @@ mod tests {
             id: bit32,
             is_ref: false,
             is_readonly: false,
+            is_lent: false,
         };
         let outer = types.intern_instance(DefId(1), vec![arg]);
         assert_eq!(types.mangle(outer), "GenObj[m]");
@@ -948,6 +1000,7 @@ mod tests {
                 id: outer,
                 is_ref: false,
                 is_readonly: false,
+                is_lent: false,
             }],
         );
         // An argument is written inside the region: `I`, its path, its
@@ -964,6 +1017,7 @@ mod tests {
             id: native,
             is_ref: false,
             is_readonly: false,
+            is_lent: false,
         };
         let outer = types.intern_instance(DefId(1), vec![arg]);
         assert_eq!(types.mangle(outer), "GenObj[j]");
@@ -980,6 +1034,7 @@ mod tests {
             id: bit32,
             is_ref: false,
             is_readonly: false,
+            is_lent: false,
         };
         let instance = types.intern_instance(DefId(1), vec![arg]);
         assert_eq!(types.mangle(instance), "Gen_Obj[m]");
@@ -997,12 +1052,14 @@ mod tests {
             id: bit32,
             is_ref: false,
             is_readonly: false,
+            is_lent: false,
         };
         let param0 = types.intern_param(0, "T");
         let param_arg = TypeRef {
             id: param0,
             is_ref: false,
             is_readonly: false,
+            is_lent: false,
         };
 
         assert_eq!(types.substitute(param_arg, &[bit32_arg]), bit32_arg);
@@ -1012,6 +1069,7 @@ mod tests {
                     id: param0,
                     is_ref: true,
                     is_readonly: false,
+                    is_lent: false,
                 },
                 &[bit32_arg]
             ),
@@ -1019,6 +1077,7 @@ mod tests {
                 id: bit32,
                 is_ref: true,
                 is_readonly: false,
+                is_lent: false,
             }
         );
 
@@ -1030,6 +1089,7 @@ mod tests {
                     id: generic,
                     is_ref: false,
                     is_readonly: false,
+                    is_lent: false,
                 },
                 &[bit32_arg]
             ),
@@ -1037,6 +1097,7 @@ mod tests {
                 id: concrete,
                 is_ref: false,
                 is_readonly: false,
+                is_lent: false,
             }
         );
 
@@ -1045,6 +1106,7 @@ mod tests {
                 id: param0,
                 is_ref: true,
                 is_readonly: false,
+                is_lent: false,
             }],
             vec![param_arg],
         );
@@ -1053,6 +1115,7 @@ mod tests {
                 id: bit32,
                 is_ref: true,
                 is_readonly: false,
+                is_lent: false,
             }],
             vec![bit32_arg],
         );
@@ -1062,6 +1125,7 @@ mod tests {
                     id: template,
                     is_ref: true,
                     is_readonly: false,
+                    is_lent: false,
                 },
                 &[bit32_arg]
             ),
@@ -1069,6 +1133,7 @@ mod tests {
                 id: expected,
                 is_ref: true,
                 is_readonly: false,
+                is_lent: false,
             }
         );
     }
@@ -1115,6 +1180,7 @@ mod tests {
             id: small.id,
             is_ref: true,
             is_readonly: false,
+            is_lent: false,
         };
         assert_eq!(types.display_bounded(reference, 6), "ref P[...");
     }

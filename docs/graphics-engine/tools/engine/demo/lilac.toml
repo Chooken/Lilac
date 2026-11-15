@@ -1,0 +1,59 @@
+# The demo: a game over the `Waffle` library, with no SDL of its own.
+# Run it from the folder above, where `shaders/` and `assets/` are.
+#
+# How `lilac build` builds this project, and what the editor checks.
+# Each setting shows its default. A flag overrides it for one run;
+# `lilac help` lists them.
+
+[project]
+# The program's name: the executable's file name. By default, the
+# folder's name.
+name = "waffle-demo"
+# The folder holding the project's code, relative to this file.
+root = "src"
+# `using`s every project file has, such as "Standard" or
+# "Standard.Io as Io".
+usings = [
+    "Standard"
+]
+
+[build]
+# "debug", "release" or "release-small" (--mode=, --release).
+mode = "debug"
+# A target triple, or "host" for this machine (--target=). This machine
+# is x86_64-pc-windows-msvc.
+target = "host"
+# Record panic stack traces (--stack-traces=). By default, in debug
+# builds only.
+# stack-traces = true
+# Where builds go, relative to this file (--build-dir=).
+dir = "build"
+
+[libraries]
+# Name = "folder", or Name = { bundled = true } for a library installed
+# with Lilac (--lib=Name=dir).
+Standard = "../../Lilac/lib/Standard"
+SDL = "../../Lilac/libraries/SDL"
+Slang = "../../Lilac/libraries/Slang"
+Waffle = "../src/Waffle"
+
+[link]
+# Link through a C compiler and the C library (--libc).
+libc = false
+# The C compiler that links when libc is on (--linker=). By default
+# LILAC_LINKER, else cc or clang.
+# linker = "clang"
+# More linker arguments (--link-arg=). Relative paths are relative to
+# this file.
+#
+# SDL is linked in statically (SDL3-static.lib, built with SDL_LIBC=OFF),
+# so there is no SDL3.dll; the system libraries after it are what it
+# imports. Slang is a DLL through the import library its release ships,
+# and only Debug builds call it.
+args = [
+    "../libs/slang.lib",
+    "../libs/SDL3-static.lib",
+    "kernel32.lib", "user32.lib", "gdi32.lib", "winmm.lib", "imm32.lib",
+    "ole32.lib", "oleaut32.lib", "version.lib", "uuid.lib", "advapi32.lib",
+    "setupapi.lib", "shell32.lib",
+]

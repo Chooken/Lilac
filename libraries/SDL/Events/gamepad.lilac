@@ -1,0 +1,46 @@
+using Standard
+using Standard.C
+
+private {
+    /// The one owner of an open `SDL_Gamepad`, closed with the last
+    /// `Gamepad` copy.
+    GamepadContainer: structure {
+        handle: ref C.SDL_Gamepad
+        id: Uint32
+        system: GamepadSystem
+
+        @on_drop: function (self) nothing {
+            C.SDL_CloseGamepad(ref self.handle)
+        }
+    }
+}
+
+/// A gamepad, opened when `Event.GamepadAdded` names it
+/// (`SDL_OpenGamepad`). An open gamepad sends button and axis events;
+/// copying one shares it, and it closes with the last copy.
+Gamepad: structure {
+
+    private {
+        container: Shared[GamepadContainer]
+    }
+
+    /// Opens the gamepad SDL added with `id`.
+    open: function (system: GamepadSystem, id: Uint32) gamepad: Gamepad else error: Error {
+        handle: CPointer[C.SDL_Gamepad] = CPointer[C.SDL_Gamepad].new(ref C.SDL_OpenGamepad(id))
+        if handle.is_null() {
+            error = Error.current()
+            fail
+        }
+        gamepad = Gamepad {
+            container = Shared[GamepadContainer].new(GamepadContainer { handle = ref handle.address, id = id, system = system })
+        }
+    }
+
+    /// The id its events carry.
+    id: function (self: readonly Gamepad) Uint32 => self.container.read().id
+
+    /// The `SDL_Gamepad`, for a call to SDL itself: the escape hatch to
+    /// SDL's own API. It stays valid while this `Gamepad` lives.
+    raw: function (self: readonly Gamepad) ref C.SDL_Gamepad =>
+        ref self.container.read().handle as ref unknown as ref C.SDL_Gamepad
+}

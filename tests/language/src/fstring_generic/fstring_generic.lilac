@@ -18,7 +18,7 @@ Out: structure {
 }
 
 // A `@bit32` in unsigned decimal.
-@format: function (value: ref @bit32, out: ref Out) nothing {
+@format: function (value: readonly @bit32, out: ref Out) nothing {
     write_decimal(value)
 }
 

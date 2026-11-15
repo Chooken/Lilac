@@ -1,0 +1,66 @@
+//# device
+using Standard
+using Waffle.Shaders
+
+private {
+    /// The device, where code below the engine's root can take it: how
+    /// the shader library is handed one.
+    GpuDevice: structure {
+        device: SDL.GPU.Device
+    }
+}
+
+//# tools
+/// What every pass is built with: the device, the shader library, and the
+/// G-buffer's scale. A texture made here is released when its last copy
+/// is dropped.
+Tools: structure {
+    /// G-buffer pixels per final pixel, per axis. 2 anti-aliases; 1 keeps
+    /// every edge on the pixel grid, the way hand-placed pixels are.
+    scale: Int
+
+    private {
+        device: SDL.GPU.Device
+        library: ref ShaderLibrary
+
+        new: function (device: SDL.GPU.Device, library: ref ShaderLibrary, scale: Int) Tools => Tools {
+            device = device
+            library = ref library
+            scale = scale
+        }
+
+        /// A texture of any shape; panics when the device cannot make it.
+        texture: function (self: readonly Tools, kind: TextureKind, format: TextureFormat, usage: SDL.GPU.TextureUsage, width: Int, height: Int, depth: Int) texture: Texture {
+            made: Texture = Texture.new(self.device, kind, format, usage, width, height, depth) else -> error: SDL.Error {
+                @panic($"making a {width} by {height} texture: {error}")
+            }
+            texture = made
+        }
+
+        /// Records work done once, at start-up: submit it with `finish`.
+        record: function (self: readonly Tools) Recorder => Recorder.new(self.device)
+    }
+
+    /// Values for the shader `shaders/<name>.slang`, loading it the first time.
+    shader: function (self: Tools, name: @byte_buffer) ShaderParameters => ShaderParameters.new(ref self.library, String.new(name))
+
+    /// A texture the compute shaders fill and everything else samples.
+    target: function (self: readonly Tools, format: TextureFormat, width: Int, height: Int) Texture =>
+        self.texture(.Flat, format, SDL.GPU.TextureUsage.SAMPLER.compute_write(), width, height, 1)
+
+    /// A texture draws fill and compute shaders then sample.
+    drawn: function (self: readonly Tools, format: TextureFormat, width: Int, height: Int) Texture =>
+        self.texture(.Flat, format, SDL.GPU.TextureUsage.SAMPLER.color_target(), width, height, 1)
+
+    /// A depth texture for draws, in the most precise format the device has.
+    depth: function (self: readonly Tools, width: Int, height: Int) depth: Texture {
+        format: TextureFormat = .Depth32Float
+        if not self.device.supports_texture_format(gpu_format(format), .Flat, SDL.GPU.TextureUsage.DEPTH_STENCIL_TARGET) {
+            format = .Depth24Unorm
+        }
+        depth = self.texture(.Flat, format, SDL.GPU.TextureUsage.DEPTH_STENCIL_TARGET, width, height, 1)
+    }
+
+    /// The driver the device runs on: "vulkan", "metal" or "direct3d12".
+    driver: function (self: readonly Tools) String => self.device.driver()
+}

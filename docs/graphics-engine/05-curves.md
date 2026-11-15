@@ -68,59 +68,37 @@ an instance chooses its shape by index. Nothing is rebound between sprites, so t
 whole scene is a single instanced draw call.
 
 ```lilac
-// file: src/Curves/book.lilac
+// file: src/Waffle/Curves/book.lilac
+using Waffle.Math
 using Standard
 using Standard.Collections
-using Gpu
-using Shaders
+using Waffle.Shaders
 
 /// One quadratic Bezier, the shader's `Curve`. Every curve of every loaded
 /// shape lives in one buffer: SDL_GPU has no bindless, so nothing is rebound
 /// between sprites.
 CurveData: structure {
-    p0: Vec2
-    p1: Vec2
-    p2: Vec2
-
-    describe: function (self, check: ref LayoutCheck) nothing {
-        check.field[Vec2]("p0", ref self.p0)
-        check.field[Vec2]("p1", ref self.p1)
-        check.field[Vec2]("p2", ref self.p2)
-    }
+    p0: Vector2
+    p1: Vector2
+    p2: Vector2
 }
 
 /// A run of `ShapeBook.refs`: the curves one horizontal or vertical band meets.
 BandData: structure {
     first: Uint32
     count: Uint32
-
-    describe: function (self, check: ref LayoutCheck) nothing {
-        check.field[Uint32]("first", ref self.first)
-        check.field[Uint32]("count", ref self.count)
-    }
 }
 
 /// One cooked outline: its bands, and where its normals are in the atlas.
 ShapeData: structure {
-    origin: Vec2
-    band_scale: Vec2
+    origin: Vector2
+    band_scale: Vector2
     first_h: Uint32
     first_v: Uint32
     count_h: Uint32
     count_v: Uint32
-    atlas_origin: Vec2
-    atlas_scale: Vec2
-
-    describe: function (self, check: ref LayoutCheck) nothing {
-        check.field[Vec2]("origin", ref self.origin)
-        check.field[Vec2]("band_scale", ref self.band_scale)
-        check.field[Uint32]("first_h", ref self.first_h)
-        check.field[Uint32]("first_v", ref self.first_v)
-        check.field[Uint32]("count_h", ref self.count_h)
-        check.field[Uint32]("count_v", ref self.count_v)
-        check.field[Vec2]("atlas_origin", ref self.atlas_origin)
-        check.field[Vec2]("atlas_scale", ref self.atlas_scale)
-    }
+    atlas_origin: Vector2
+    atlas_scale: Vector2
 }
 
 /// How a surface takes light. Indexed by `InstanceData.material`.
@@ -131,62 +109,39 @@ MaterialData: structure {
     edge: Float32
     emission: Float32
     /// Multiplies the colour where the light is low, and where it is high.
-    shadow_tint: Vec4
-    light_tint: Vec4
+    shadow_tint: Vector4
+    light_tint: Vector4
     /// rgb; w is the width in final pixels, 0 for none.
-    outline: Vec4
-
-    describe: function (self, check: ref LayoutCheck) nothing {
-        check.field[Vec4]("shadow_tint", ref self.shadow_tint)
-        check.field[Vec4]("light_tint", ref self.light_tint)
-        check.field[Vec4]("outline", ref self.outline)
-        check.field[Float32]("stepped", ref self.stepped)
-        check.field[Float32]("translucency", ref self.translucency)
-        check.field[Float32]("edge", ref self.edge)
-        check.field[Float32]("emission", ref self.emission)
-    }
+    outline: Vector4
 }
 
 /// One drawn shape. A matrix without a projective part, plus a plane for z:
 /// a flat sprite has `z_per_x = z_per_y = 0`, and a wall's side has
 /// `axis_x = (0, 0), z_per_x = 1`.
 InstanceData: structure {
-    axis_x: Vec2
-    axis_y: Vec2
-    translate: Vec2
-    bounds_min: Vec2
-    bounds_max: Vec2
+    axis_x: Vector2
+    axis_y: Vector2
+    translate: Vector2
+    bounds_min: Vector2
+    bounds_max: Vector2
     z0: Float32
     z_per_x: Float32
     z_per_y: Float32
     shape: Uint32
     material: Uint32
     flags: Uint32
-    color: Vec4
-
-    describe: function (self, check: ref LayoutCheck) nothing {
-        check.field[Vec2]("axis_x", ref self.axis_x)
-        check.field[Vec2]("axis_y", ref self.axis_y)
-        check.field[Vec2]("translate", ref self.translate)
-        check.field[Vec2]("bounds_min", ref self.bounds_min)
-        check.field[Vec2]("bounds_max", ref self.bounds_max)
-        check.field[Float32]("z0", ref self.z0)
-        check.field[Float32]("z_per_x", ref self.z_per_x)
-        check.field[Float32]("z_per_y", ref self.z_per_y)
-        check.field[Uint32]("shape", ref self.shape)
-        check.field[Uint32]("material", ref self.material)
-        check.field[Uint32]("flags", ref self.flags)
-        check.field[Vec4]("color", ref self.color)
-    }
+    color: Vector4
 }
 
 /// `InstanceData.flags`: this instance stops light.
 FLAG_OCCLUDER: Uint32 => 1
 ```
 
-Those `describe` methods are the check from chapter 3. Notice `MaterialData`'s
-`describe` lists fields in a different order than the structure declares, and
-that's fine, because each is matched by name and offset.
+Nothing here describes a layout. Each structure is checked against the
+shader's `struct` of the same name, field by field and scalar by scalar,
+the first time it is bound (chapter 4), so the fields must have the
+shader's names, in its order. `MaterialData` puts its three `Vector4`s
+last, where a `float4` needs no padding before it.
 
 `InstanceData` is the one to think about. It's an affine transform (two axes
 and a translation) plus a plane for z (`z0`, `z_per_x`, `z_per_y`). A flat sprite
@@ -196,7 +151,7 @@ depth, and chapter 13 builds walls with visible sides from exactly that.
 The other half of a shape is how its surface looks:
 
 ```lilac
-// file: src/Curves/book.lilac
+// file: src/Waffle/Curves/book.lilac
 /// The height profile a shape's normals are derived from, by distance from
 /// its edge. The tag is the number `BakeNormals.comp` switches on.
 Profile: either(Int32) {
@@ -223,7 +178,7 @@ BakeJob: structure {
     atlas_y: Int
     width: Int
     height: Int
-    local_min: Vec2
+    local_min: Vector2
     local_per_texel: Float32
     first_curve: Uint32
     curve_count: Uint32
@@ -235,7 +190,7 @@ ATLAS_H: Int => 1024
 
 to_u32_index: function (value: Int) Uint32 => value.to_uint32_wrapping()
 
-component: function (v: Vec2, axis: Int) Float32 => if axis == 0 as Int then v.x else v.y
+component: function (v: Vector2, axis: Int) Float32 => if axis == 0 as Int then v.x else v.y
 
 curve_max: function (c: readonly CurveData, axis: Int) Float32 =>
     component(c.p0, axis).max(component(c.p1, axis)).max(component(c.p2, axis))
@@ -243,8 +198,8 @@ curve_max: function (c: readonly CurveData, axis: Int) Float32 =>
 curve_min: function (c: readonly CurveData, axis: Int) Float32 =>
     component(c.p0, axis).min(component(c.p1, axis)).min(component(c.p2, axis))
 
-point_on: function (center: Vec2, radius: Float32, angle: Float32) Vec2 =>
-    Vec2.of(center.x + radius * angle.cos(), center.y + radius * angle.sin())
+point_on: function (center: Vector2, radius: Float32, angle: Float32) Vector2 =>
+    Vector2.new(center.x + radius * angle.cos(), center.y + radius * angle.sin())
 ```
 
 The next chapter is all about `NormalStyle`. For now it's parameters.
@@ -255,7 +210,7 @@ The next chapter is all about `NormalStyle`. For now it's parameters.
 You add outlines to it, then `finish` each one.
 
 ```lilac
-// file: src/Curves/book.lilac
+// file: src/Waffle/Curves/book.lilac
 /// Every loaded outline, cooked for the shaders.
 ShapeBook: structure {
     shapes: List[ShapeData]
@@ -301,27 +256,27 @@ The winding direction matters. A hole is a contour wound the opposite way, and
 that's why `circle` takes a direction.
 
 ```lilac
-// file: src/Curves/book.lilac
+// file: src/Waffle/Curves/book.lilac
     /// Where the next outline's curves start: pass this to `finish`.
     mark: function (self) Int => self.curves.get_count()
 
-    quad: function (self, a: Vec2, control: Vec2, b: Vec2) nothing {
+    quad: function (self, a: Vector2, control: Vector2, b: Vector2) nothing {
         self.curves.add(CurveData { p0 = a, p1 = control, p2 = b })
     }
 
-    line: function (self, a: Vec2, b: Vec2) nothing {
+    line: function (self, a: Vector2, b: Vector2) nothing {
         self.quad(a, (a + b) * (0.5 as Float32), b)
     }
 
-    rectangle: function (self, low: Vec2, high: Vec2) nothing {
-        self.line(low, Vec2.of(high.x, low.y))
-        self.line(Vec2.of(high.x, low.y), high)
-        self.line(high, Vec2.of(low.x, high.y))
-        self.line(Vec2.of(low.x, high.y), low)
+    rectangle: function (self, low: Vector2, high: Vector2) nothing {
+        self.line(low, Vector2.new(high.x, low.y))
+        self.line(Vector2.new(high.x, low.y), high)
+        self.line(high, Vector2.new(low.x, high.y))
+        self.line(Vector2.new(low.x, high.y), low)
     }
 
     /// A circle as eight quadratics; `direction` -1 winds it the other way.
-    circle: function (self, center: Vec2, radius: Float32, direction: Float32) nothing {
+    circle: function (self, center: Vector2, radius: Float32, direction: Float32) nothing {
         step: Float32 = direction * 0.785398163
         control: Float32 = radius / (step * 0.5).abs().cos()
         i: Int = 0
@@ -333,7 +288,7 @@ that's why `circle` takes a direction.
     }
 
     /// A blob with a scalloped edge: leaves, bushes, smoke.
-    scallop: function (self, center: Vec2, radius: Float32, bumps: Int, depth: Float32) nothing {
+    scallop: function (self, center: Vector2, radius: Float32, bumps: Int, depth: Float32) nothing {
         step: Float32 = 6.283185307 / to_f32(bumps)
         i: Int = 0
         loop if i < bumps {
@@ -346,23 +301,23 @@ that's why `circle` takes a direction.
     /// A smooth ridge line down to `bottom`, sampled every `step`: a quadratic
     /// B-spline, so each sample is a control point and the joins are smooth.
     ridge: function (self, left: Float32, right: Float32, step: Float32, bottom: Float32, height: ref function (Float32) Float32) nothing {
-        first: Vec2 = Vec2.of(left, height(left))
-        here: Vec2 = first
-        start: Vec2 = first
+        first: Vector2 = Vector2.new(left, height(left))
+        here: Vector2 = first
+        start: Vector2 = first
         x: Float32 = left + step
         loop if x < right {
-            next: Vec2 = Vec2.of(x, height(x))
-            mid: Vec2 = (here + next) * (0.5 as Float32)
+            next: Vector2 = Vector2.new(x, height(x))
+            mid: Vector2 = (here + next) * (0.5 as Float32)
             self.quad(start, here, mid)
             start = mid
             here = next
             x += step
         }
-        last: Vec2 = Vec2.of(right, height(right))
+        last: Vector2 = Vector2.new(right, height(right))
         self.quad(start, here, last)
-        self.line(last, Vec2.of(right, bottom))
-        self.line(Vec2.of(right, bottom), Vec2.of(left, bottom))
-        self.line(Vec2.of(left, bottom), first)
+        self.line(last, Vector2.new(right, bottom))
+        self.line(Vector2.new(right, bottom), Vector2.new(left, bottom))
+        self.line(Vector2.new(left, bottom), first)
     }
 ```
 
@@ -377,7 +332,7 @@ outline then closes around the bottom.
 a rectangle of the normal atlas.
 
 ```lilac
-// file: src/Curves/book.lilac
+// file: src/Waffle/Curves/book.lilac
     /// Cooks the outline added since `first_curve`: bands for the shader, and
     /// a place in the atlas for `style` to be baked into.
     finish: function (self, first_curve: Int, band_count: Int, texels_per_unit: Float32, style: NormalStyle) index: Uint32 {
@@ -395,12 +350,12 @@ a rectangle of the normal atlas.
             high_y = high_y.max(curve_max(c, 1))
             i += 1
         }
-        index = self.finish_within(first_curve, band_count, texels_per_unit, style, Vec2.of(low_x, low_y), Vec2.of(high_x, high_y))
+        index = self.finish_within(first_curve, band_count, texels_per_unit, style, Vector2.new(low_x, low_y), Vector2.new(high_x, high_y))
     }
 
     /// `finish`, for an outline cut to a rectangle: the shape covers exactly
     /// `low` to `high`, which may be more than its curves reach.
-    finish_within: function (self, first_curve: Int, band_count: Int, texels_per_unit: Float32, style: NormalStyle, low_corner: Vec2, high_corner: Vec2) index: Uint32 {
+    finish_within: function (self, first_curve: Int, band_count: Int, texels_per_unit: Float32, style: NormalStyle, low_corner: Vector2, high_corner: Vector2) index: Uint32 {
         count: Int = self.curves.get_count() - first_curve
         low_x: Float32 = low_corner.x
         low_y: Float32 = low_corner.y
@@ -448,7 +403,7 @@ a rectangle of the normal atlas.
             atlas_y = atlas_y
             width = width
             height = height
-            local_min = Vec2.of(low_x - padding, low_y - padding)
+            local_min = Vector2.new(low_x - padding, low_y - padding)
             local_per_texel = local_per_texel
             first_curve = to_u32_index(first_curve)
             curve_count = to_u32_index(count)
@@ -457,17 +412,17 @@ a rectangle of the normal atlas.
 
         index = to_u32_index(self.shapes.get_count())
         self.shapes.add(ShapeData {
-            origin = Vec2.of(low_x, low_y)
-            band_scale = Vec2.of(scale_x, scale_y)
+            origin = Vector2.new(low_x, low_y)
+            band_scale = Vector2.new(scale_x, scale_y)
             first_h = first_h
             first_v = first_v
             count_h = to_u32_index(band_count)
             count_v = to_u32_index(band_count)
-            atlas_origin = Vec2.of(
+            atlas_origin = Vector2.new(
                 (atlas_x + pad).to_float32_rounded() / self.atlas_w.to_float32_rounded(),
                 (atlas_y + pad).to_float32_rounded() / self.atlas_h.to_float32_rounded()
             )
-            atlas_scale = Vec2.of(texels_per_unit / self.atlas_w.to_float32_rounded(), texels_per_unit / self.atlas_h.to_float32_rounded())
+            atlas_scale = Vector2.new(texels_per_unit / self.atlas_w.to_float32_rounded(), texels_per_unit / self.atlas_h.to_float32_rounded())
         })
     }
 ```
@@ -482,7 +437,7 @@ into a neighbour. Shapes never leave once placed, so nothing fancier is needed.
 The chunks in chapter 18 get their atlas space differently.
 
 ```lilac
-// file: src/Curves/book.lilac
+// file: src/Waffle/Curves/book.lilac
     /// Bakes the last finished shape from other curves than it draws: an
     /// outline cut to a chunk still knows where the ground goes past the cut.
     bake_from: function (self, first_curve: Int, count: Int) nothing {
@@ -492,14 +447,14 @@ The chunks in chapter 18 get their atlas space differently.
     }
 
     /// An instance covering all of `shape`, unmoved, flat at z = 0.
-    instance: function (self: readonly ShapeBook, shape: Uint32, material: Uint32, flags: Uint32, color: Vec4) item: InstanceData {
+    instance: function (self: readonly ShapeBook, shape: Uint32, material: Uint32, flags: Uint32, color: Vector4) item: InstanceData {
         data: readonly ShapeData = ref self.shapes.read((shape as Uint).to_int_wrapping())
         item = InstanceData {
-            axis_x = Vec2.of(1.0, 0.0)
-            axis_y = Vec2.of(0.0, 1.0)
-            translate = Vec2.of(0.0, 0.0)
+            axis_x = Vector2.new(1.0, 0.0)
+            axis_y = Vector2.new(0.0, 1.0)
+            translate = Vector2.new(0.0, 0.0)
             bounds_min = data.origin
-            bounds_max = Vec2.of(
+            bounds_max = Vector2.new(
                 data.origin.x + (data.count_v as Uint).to_float32_rounded() / data.band_scale.x,
                 data.origin.y + (data.count_h as Uint).to_float32_rounded() / data.band_scale.y
             )
@@ -519,7 +474,7 @@ The chunks in chapter 18 get their atlas space differently.
 The band construction is at the end, as the structure's private part.
 
 ```lilac
-// file: src/Curves/book.lilac
+// file: src/Waffle/Curves/book.lilac
     private {
         /// One band: the curves whose extent along `across` touches
         /// [low, high], furthest along `along` first so the shader stops early.
@@ -568,7 +523,7 @@ that places things procedurally needs one that gives the same answer on every
 machine.
 
 ```lilac
-// file: src/Curves/book.lilac
+// file: src/Waffle/Curves/book.lilac
 /// A small deterministic random number source. The same seed places the
 /// same clutter on every machine.
 Random: structure {
@@ -589,11 +544,11 @@ Random: structure {
 
 ## The shader
 
-Here's the shared code the fragment shaders include. First, the data, which has
-to match the Lilac structures, and the checks ensure it does.
+Here's the module the fragment shaders import. First, the data, which has
+to match the Lilac structures, and the layout check ensures it does.
 
 ```slang
-// file: shaders/curves_common.slang
+// file: shaders/curves.slang
 // Curve data shared by the fragment shaders. One set of buffers holds every
 // loaded shape: SDL_GPU has no bindless, so an instance selects its shape by
 // index.
@@ -624,7 +579,7 @@ StructuredBuffer<Band> bands;
 StructuredBuffer<uint> refs;
 StructuredBuffer<Curve> curves;
 
-#include "material_common.slang"
+__exported import material;
 
 // Which roots of the quadratic count, from the signs of the control points'
 // y (or x) values: bit 0 for the first root, bit 8 for the second. The
@@ -676,7 +631,7 @@ would divide by zero. The clamp on the discriminant takes care of rounding.
 Now the inside test, used by every sprite in the G-buffer:
 
 ```slang
-// file: shaders/curves_common.slang
+// file: shaders/curves.slang
 // The winding number at `p`: one ray, no footprint. This is the G-buffer's
 // inside test, a point sample like the rasterizer's own.
 int winding_number(Shape shape, float2 p) {
@@ -703,7 +658,7 @@ int winding_number(Shape shape, float2 p) {
 And the anti-aliased version, kept for text and UI:
 
 ```slang
-// file: shaders/curves_common.slang
+// file: shaders/curves.slang
 // Slug's two-ray coverage: the anti-aliased path, for 1x targets and text.
 float coverage(Shape shape, float2 p, float2 units_per_pixel) {
     float2 pixels_per_unit = 1.0 / units_per_pixel;
@@ -786,21 +741,21 @@ winding function. You'll see it used to prove that cutting an outline into piece
 doesn't change what's inside it.
 
 ```lilac
-// file: src/Curves/winding.lilac
+// file: src/Waffle/Curves/winding.lilac
+using Waffle.Math
 using Standard
 using Standard.Collections
-using Gpu
 
 /// `curves_common.slang`'s `winding_number`, for the cooking and the tests:
 /// the ray runs from `p` towards +x.
-winding_at: function (curves: readonly List[CurveData], first: Int, count: Int, p: Vec2) winding: Int {
+winding_at: function (curves: readonly List[CurveData], first: Int, count: Int, p: Vector2) winding: Int {
     winding = 0
     i: Int = 0
     loop if i < count {
         c: readonly CurveData = ref curves.read(first + i)
-        p1: Vec2 = c.p0 - p
-        p2: Vec2 = c.p1 - p
-        p3: Vec2 = c.p2 - p
+        p1: Vector2 = c.p0 - p
+        p2: Vector2 = c.p1 - p
+        p3: Vector2 = c.p2 - p
         // The table is Slug's: which of a quadratic's two roots cross.
         shift: Int = 0
         if p1.y < 0.0 {
@@ -816,8 +771,8 @@ winding_at: function (curves: readonly List[CurveData], first: Int, count: Int, 
         first_root: Bool = code % 2 == 1 as Int
         second_root: Bool = (code / 256) % 2 == 1 as Int
         if first_root or second_root {
-            a: Vec2 = p1 - p2 * (2.0 as Float32) + p3
-            b: Vec2 = p1 - p2
+            a: Vector2 = p1 - p2 * (2.0 as Float32) + p3
+            b: Vector2 = p1 - p2
             t1: Float32 = 0.0
             t2: Float32 = 0.0
             if a.y.abs() < 0.0000153 {

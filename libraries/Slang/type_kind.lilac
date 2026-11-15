@@ -1,0 +1,49 @@
+using Standard.C
+
+/// What kind of type a reflected type is (`SlangTypeKind`).
+///
+/// `@tag` gives the C value; `@from_tag(TypeKind, value)` reads one back.
+TypeKind: either(CInt) {
+    /// `SLANG_TYPE_KIND_NONE`.
+    None = 0
+    /// `SLANG_TYPE_KIND_STRUCT`.
+    Structure = 1
+    /// `SLANG_TYPE_KIND_ARRAY`.
+    Array = 2
+    /// `SLANG_TYPE_KIND_MATRIX`.
+    Matrix = 3
+    /// `SLANG_TYPE_KIND_VECTOR`.
+    Vector = 4
+    /// `SLANG_TYPE_KIND_SCALAR`.
+    Scalar = 5
+    /// `SLANG_TYPE_KIND_CONSTANT_BUFFER`.
+    ConstantBuffer = 6
+    /// `SLANG_TYPE_KIND_RESOURCE`.
+    Resource = 7
+    /// `SLANG_TYPE_KIND_SAMPLER_STATE`.
+    SamplerState = 8
+    /// `SLANG_TYPE_KIND_TEXTURE_BUFFER`.
+    TextureBuffer = 9
+    /// `SLANG_TYPE_KIND_SHADER_STORAGE_BUFFER`.
+    ShaderStorageBuffer = 10
+    /// `SLANG_TYPE_KIND_PARAMETER_BLOCK`.
+    ParameterBlock = 11
+    /// `SLANG_TYPE_KIND_GENERIC_TYPE_PARAMETER`.
+    GenericTypeParameter = 12
+    /// `SLANG_TYPE_KIND_INTERFACE`.
+    Interface = 13
+    /// `SLANG_TYPE_KIND_OUTPUT_STREAM`.
+    OutputStream = 14
+    /// `SLANG_TYPE_KIND_MESH_OUTPUT`.
+    MeshOutput = 15
+    /// `SLANG_TYPE_KIND_SPECIALIZED`.
+    Specialized = 16
+    /// `SLANG_TYPE_KIND_FEEDBACK`.
+    Feedback = 17
+    /// `SLANG_TYPE_KIND_POINTER`.
+    Pointer = 18
+    /// `SLANG_TYPE_KIND_DYNAMIC_RESOURCE`.
+    DynamicResource = 19
+    /// `SLANG_TYPE_KIND_ENUM`.
+    Enumeration = 20
+}

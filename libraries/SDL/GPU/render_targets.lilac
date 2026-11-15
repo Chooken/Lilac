@@ -1,0 +1,55 @@
+using Standard
+
+/// What a render pass draws to: up to `MAX_COLOR_TARGETS` color targets
+/// and an optional depth target, given to `CommandBuffer.begin_render_pass`.
+/// It holds them as SDL takes them, on the stack, and borrows their
+/// textures, so make it where the pass begins.
+///
+/// ```
+/// colors: RenderTargets = RenderTargets.new().with_color(ColorTarget.new(albedo).cleared(Color.BLACK))
+/// targets: RenderTargets = colors.with_color(ColorTarget.new(normal)).with_depth(DepthTarget.new(depth))
+/// pass: RenderPass = cmd.begin_render_pass(targets)
+/// ```
+RenderTargets: scoped structure {
+
+    private {
+        colors: @array(C.SDL_GPUColorTargetInfo, 8)
+        color_count: Int
+        depth: Optional[C.SDL_GPUDepthStencilTargetInfo]
+    }
+
+    /// The most color targets a pass draws to here.
+    MAX_COLOR_TARGETS: Int => 8
+
+    /// No targets yet.
+    new: function () targets: RenderTargets {
+        targets = RenderTargets {
+            colors = @array(C.SDL_GPUColorTargetInfo, 8) {}
+            color_count = 0
+            depth = .None
+        }
+    }
+
+    /// The same, drawing to `target` too: the fragment shader's next
+    /// output. Panics past `MAX_COLOR_TARGETS`.
+    with_color: function (self: RenderTargets, target: ColorTarget) targets: RenderTargets {
+        targets = self
+        if targets.color_count == MAX_COLOR_TARGETS {
+            @panic($"a render pass draws to at most {MAX_COLOR_TARGETS} color targets")
+        }
+        @array_at(ref targets.colors, targets.color_count as @bit_native) = target.to_c()
+        targets.color_count += 1
+    }
+
+    /// The same, with `target` as the depth target.
+    with_depth: function (self: RenderTargets, target: DepthTarget) targets: RenderTargets {
+        targets = self
+        targets.depth = .Some(target.to_c())
+    }
+
+    /// How many color targets there are.
+    get_color_count: function (self: readonly RenderTargets) Int => self.color_count
+
+    /// Whether there is a depth target.
+    has_depth_target: function (self: readonly RenderTargets) Bool => self.depth.is_some()
+}

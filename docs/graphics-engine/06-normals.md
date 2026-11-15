@@ -60,9 +60,11 @@ cubic. It's far too slow for a per-frame, per-pixel job, and exactly right for a
 one-time bake.
 
 ```slang
-// file: shaders/BakeNormals.comp.slang
+// file: shaders/BakeNormals.slang
 // Bakes one shape's normals: a height from the distance to its edge, shaped
 // by a profile, with detail noise on top.
+import engine;
+
 struct BakeParams {
     int2 atlas_min;         // the shape's rectangle in the atlas
     float2 local_min;       // local coordinate of texel (0, 0)'s corner
@@ -168,7 +170,7 @@ what's needed for a normal, so there's no need to differentiate anything
 numerically.
 
 ```slang
-// file: shaders/BakeNormals.comp.slang
+// file: shaders/BakeNormals.slang
 // d: distance in from the edge. Returns the height's slope along d.
 float profile_slope(float d) {
     float t = saturate(d / params.radius);
@@ -198,7 +200,7 @@ The main loop finds the nearest curve point, works out whether the texel is
 inside, and builds the gradient.
 
 ```slang
-// file: shaders/BakeNormals.comp.slang
+// file: shaders/BakeNormals.slang
 [shader("compute")]
 [numthreads(8, 8, 1)]
 void cs_main(uint3 id : SV_DispatchThreadID) {

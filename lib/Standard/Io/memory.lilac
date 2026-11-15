@@ -29,7 +29,7 @@ ByteListWriter: structure {
     }
 
     /// A `Writer` that appends to the list through this one.
-    writer: function (self) Writer => Writer.over[ByteListWriter](ref self, ref byte_list_table)
+    writer: function (self: ref ByteListWriter) Writer => Writer.over[ByteListWriter](ref self, ref byte_list_table)
 
     /// Appends all of `bytes`; the list grows as it needs to, so it never
     /// fails.
@@ -82,7 +82,7 @@ StringWriter: structure {
     }
 
     /// A `Writer` that appends to the string through this one.
-    writer: function (self) Writer => Writer.over[StringWriter](ref self, ref string_writer_table)
+    writer: function (self: ref StringWriter) Writer => Writer.over[StringWriter](ref self, ref string_writer_table)
 
     /// Appends what is held: a sequence the last write ended inside
     /// becomes U+FFFD.
@@ -99,7 +99,7 @@ StringWriter: structure {
 
     private {
         /// The pending bytes held so far.
-        held_bytes: function (self) UnsafeSlice[Byte] => UnsafeSlice[Byte].new(ref @array_at(ref self.pending, 0x0), self.held)
+        held_bytes: function (self) UnsafeSlice[Byte] => UnsafeSlice[Byte].new(ref @array_at(ref self.pending, 0x0) as ref unknown as ref Byte, self.held)
 
         /// The sink: appends `bytes`, holding back a sequence they end
         /// inside. Takes all of them.
@@ -144,7 +144,7 @@ StringWriter: structure {
         }
 
         /// All four pending slots.
-        whole_pending: function (self) UnsafeSlice[Byte] => UnsafeSlice[Byte].new(ref @array_at(ref self.pending, 0x0), 4)
+        whole_pending: function (self) UnsafeSlice[Byte] => UnsafeSlice[Byte].new(ref @array_at(ref self.pending, 0x0) as ref unknown as ref Byte, 4)
     }
 }
 
@@ -213,7 +213,7 @@ ByteReader: structure {
     }
 
     /// A `Reader` over the bytes through this one.
-    reader: function (self) Reader => Reader.over[ByteReader](ref self, ref byte_reader_table)
+    reader: function (self: ref ByteReader) Reader => Reader.over[ByteReader](ref self, ref byte_reader_table)
 
     /// Copies as many of the unread bytes as fit into `into`; never fails.
     read: function (self, into: UnsafeSlice[Byte]) result: Result[Int, Error] {

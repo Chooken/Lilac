@@ -1,0 +1,20 @@
+using Standard
+
+private {
+    /// Writes `pixels` (RGBA8, tightly packed, `width` by `height`) to `path`
+    /// as a BMP.
+    save_bmp: function (pixels: UnsafeSlice[Uint32], width: Int, height: Int, path: readonly String) nothing else error: SDL.Error {
+        surface: SDL.Surface.Surface = SDL.Surface.Surface.new(width, height, SDL.Surface.PixelFormat.RGBA32) else -> failed: SDL.Error {
+            error = failed
+            fail
+        }
+        surface.write_pixels[Uint32](pixels) else -> failed: SDL.Error {
+            error = failed
+            fail
+        }
+        surface.save_bmp(path) else -> failed: SDL.Error {
+            error = failed
+            fail
+        }
+    }
+}

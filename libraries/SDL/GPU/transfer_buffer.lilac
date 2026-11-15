@@ -1,0 +1,97 @@
+using Standard
+using Standard.C
+
+private {
+    /// The one owner of an `SDL_GPUTransferBuffer`.
+    TransferBufferContainer: structure {
+        handle: ref C.SDL_GPUTransferBuffer
+        device: Device
+
+        @on_drop: function (self) nothing {
+            C.SDL_ReleaseGPUTransferBuffer(ref self.device.raw(), ref self.handle)
+        }
+    }
+}
+
+/// Memory the program and the GPU both reach (`SDL_GPUTransferBuffer`):
+/// an upload is written here, then copied into a buffer or texture by a
+/// copy pass; a download is the other way.
+///
+/// Copying one shares it; it keeps its `Device` alive.
+///
+/// ```
+/// transfer: TransferBuffer = TransferBuffer.new(device, .Upload, 4096) else -> error: Error { ... }
+/// mapping: Mapping = transfer.map(true) else -> error: Error { ... }
+/// mapping.write[Float32](0, 1.5)
+/// transfer.unmap(mapping)
+/// ```
+TransferBuffer: structure {
+
+    private {
+        container: Shared[TransferBufferContainer]
+        usage: TransferBufferUsage
+        size: Int
+    }
+
+    /// A transfer buffer of `size` bytes made from `device`
+    /// (`SDL_CreateGPUTransferBuffer`).
+    new: function (device: Device, usage: TransferBufferUsage, size: Int) buffer: TransferBuffer else error: Error {
+        c_size: Uint32 = size.to_uint32() else {
+            error = Error.new($"a transfer buffer of {size} bytes is outside what SDL can make (0 to 4294967295)")
+            fail
+        }
+        info: C.SDL_GPUTransferBufferCreateInfo = C.SDL_GPUTransferBufferCreateInfo {
+            usage = @tag(usage)
+            size = c_size
+            props = 0
+        }
+        handle: CPointer[C.SDL_GPUTransferBuffer] = CPointer[C.SDL_GPUTransferBuffer].new(ref C.SDL_CreateGPUTransferBuffer(ref device.raw(), ref info))
+        if handle.is_null() {
+            error = Error.current()
+            fail
+        }
+        buffer = TransferBuffer {
+            container = Shared[TransferBufferContainer].new(TransferBufferContainer {
+                handle = ref handle.address
+                device = device
+            })
+            usage = usage
+            size = size
+        }
+    }
+
+    /// Which way it carries bytes.
+    get_usage: function (self: readonly TransferBuffer) TransferBufferUsage => self.usage
+
+    /// Its size in bytes.
+    get_size: function (self: readonly TransferBuffer) Int => self.size
+
+    /// Maps its bytes for the program to read or write
+    /// (`SDL_MapGPUTransferBuffer`). With `cycle`, a buffer the GPU still
+    /// reads from hands back fresh memory instead of waiting. End it with
+    /// `unmap`.
+    map: function (self: readonly TransferBuffer, cycle: Bool) mapping: Mapping else error: Error {
+        address: ref unknown = C.SDL_MapGPUTransferBuffer(ref self.device().raw(), ref self.raw(), cycle)
+        if @ptr_to_address(address) == 0x0 {
+            error = Error.current()
+            fail
+        }
+        mapping = Mapping.over(address, self.size, ref self.raw() as ref unknown)
+    }
+
+    /// Ends `mapping` (`SDL_UnmapGPUTransferBuffer`); the copy pass may now
+    /// read what was written. Panics for a mapping of another buffer.
+    unmap: function (self: readonly TransferBuffer, mapping: Mapping) nothing {
+        mapping.finish(ref self.raw() as ref unknown)
+        C.SDL_UnmapGPUTransferBuffer(ref self.device().raw(), ref self.raw())
+    }
+
+    /// The device it was made from.
+    device: function (self: readonly TransferBuffer) readonly Device => ref self.container.read().device
+
+    /// The `SDL_GPUTransferBuffer`, for a call to SDL itself: the escape
+    /// hatch to SDL's own API. It stays valid while this `TransferBuffer`
+    /// lives.
+    raw: function (self: readonly TransferBuffer) ref C.SDL_GPUTransferBuffer =>
+        ref self.container.read().handle as ref unknown as ref C.SDL_GPUTransferBuffer
+}

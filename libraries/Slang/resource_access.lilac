@@ -1,0 +1,25 @@
+using Standard.C
+
+/// How a shader may use a resource (`SlangResourceAccess`).
+///
+/// `@tag` gives the C value; `@from_tag(ResourceAccess, value)` reads one back.
+ResourceAccess: either(CInt) {
+    /// `SLANG_RESOURCE_ACCESS_NONE`.
+    None = 0
+    /// `SLANG_RESOURCE_ACCESS_READ`.
+    Read = 1
+    /// `SLANG_RESOURCE_ACCESS_READ_WRITE`.
+    ReadWrite = 2
+    /// `SLANG_RESOURCE_ACCESS_RASTER_ORDERED`.
+    RasterOrdered = 3
+    /// `SLANG_RESOURCE_ACCESS_APPEND`.
+    Append = 4
+    /// `SLANG_RESOURCE_ACCESS_CONSUME`.
+    Consume = 5
+    /// `SLANG_RESOURCE_ACCESS_WRITE`.
+    Write = 6
+    /// `SLANG_RESOURCE_ACCESS_FEEDBACK`.
+    Feedback = 7
+    /// `SLANG_RESOURCE_ACCESS_UNKNOWN`.
+    Unknown = 2147483647
+}

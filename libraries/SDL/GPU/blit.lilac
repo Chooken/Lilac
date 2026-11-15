@@ -1,0 +1,68 @@
+using Standard
+
+/// A copy from one texture rectangle to another, scaled to fit
+/// (`SDL_GPUBlitInfo`), given to `CommandBuffer.blit`. `new` reads the
+/// nearest texel and keeps the rest of the destination.
+///
+/// ```
+/// cmd.blit(Blit.new(picture.blit_region(), screen.blit_region()).with_filter(.Linear))
+/// ```
+Blit: scoped structure {
+    source: BlitRegion
+    destination: BlitRegion
+    /// How it reads between source texels.
+    filter: Filter
+    /// What happens to the destination's texels first.
+    load: LoadOp
+    /// What `.Clear` clears to.
+    clear_color: Color
+    /// How the source is mirrored.
+    flip: FlipMode
+    /// Whether a destination the GPU still reads hands back fresh memory.
+    cycle: Bool
+
+    new: function (source: BlitRegion, destination: BlitRegion) blit: Blit {
+        blit = Blit {
+            source = source
+            destination = destination
+            filter = .Nearest
+            load = .Load
+            clear_color = Color.TRANSPARENT
+            flip = .None
+            cycle = false
+        }
+    }
+
+    /// The same, reading with `filter`.
+    with_filter: function (self: Blit, filter: Filter) blit: Blit {
+        blit = self
+        blit.filter = filter
+    }
+
+    /// The same, clearing the destination to `color` first.
+    cleared: function (self: Blit, color: Color) blit: Blit {
+        blit = self
+        blit.load = .Clear
+        blit.clear_color = color
+    }
+
+    /// The same, mirrored as `flip` says.
+    with_flip: function (self: Blit, flip: FlipMode) blit: Blit {
+        blit = self
+        blit.flip = flip
+    }
+
+    /// The `SDL_GPUBlitInfo`.
+    to_c: function (self: readonly Blit) C.SDL_GPUBlitInfo => C.SDL_GPUBlitInfo {
+        source = self.source.to_c()
+        destination = self.destination.to_c()
+        load_op = @tag(self.load)
+        clear_color = self.clear_color.to_c()
+        flip_mode = @tag(self.flip)
+        filter = @tag(self.filter)
+        cycle = self.cycle
+        padding1 = 0
+        padding2 = 0
+        padding3 = 0
+    }
+}

@@ -1,0 +1,24 @@
+using Standard
+
+/// Bytes of a `Buffer`, as a copy or a download names them
+/// (`SDL_GPUBufferRegion`). It borrows the buffer, so it lives only
+/// while the buffer does: make one where it is used.
+///
+/// ```
+/// copy.download_from_buffer(buffer.region(), readback, 0)
+/// ```
+BufferRegion: scoped structure {
+    buffer: readonly Buffer
+    /// Where the bytes start.
+    offset: Int
+    /// How many there are.
+    size: Int
+
+    /// The `SDL_GPUBufferRegion`. A buffer is never past 4 GB, so the
+    /// numbers fit.
+    to_c: function (self: readonly BufferRegion) C.SDL_GPUBufferRegion => C.SDL_GPUBufferRegion {
+        buffer = ref self.buffer.raw()
+        offset = self.offset.to_uint32_wrapping()
+        size = self.size.to_uint32_wrapping()
+    }
+}

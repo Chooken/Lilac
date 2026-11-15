@@ -1,0 +1,76 @@
+using Standard
+using Standard.C
+
+/// A type in the program (`SlangReflectionType`): its kind, name, scalar,
+/// element and resource shape. It borrows the request.
+///
+/// ```
+/// type: Type = layout.type()
+/// if type.kind() == .Vector {
+///     print_line($"{type.element_type().name()}{type.element_count()}")
+/// }
+/// ```
+Type: scoped structure {
+    request: readonly CompileRequest
+
+    private {
+        handle: ref C.SlangReflectionType
+    }
+
+    /// What kind of type it is.
+    kind: function (self: readonly Type) TypeKind => @from_tag(TypeKind, C.spReflectionType_GetKind(ref self.raw()))
+
+    /// Its name (`float`, `Material`).
+    name: function (self: readonly Type) String => text_of(C.spReflectionType_GetName(ref self.raw()))
+
+    /// The scalar of a scalar, vector or matrix.
+    scalar_type: function (self: readonly Type) ScalarType => @from_tag(ScalarType, C.spReflectionType_GetScalarType(ref self.raw()))
+
+    /// How many elements a vector or array has.
+    element_count: function (self: readonly Type) Int => C.spReflectionType_GetElementCount(ref self.raw()).to_int_wrapping()
+
+    /// A matrix's rows.
+    row_count: function (self: readonly Type) Int => C.spReflectionType_GetRowCount(ref self.raw()).to_int_wrapping()
+
+    /// A matrix's columns.
+    column_count: function (self: readonly Type) Int => C.spReflectionType_GetColumnCount(ref self.raw()).to_int_wrapping()
+
+    /// The element of a vector, matrix or array.
+    element_type: function (self: readonly Type) type: Type {
+        type = Type { request = ref self.request, handle = ref C.spReflectionType_GetElementType(ref self.raw()) }
+    }
+
+    /// A resource's base shape.
+    resource_shape: function (self: readonly Type) resource_shape: ResourceShape {
+        shape: C.SlangResourceShape = C.spReflectionType_GetResourceShape(ref self.raw())
+        resource_shape = @from_tag(ResourceShape, (shape.to_bits().intersection(C.SLANG_RESOURCE_BASE_SHAPE_MASK.to_bits())).to_int32())
+    }
+
+    /// Whether a texture resource is an array of layers.
+    is_array_resource: function (self: readonly Type) Bool => has_shape_flag(self, C.SLANG_TEXTURE_ARRAY_FLAG)
+
+    /// Whether a texture resource comes with its sampler (`Sampler2D`), as
+    /// SDL binds every sampled texture.
+    is_combined: function (self: readonly Type) Bool => has_shape_flag(self, C.SLANG_TEXTURE_COMBINED_FLAG)
+
+    /// Whether a texture resource is multisampled.
+    is_multisample: function (self: readonly Type) Bool => has_shape_flag(self, C.SLANG_TEXTURE_MULTISAMPLE_FLAG)
+
+    /// How a shader may use a resource.
+    resource_access: function (self: readonly Type) ResourceAccess =>
+        @from_tag(ResourceAccess, C.spReflectionType_GetResourceAccess(ref self.raw()))
+
+    /// The type a resource holds (`float4` of a `Texture2D<float4>`).
+    resource_result_type: function (self: readonly Type) type: Type {
+        type = Type { request = ref self.request, handle = ref C.spReflectionType_GetResourceResultType(ref self.raw()) }
+    }
+
+    /// The `SlangReflectionType`, for a call to Slang itself.
+    raw: function (self: readonly Type) ref C.SlangReflectionType =>
+        ref self.handle as ref unknown as ref C.SlangReflectionType
+}
+
+private {
+    has_shape_flag: function (type: readonly Type, flag: C.SlangResourceShape) Bool =>
+        C.spReflectionType_GetResourceShape(ref type.raw()).to_bits().contains(flag.to_bits())
+}

@@ -1,0 +1,17 @@
+# The GPU smoke program for the SDL.GPU and Slang wrappers: run by hand.
+# See README.md for the libraries it needs beside it.
+
+[project]
+name = "gpu_smoke"
+root = "src"
+
+[build]
+target = "host"
+
+[libraries]
+Standard = "../../lib/Standard"
+SDL = "../../libraries/SDL"
+Slang = "../../libraries/Slang"
+
+[link]
+args = ["SDL3.lib", "../slang/slang.lib"]

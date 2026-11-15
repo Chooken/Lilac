@@ -2441,3 +2441,64 @@ fn readonly_of_a_reference_or_function_is_e001() {
         );
     }
 }
+
+#[test]
+fn lent_parameters_parse() {
+    let src = "fill: function (target: lent Buffer, self: lent List[T], each: ref function (lent Int) nothing) nothing {\n}\n";
+    let (program, diags, _) = parse(src);
+    assert!(!diags.has_errors(), "{diags:?}");
+    let ItemKind::Func(func) = &program.items[0].kind else {
+        panic!("expected a function");
+    };
+    let target = &func.params[0].ty;
+    assert!(
+        target.is_lent && target.is_ref && !target.is_readonly,
+        "{target:?}"
+    );
+    assert_eq!(target.name(), Some("Buffer"));
+    assert!(func.params[1].ty.is_lent, "{:?}", func.params[1].ty);
+    let each = &func.params[2].ty;
+    assert!(each.is_ref && !each.is_lent, "{each:?}");
+    let TypeShape::Function(function) = &each.shape else {
+        panic!("expected a function type, got {each:?}");
+    };
+    assert!(function.params[0].ty.is_lent, "{function:?}");
+}
+
+#[test]
+fn lent_is_a_contextual_word() {
+    let src = "lent: structure {\n    lent: @bit32\n}\n\nshow: function (value: lent, values: ref List[lent]) nothing {\n    lent: lent = lent { lent = 0x1 }\n}\n";
+    let (_, diags, _) = parse(src);
+    assert!(!diags.has_errors(), "{diags:?}");
+}
+
+#[test]
+fn lent_of_a_reference_or_function_is_e001() {
+    for (src, message) in [
+        (
+            "f: function (x: lent ref Int) nothing {\n}\n",
+            "already a reference",
+        ),
+        (
+            "f: function (x: lent readonly Int) nothing {\n}\n",
+            "written once",
+        ),
+        (
+            "f: function (x: readonly lent Int) nothing {\n}\n",
+            "written once",
+        ),
+        (
+            "f: function (x: lent function () nothing) nothing {\n}\n",
+            "a function value",
+        ),
+    ] {
+        let (_, diags, _) = parse(src);
+        assert!(
+            diags
+                .diagnostics()
+                .iter()
+                .any(|d| d.code == "E001" && d.msg.contains(message)),
+            "{src}: {diags:?}"
+        );
+    }
+}

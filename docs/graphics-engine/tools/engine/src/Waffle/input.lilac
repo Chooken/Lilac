@@ -1,0 +1,242 @@
+using Standard
+using Standard.Collections
+using Waffle.Math
+
+/// The most gamepads `Input` follows at once.
+MAX_GAMEPADS: Int => 8
+
+private {
+    /// One gamepad that is plugged in.
+    GamepadState: structure {
+        id: Uint32
+        /// Open, so SDL sends its events; none when it would not open.
+        pad: Optional[SDL.Events.Gamepad]
+        buttons: Buttons
+        axes: @array(Float32, 8)
+    }
+
+    /// Which of up to 512 buttons are down, and which went down or up this
+    /// frame.
+    Buttons: structure {
+        down: @array(Bool, 512)
+        pressed: @array(Bool, 512)
+        released: @array(Bool, 512)
+
+        none: function () Buttons => Buttons {
+            down = @array(Bool, 512) {}
+            pressed = @array(Bool, 512) {}
+            released = @array(Bool, 512) {}
+        }
+
+        start_frame: function (self) nothing {
+            self.pressed = @array(Bool, 512) {}
+            self.released = @array(Bool, 512) {}
+        }
+
+        set: function (self, index: Int, down: Bool) nothing {
+            if index < 0 or index >= 512 {
+                return
+            }
+            at: @bit_native = index.to_uint_wrapping() as @bit_native
+            was: Bool = @array_at(ref self.down, at)
+            if down and not was {
+                @array_at(ref self.pressed, at) = true
+            }
+            if was and not down {
+                @array_at(ref self.released, at) = true
+            }
+            @array_at(ref self.down, at) = down
+        }
+
+        is_down: function (self: readonly Buttons, index: Int) Bool => in_range(index) and @array_at(ref self.down, index.to_uint_wrapping() as @bit_native)
+        was_pressed: function (self: readonly Buttons, index: Int) Bool => in_range(index) and @array_at(ref self.pressed, index.to_uint_wrapping() as @bit_native)
+        was_released: function (self: readonly Buttons, index: Int) Bool => in_range(index) and @array_at(ref self.released, index.to_uint_wrapping() as @bit_native)
+    }
+
+    in_range: function (index: Int) Bool => index >= 0 and index < 512
+}
+
+/// What the player is doing, rebuilt from the window's events each frame
+/// (`Engine.next_frame`): keys by their place, the mouse, and gamepads.
+/// `is_down` is true while held; `was_pressed` and `was_released` are
+/// true for the one frame it changed in.
+///
+/// ```
+/// input: readonly Input = engine.input()
+/// if input.is_down(.D) {
+///     player.x += speed * seconds
+/// }
+/// if input.was_pressed(.Space) or input.was_button_pressed(0, .South) {
+///     player.jump()
+/// }
+/// ```
+Input: structure {
+
+    private {
+        keys: Buttons
+        mouse: Buttons
+        mouse_at: Vector2
+        motion: Vector2
+        wheel: Vector2
+        gamepads: List[GamepadState]
+        quit: Bool
+        /// Where gamepads are opened; none when SDL could not start them.
+        gamepad_system: Optional[SDL.GamepadSystem]
+
+        new: function (gamepad_system: Optional[SDL.GamepadSystem]) Input => Input {
+            keys = Buttons.none()
+            mouse = Buttons.none()
+            mouse_at = Vector2.new(0.0, 0.0)
+            motion = Vector2.new(0.0, 0.0)
+            wheel = Vector2.new(0.0, 0.0)
+            gamepads = List[GamepadState].new()
+            quit = false
+            gamepad_system = gamepad_system
+        }
+
+        /// Forgets what changed last frame, before this frame's events.
+        start_frame: function (self) nothing {
+            self.keys.start_frame()
+            self.mouse.start_frame()
+            self.motion = Vector2.new(0.0, 0.0)
+            self.wheel = Vector2.new(0.0, 0.0)
+            i: Int = 0
+            loop if i < self.gamepads.get_count() {
+                self.gamepads.get(i).buttons.start_frame()
+                i += 1
+            }
+        }
+
+        /// Takes in one of SDL's events.
+        handle: function (self, event: SDL.Events.Event) nothing {
+            match event {
+                .Quit {
+                    self.quit = true
+                }
+                .WindowCloseRequested {
+                    self.quit = true
+                }
+                .KeyDown -> key: SDL.Events.KeyEvent {
+                    if not key.is_repeat {
+                        self.keys.set(@tag(key.scancode) as Int, true)
+                    }
+                }
+                .KeyUp -> key: SDL.Events.KeyEvent {
+                    self.keys.set(@tag(key.scancode) as Int, false)
+                }
+                .MouseMotion -> moved: SDL.Events.MouseMotion {
+                    self.mouse_at = Vector2.new(moved.x, moved.y)
+                    self.motion = self.motion + Vector2.new(moved.dx, moved.dy)
+                }
+                .MouseButtonDown -> pressed: SDL.Events.MouseButtonEvent {
+                    self.mouse.set(@tag(pressed.button) as Int, true)
+                }
+                .MouseButtonUp -> released: SDL.Events.MouseButtonEvent {
+                    self.mouse.set(@tag(released.button) as Int, false)
+                }
+                .MouseWheel -> turned: SDL.Events.MouseWheel {
+                    self.wheel = self.wheel + Vector2.new(turned.x, turned.y)
+                }
+                .GamepadAdded -> id: Uint32 {
+                    self.add_gamepad(id)
+                }
+                .GamepadRemoved -> id: Uint32 {
+                    at: Int = self.gamepad_index(id)
+                    if at >= 0 {
+                        self.gamepads.remove(at)
+                    }
+                }
+                .GamepadButtonDown -> pressed: SDL.Events.GamepadButtonEvent {
+                    at: Int = self.gamepad_index(pressed.gamepad)
+                    if at >= 0 {
+                        self.gamepads.get(at).buttons.set(@tag(pressed.button) as Int, true)
+                    }
+                }
+                .GamepadButtonUp -> released: SDL.Events.GamepadButtonEvent {
+                    at: Int = self.gamepad_index(released.gamepad)
+                    if at >= 0 {
+                        self.gamepads.get(at).buttons.set(@tag(released.button) as Int, false)
+                    }
+                }
+                .GamepadAxisMotion -> moved: SDL.Events.GamepadAxisMotion {
+                    at: Int = self.gamepad_index(moved.gamepad)
+                    axis: Int = @tag(moved.axis) as Int
+                    if at >= 0 and axis >= 0 and axis < 8 {
+                        @array_at(ref self.gamepads.get(at).axes, axis.to_uint_wrapping() as @bit_native) = moved.value
+                    }
+                }
+            }
+        }
+
+        add_gamepad: function (self, id: Uint32) nothing {
+            if self.gamepad_index(id) >= 0 or self.gamepads.get_count() >= MAX_GAMEPADS {
+                return
+            }
+            pad: Optional[SDL.Events.Gamepad] = .None
+            if self.gamepad_system.read() -> system: readonly SDL.GamepadSystem {
+                if SDL.Events.Gamepad.open(system, id) -> opened: SDL.Events.Gamepad {
+                    pad = .Some(opened)
+                }
+            }
+            self.gamepads.add(GamepadState { id = id, pad = pad, buttons = Buttons.none(), axes = @array(Float32, 8) {} })
+        }
+
+        gamepad_index: function (self: readonly Input, id: Uint32) index: Int {
+            index = 0
+            loop if index < self.gamepads.get_count() {
+                if self.gamepads.read(index).id == id {
+                    return
+                }
+                index += 1
+            }
+            index = -1
+        }
+
+        /// Gamepad `pad`'s state; panics past the last one.
+        pad: function (self: readonly Input, pad: Int) state: readonly GamepadState {
+            if pad < 0 or pad >= self.gamepads.get_count() {
+                @panic($"there is no gamepad {pad}: {self.gamepads.get_count()} are plugged in")
+            }
+            state = ref self.gamepads.read(pad)
+        }
+    }
+
+    /// Whether `key` is held down.
+    is_down: function (self: readonly Input, key: Key) Bool => self.keys.is_down(@tag(key) as Int)
+
+    /// Whether `key` went down this frame.
+    was_pressed: function (self: readonly Input, key: Key) Bool => self.keys.was_pressed(@tag(key) as Int)
+
+    /// Whether `key` came up this frame.
+    was_released: function (self: readonly Input, key: Key) Bool => self.keys.was_released(@tag(key) as Int)
+
+    /// Where the mouse is, in the window's coordinates.
+    mouse_position: function (self: readonly Input) Vector2 => self.mouse_at
+
+    /// How far the mouse moved this frame.
+    mouse_motion: function (self: readonly Input) Vector2 => self.motion
+
+    /// How far the wheel turned this frame: positive `y` is away from the
+    /// player.
+    mouse_wheel: function (self: readonly Input) Vector2 => self.wheel
+
+    is_mouse_down: function (self: readonly Input, button: MouseButton) Bool => self.mouse.is_down(@tag(button) as Int)
+    was_mouse_pressed: function (self: readonly Input, button: MouseButton) Bool => self.mouse.was_pressed(@tag(button) as Int)
+    was_mouse_released: function (self: readonly Input, button: MouseButton) Bool => self.mouse.was_released(@tag(button) as Int)
+
+    /// How many gamepads are plugged in; they are numbered from 0 in the
+    /// order they arrived.
+    gamepad_count: function (self: readonly Input) Int => self.gamepads.get_count()
+
+    is_button_down: function (self: readonly Input, pad: Int, button: GamepadButton) Bool => self.pad(pad).buttons.is_down(@tag(button) as Int)
+    was_button_pressed: function (self: readonly Input, pad: Int, button: GamepadButton) Bool => self.pad(pad).buttons.was_pressed(@tag(button) as Int)
+    was_button_released: function (self: readonly Input, pad: Int, button: GamepadButton) Bool => self.pad(pad).buttons.was_released(@tag(button) as Int)
+
+    /// Where `axis` of gamepad `pad` is: -1 to 1 for a stick, 0 to 1 for a
+    /// trigger.
+    axis: function (self: readonly Input, pad: Int, axis: GamepadAxis) Float32 =>
+        @array_at(ref self.pad(pad).axes, (@tag(axis) as Int).to_uint_wrapping() as @bit_native)
+
+    /// Whether the player asked to close the game.
+    quit_requested: function (self: readonly Input) Bool => self.quit
+}

@@ -1,0 +1,17 @@
+using Standard.C
+
+/// How a draw's vertices make shapes (`SDL_GPUPrimitiveType`).
+///
+/// `@tag` gives the C value; `@from_tag(PrimitiveType, value)` reads one back.
+PrimitiveType: either(CInt) {
+    /// Each three vertices are a triangle.
+    TriangleList = 0
+    /// Each vertex after the first two makes a triangle with the two before it.
+    TriangleStrip = 1
+    /// Each two vertices are a line.
+    LineList = 2
+    /// Each vertex after the first makes a line with the one before it.
+    LineStrip = 3
+    /// Each vertex is a point.
+    PointList = 4
+}

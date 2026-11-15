@@ -1,0 +1,54 @@
+using Standard
+using Standard.C
+
+private {
+    /// The one owner of an `SDL_GPUShader`.
+    ShaderContainer: structure {
+        handle: ref C.SDL_GPUShader
+        device: Device
+
+        @on_drop: function (self) nothing {
+            C.SDL_ReleaseGPUShader(ref self.device.raw(), ref self.handle)
+        }
+    }
+}
+
+/// One stage of a graphics pipeline, compiled for the device
+/// (`SDL_GPUShader`). A pipeline keeps what it needs, so a shader may be
+/// dropped once its pipelines are made. Copying one shares it.
+///
+/// ```
+/// shader: Shader = Shader.new(device, ShaderCreateInfo.new(code, "main", ShaderFormat.SPIRV, .Vertex)) else -> error: Error { ... }
+/// ```
+Shader: structure {
+
+    private {
+        container: Shared[ShaderContainer]
+        stage: ShaderStage
+    }
+
+    /// A shader made from `device` as `info` asks (`SDL_CreateGPUShader`).
+    new: function (device: Device, info: ShaderCreateInfo) shader: Shader else error: Error {
+        c_info: C.SDL_GPUShaderCreateInfo = info.to_c()
+        handle: CPointer[C.SDL_GPUShader] = CPointer[C.SDL_GPUShader].new(ref C.SDL_CreateGPUShader(ref device.raw(), ref c_info))
+        if handle.is_null() {
+            error = Error.current()
+            fail
+        }
+        shader = Shader {
+            container = Shared[ShaderContainer].new(ShaderContainer {
+                handle = ref handle.address
+                device = device
+            })
+            stage = info.stage
+        }
+    }
+
+    /// The stage it runs in.
+    get_stage: function (self: readonly Shader) ShaderStage => self.stage
+
+    /// The `SDL_GPUShader`, for a call to SDL itself: the escape hatch to
+    /// SDL's own API. It stays valid while this `Shader` lives.
+    raw: function (self: readonly Shader) ref C.SDL_GPUShader =>
+        ref self.container.read().handle as ref unknown as ref C.SDL_GPUShader
+}

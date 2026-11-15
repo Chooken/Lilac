@@ -1,0 +1,217 @@
+//# uses
+using Waffle.Math
+using Standard
+using Standard.Collections
+using Waffle.Shaders
+using Waffle.Curves
+
+//# settings
+LightSettings: structure {
+    /// How much of last frame's light a surface sends on.
+    bounce: Float32
+    /// Pixels of penumbra per pixel of distance from the caster, as a divisor.
+    sun_softness: Float32
+
+    DEFAULT: LightSettings => LightSettings { bounce = 0.8, sun_softness = 14.0 }
+}
+
+//# pass
+/// The world as light sees it, and the light in it: occluders, distance
+/// fields, cascades and the sun's visibility.
+LightFieldPass: structure {
+    settings: LightSettings
+
+    private {
+        occluders: ShaderParameters
+        skinned: ShaderParameters
+        seed: ShaderParameters
+        flood: ShaderParameters
+        distance: ShaderParameters
+        scene_light: ShaderParameters
+        cascade: ShaderParameters
+        sun: ShaderParameters
+
+        emission: Texture
+        albedo: Texture
+        air_a: Texture
+        air_b: Texture
+        solid_a: Texture
+        solid_b: Texture
+        scene: Texture
+        sdf: Texture
+        sun_visibility: Texture
+        cascades: List[Texture]
+    }
+
+    //# new
+    new: function (tools: Tools, settings: LightSettings) pass: LightFieldPass {
+        hdr: TextureFormat = .Rgba16Float
+        seeds: TextureFormat = .Rg32Float
+        pass = LightFieldPass {
+            settings = settings
+            occluders = tools.shader("Occluder")
+            skinned = tools.shader("SkinnedOccluder")
+            seed = tools.shader("JfaSeed")
+            flood = tools.shader("JfaStep")
+            distance = tools.shader("JfaResolve")
+            scene_light = tools.shader("SceneLight")
+            cascade = tools.shader("Cascade")
+            sun = tools.shader("Sun")
+            emission = tools.drawn(hdr, DOMAIN_W, DOMAIN_H)
+            albedo = tools.drawn(.Rgba8Unorm, DOMAIN_W, DOMAIN_H)
+            air_a = tools.target(seeds, DOMAIN_W, DOMAIN_H)
+            air_b = tools.target(seeds, DOMAIN_W, DOMAIN_H)
+            solid_a = tools.target(seeds, DOMAIN_W, DOMAIN_H)
+            solid_b = tools.target(seeds, DOMAIN_W, DOMAIN_H)
+            scene = tools.target(hdr, DOMAIN_W, DOMAIN_H)
+            sdf = tools.target(.R32Float, DOMAIN_W, DOMAIN_H)
+            sun_visibility = tools.target(.Rgba8Unorm, DOMAIN_W, DOMAIN_H)
+            cascades = List[Texture].new()
+        }
+        // Cascade 0 is read one frame before it is first written.
+        setup: Recorder = tools.record()
+        atlas_w: Int = 2 * DOMAIN_W / SPACING0
+        atlas_h: Int = 2 * DOMAIN_H / SPACING0
+        usage: SDL.GPU.TextureUsage = SDL.GPU.TextureUsage.SAMPLER.compute_write().color_target()
+        i: Int = 0
+        loop if i < CASCADES {
+            pass.cascades.add(tools.texture(.Flat, hdr, usage, atlas_w, atlas_h, 1))
+            i += 1
+        }
+        setup.render_pass(DrawTargets.new().color(pass.cascades.read(0)))
+        @move(setup).finish()
+    }
+
+    //# run
+    run: function (self, frame: ref Frame) nothing {
+        tools: Tools = frame.tools
+        origin: Vector2 = frame.view.domain_origin()
+        self.draw_occluders(ref frame, origin)
+
+        // Where each solid texel's nearest air is. The light it shows comes from there.
+        air: Texture = self.jump_flood(ref frame, true, self.air_a, self.air_b)
+
+        // What rays see when they hit something: its own light, plus
+        // last frame's light bounced off it.
+        self.scene_light.set[Vector2]("probes", probes0())
+        self.scene_light.set[Float32]("spacing", to_f32(SPACING0))
+        self.scene_light.set[Float32]("bounce", self.settings.bounce)
+        self.scene_light.texture("emission", self.emission)
+        self.scene_light.texture("albedo", self.albedo)
+        self.scene_light.texture("air", air)
+        self.scene_light.texture("cascade0", self.cascades.read(0))
+        self.scene_light.image("output", self.scene)
+        frame.dispatch(ref self.scene_light, self.scene.get_width(), self.scene.get_height(), 1)
+
+        // How far each air texel is from anything solid.
+        nearest_solid: Texture = self.jump_flood(ref frame, false, self.solid_a, self.solid_b)
+        self.distance.texture("seeds", nearest_solid)
+        self.distance.image("output", self.sdf)
+        frame.dispatch(ref self.distance, self.sdf.get_width(), self.sdf.get_height(), 1)
+
+        self.update_cascades(ref frame, origin)
+
+        flat: Vector2 = Vector2.new(frame.lighting.sun_direction.x, frame.lighting.sun_direction.y)
+        self.sun.set[Vector2Int]("domain", Vector2Int.new(to_i32(DOMAIN_W), to_i32(DOMAIN_H)))
+        self.sun.set[Vector2]("direction", flat * (1.0 / flat.length()))
+        self.sun.set[Float32]("softness", self.settings.sun_softness)
+        self.sun.texture("sdf", self.sdf)
+        self.sun.image("output", self.sun_visibility)
+        frame.dispatch(ref self.sun, self.sun_visibility.get_width(), self.sun_visibility.get_height(), 1)
+
+        frame.board.publish("air", air)
+        frame.board.publish("sdf", self.sdf)
+        frame.board.publish("cascade0", self.cascades.read(0))
+        frame.board.publish("sun", self.sun_visibility)
+    }
+
+    private {
+        //# occluders
+        draw_occluders: function (self, frame: ref Frame, origin: Vector2) nothing {
+            self.occluders.set[Vector2]("domain_origin", origin)
+            self.occluders.set[Vector2]("domain_size", domain_size())
+            self.occluders.buffer[InstanceData]("instances", frame.scene.instances)
+            frame.scene.bind_shapes(ref self.occluders)
+            targets: DrawTargets = DrawTargets.new().color(self.emission).color(self.albedo)
+            frame.draw(ref self.occluders, targets, 6, frame.scene.occluder_count.to_int_wrapping())
+
+            self.skinned.set[Vector2]("domain_origin", origin)
+            self.skinned.set[Vector2]("domain_size", domain_size())
+            self.skinned.buffer[SkinVertex]("skin", frame.scene.skin)
+            self.skinned.buffer[BonePose]("bones", frame.scene.bones)
+            frame.scene.bind_shapes(ref self.skinned)
+            i: Int = 0
+            loop if i < frame.scene.characters.get_count() {
+                one: SkinnedDraw = frame.scene.characters.read(i)
+                if one.flags.to_bits().intersects(FLAG_OCCLUDER.to_bits()) {
+                    self.skinned.set[Uint32]("first_vertex", one.first_vertex)
+                    self.skinned.set[Uint32]("first_bone", one.first_bone)
+                    self.skinned.set[Uint32]("shape", one.shape)
+                    self.skinned.set[Uint32]("material", one.material)
+                    self.skinned.set[Vector4]("color", one.color)
+                    frame.draw(ref self.skinned, targets, one.vertex_count.to_int_wrapping(), 1)
+                }
+                i += 1
+            }
+        }
+
+        //# flood
+        /// A jump flood over the occluders, from air texels if `invert`, else
+        /// from solid ones. Says which of `a` and `b` holds the answer.
+        jump_flood: function (self, frame: ref Frame, invert: Bool, a: Texture, b: Texture) result: Texture {
+            self.seed.set[Int32]("invert", to_i32(if invert then 1 else 0))
+            self.seed.texture("mask", self.emission)
+            self.seed.image("output", a)
+            frame.dispatch(ref self.seed, a.get_width(), a.get_height(), 1)
+            from_a: Bool = true
+            step: Int = 256
+            extra: Bool = true
+            loop if step >= 1 {
+                self.flood.set[Vector2Int]("size", Vector2Int.new(to_i32(DOMAIN_W), to_i32(DOMAIN_H)))
+                self.flood.set[Int32]("step", to_i32(step))
+                self.flood.texture("seeds", if from_a then a else b)
+                self.flood.image("output", if from_a then b else a)
+                frame.dispatch(ref self.flood, a.get_width(), a.get_height(), 1)
+                from_a = not from_a
+                if step == 1 as Int and extra {
+                    extra = false
+                } else {
+                    step /= 2
+                }
+            }
+            result = if from_a then a else b
+        }
+
+        //# cascades
+        update_cascades: function (self, frame: ref Frame, origin: Vector2) nothing {
+            tools: Tools = frame.tools
+            water: WaterBody = frame.water
+            atlas_w: Int = 2 * DOMAIN_W / SPACING0
+            atlas_h: Int = 2 * DOMAIN_H / SPACING0
+            self.cascade.set[Vector2Int]("domain", Vector2Int.new(to_i32(DOMAIN_W), to_i32(DOMAIN_H)))
+            self.cascade.set[Vector4]("sky", frame.lighting.sky)
+            self.cascade.set[Float32]("water_left", water.left - origin.x)
+            self.cascade.set[Float32]("water_right", water.right - origin.x)
+            self.cascade.set[Float32]("water_level", water.level - origin.y)
+            self.cascade.set[Vector4]("water_extinction", water.extinction)
+            self.cascade.texture("scene", self.scene)
+            self.cascade.texture("sdf", self.sdf)
+            level: Int = CASCADES - 1
+            loop if level >= 0 {
+                spacing: Int = SPACING0 * pow2(level)
+                is_top: Bool = level == CASCADES - 1
+                self.cascade.set[Vector2Int]("probes", Vector2Int.new(to_i32(DOMAIN_W / spacing), to_i32(DOMAIN_H / spacing)))
+                self.cascade.set[Int32]("tiles_per_axis", to_i32(2 * pow2(level)))
+                self.cascade.set[Int32]("is_top", to_i32(if is_top then 1 else 0))
+                self.cascade.set[Float32]("spacing", to_f32(spacing))
+                self.cascade.set[Float32]("interval_start", (to_f32(pow2(2 * level) - 1) / 3.0) * 2.0)
+                self.cascade.set[Float32]("interval_end", (to_f32(pow2(2 * (level + 1)) - 1) / 3.0) * 2.0)
+                // The top level binds its own output's sibling; nothing reads it.
+                self.cascade.texture("upper", if is_top then self.scene else self.cascades.read(level + 1))
+                self.cascade.image("output", self.cascades.read(level))
+                frame.dispatch(ref self.cascade, atlas_w, atlas_h, 1)
+                level -= 1
+            }
+        }
+    }
+}

@@ -1,0 +1,11 @@
+using Standard
+
+/// A gamepad stick or trigger moving.
+GamepadAxisMotion: structure {
+    /// The id the gamepad was added with.
+    gamepad: Uint32
+    axis: GamepadAxis
+    /// From -1 to 1 for a stick (positive is right or down) and 0 to 1 for
+    /// a trigger.
+    value: Float32
+}

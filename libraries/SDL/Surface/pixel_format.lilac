@@ -1,0 +1,20 @@
+using Standard
+using Standard.C
+
+/// How a surface's pixels are stored (`SDL_PixelFormat`): the 32-bit
+/// formats, named from the most significant byte of a pixel read as a
+/// `Uint32`.
+PixelFormat: either(CInt) {
+    Argb8888 = 0x16362004
+    Rgba8888 = 0x16462004
+    Abgr8888 = 0x16762004
+    Bgra8888 = 0x16862004
+
+    /// Red, green, blue and alpha bytes in that order in memory
+    /// (`SDL_PIXELFORMAT_RGBA32`): `Abgr8888` on the little-endian
+    /// machines Lilac builds for.
+    RGBA32: PixelFormat => .Abgr8888
+
+    /// Bytes per pixel.
+    bytes_per_pixel: function (self: PixelFormat) Int => 4
+}

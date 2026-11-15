@@ -1,0 +1,110 @@
+using Standard
+using Standard.C
+
+/// An open render pass (`SDL_GPURenderPass`): binds a pipeline and its
+/// resources, and draws. `CommandBuffer.begin_render_pass` gives one and
+/// `end_render_pass` takes it back. It cannot be copied, and dropping one
+/// without ending it panics.
+///
+/// Each `bind_*` binds one slot of one stage, numbered as SDL numbers that
+/// class, so a binding allocates nothing and copies no wrapper.
+///
+/// ```
+/// pass: RenderPass = cmd.begin_render_pass(RenderTargets.new().with_color(ColorTarget.new(target).cleared(Color.BLACK)))
+/// pass.bind_graphics_pipeline(pipeline)
+/// pass.bind_vertex_storage_buffer(0, sprites)
+/// pass.bind_fragment_sampler(0, atlas, sampler)
+/// pass.draw(6, sprite_count, 0, 0)
+/// cmd.end_render_pass(pass)
+/// ```
+RenderPass: structure {
+
+    private {
+        handle: ref C.SDL_GPURenderPass
+
+        over: function (handle: ref C.SDL_GPURenderPass) RenderPass => RenderPass { handle = ref handle }
+
+        /// Ends the pass for `CommandBuffer`, giving back its handle.
+        finish: function (self: RenderPass) handle: ref C.SDL_GPURenderPass {
+            handle = ref self.handle
+            @discard(self)
+        }
+    }
+
+    /// Draws with `pipeline` from here on (`SDL_BindGPUGraphicsPipeline`).
+    bind_graphics_pipeline: function (self, pipeline: readonly GraphicsPipeline) nothing {
+        C.SDL_BindGPUGraphicsPipeline(ref self.handle, ref pipeline.raw())
+    }
+
+    /// Binds the vertex shader's sampled texture `slot`
+    /// (`SDL_BindGPUVertexSamplers`).
+    bind_vertex_sampler: function (self, slot: Int, texture: readonly Texture, sampler: readonly Sampler) nothing {
+        binding: C.SDL_GPUTextureSamplerBinding = sampler_binding(texture, sampler)
+        C.SDL_BindGPUVertexSamplers(ref self.handle, slot.to_uint32_wrapping(), ref binding, 1)
+    }
+
+    /// Binds the vertex shader's storage texture `slot`
+    /// (`SDL_BindGPUVertexStorageTextures`).
+    bind_vertex_storage_texture: function (self, slot: Int, texture: readonly Texture) nothing {
+        pointer: CPointer[C.SDL_GPUTexture] = CPointer[C.SDL_GPUTexture].new(ref texture.raw())
+        C.SDL_BindGPUVertexStorageTextures(ref self.handle, slot.to_uint32_wrapping(), ref pointer, 1)
+    }
+
+    /// Binds the vertex shader's storage buffer `slot`
+    /// (`SDL_BindGPUVertexStorageBuffers`).
+    bind_vertex_storage_buffer: function (self, slot: Int, buffer: readonly Buffer) nothing {
+        pointer: CPointer[C.SDL_GPUBuffer] = CPointer[C.SDL_GPUBuffer].new(ref buffer.raw())
+        C.SDL_BindGPUVertexStorageBuffers(ref self.handle, slot.to_uint32_wrapping(), ref pointer, 1)
+    }
+
+    /// Binds the fragment shader's sampled texture `slot`
+    /// (`SDL_BindGPUFragmentSamplers`).
+    bind_fragment_sampler: function (self, slot: Int, texture: readonly Texture, sampler: readonly Sampler) nothing {
+        binding: C.SDL_GPUTextureSamplerBinding = sampler_binding(texture, sampler)
+        C.SDL_BindGPUFragmentSamplers(ref self.handle, slot.to_uint32_wrapping(), ref binding, 1)
+    }
+
+    /// Binds the fragment shader's storage texture `slot`
+    /// (`SDL_BindGPUFragmentStorageTextures`).
+    bind_fragment_storage_texture: function (self, slot: Int, texture: readonly Texture) nothing {
+        pointer: CPointer[C.SDL_GPUTexture] = CPointer[C.SDL_GPUTexture].new(ref texture.raw())
+        C.SDL_BindGPUFragmentStorageTextures(ref self.handle, slot.to_uint32_wrapping(), ref pointer, 1)
+    }
+
+    /// Binds the fragment shader's storage buffer `slot`
+    /// (`SDL_BindGPUFragmentStorageBuffers`).
+    bind_fragment_storage_buffer: function (self, slot: Int, buffer: readonly Buffer) nothing {
+        pointer: CPointer[C.SDL_GPUBuffer] = CPointer[C.SDL_GPUBuffer].new(ref buffer.raw())
+        C.SDL_BindGPUFragmentStorageBuffers(ref self.handle, slot.to_uint32_wrapping(), ref pointer, 1)
+    }
+
+    /// Draws `instances` instances of `vertices` vertices with the bound
+    /// pipeline, numbering them from `first_vertex` and `first_instance`
+    /// (`SDL_DrawGPUPrimitives`).
+    draw: function (self, vertices: Int, instances: Int, first_vertex: Int, first_instance: Int) nothing {
+        C.SDL_DrawGPUPrimitives(
+            ref self.handle,
+            vertices.to_uint32_wrapping(),
+            instances.to_uint32_wrapping(),
+            first_vertex.to_uint32_wrapping(),
+            first_instance.to_uint32_wrapping()
+        )
+    }
+
+    /// The `SDL_GPURenderPass`, for a call to SDL itself: the escape hatch
+    /// to SDL's own API. It stays valid until the pass ends.
+    raw: function (self: readonly RenderPass) ref C.SDL_GPURenderPass =>
+        ref self.handle as ref unknown as ref C.SDL_GPURenderPass
+
+    @on_drop: function (self) nothing {
+        @panic("a render pass was dropped without `CommandBuffer.end_render_pass`")
+    }
+}
+
+private {
+    sampler_binding: function (texture: readonly Texture, sampler: readonly Sampler) C.SDL_GPUTextureSamplerBinding =>
+        C.SDL_GPUTextureSamplerBinding {
+            texture = ref texture.raw()
+            sampler = ref sampler.raw()
+        }
+}

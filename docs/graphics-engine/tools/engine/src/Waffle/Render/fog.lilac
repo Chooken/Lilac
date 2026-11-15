@@ -1,0 +1,63 @@
+//# uses
+using Waffle.Math
+using Standard
+using Waffle.Shaders
+
+//# settings
+FogSettings: structure {
+    density: Float32
+    /// Pixels for the density to fall to 1/e going up.
+    height_scale: Float32
+    /// World y where the density is `density`.
+    base_height: Float32
+    z_start: Float32
+    z_end: Float32
+    /// The share of the light scattered towards the camera.
+    phase: Float32
+
+    DEFAULT: FogSettings => FogSettings {
+        density = 0.0009
+        height_scale = 110.0
+        base_height = 80.0
+        z_start = 0.0
+        z_end = 1400.0
+        phase = 0.3
+    }
+}
+
+//# pass
+/// Light shafts and distance haze, over `color`.
+FogPass: structure {
+    settings: FogSettings
+
+    private {
+        program: ShaderParameters
+        output: Texture
+    }
+
+    new: function (tools: Tools, settings: FogSettings) FogPass => FogPass {
+        settings = settings
+        program = tools.shader("Fog")
+        output = tools.target(.Rgba16Float, FINAL_W, FINAL_H)
+    }
+
+    run: function (self, frame: ref Frame) nothing {
+        frame.bind_camera(ref self.program)
+        frame.bind_light_field(ref self.program)
+        frame.bind_water_extent(ref self.program)
+        self.program.set[Float32]("density", self.settings.density)
+        self.program.set[Float32]("height_scale", self.settings.height_scale)
+        self.program.set[Float32]("base_height", self.settings.base_height)
+        self.program.set[Float32]("z_start", self.settings.z_start)
+        self.program.set[Float32]("z_end", self.settings.z_end)
+        self.program.set[Float32]("phase", self.settings.phase)
+        self.program.set[Float32]("time", frame.view.time)
+        self.program.set[Vector4]("sun_color", frame.lighting.sun_color)
+        self.program.set[Vector4]("ambient", frame.lighting.ambient)
+        frame.read(ref self.program, "color")
+        frame.read(ref self.program, "sun")
+        self.program.image("output", self.output)
+        frame.dispatch(ref self.program, self.output.get_width(), self.output.get_height(), 1)
+        frame.board.publish("color", self.output)
+    }
+}

@@ -27,11 +27,11 @@ reading. It reads what it wants to read, and asks once at the end whether anythi
 went wrong.
 
 ```lilac
-// file: src/Curves/svg.lilac
+// file: src/Waffle/Curves/svg.lilac
+using Waffle.Math
 using Standard
 using Standard.Collections
 using Standard.Testing
-using Gpu
 
 /// What was wrong with an SVG, and how many bytes in.
 SvgError: structure {
@@ -57,7 +57,7 @@ is_letter: function (c: Int) Bool => (c >= 65 and c <= 90) or (c >= 97 and c <= 
 ```
 
 ```lilac
-// file: src/Curves/svg.lilac
+// file: src/Waffle/Curves/svg.lilac
 /// Numbers out of a path's data. The first problem is kept and the reader
 /// jumps to the end, so the code that drives it needs no error handling
 /// until it has finished.
@@ -136,10 +136,10 @@ PathReader: scoped structure {
     }
 
     /// A point, relative to `base`.
-    point: function (self, base: Vec2) p: Vec2 {
+    point: function (self, base: Vector2) p: Vector2 {
         x: Float32 = self.number()
         y: Float32 = self.number()
-        p = base + Vec2.of(x, y)
+        p = base + Vector2.new(x, y)
     }
 }
 ```
@@ -164,23 +164,23 @@ the third difference by a factor of 8, this stops quickly. A tolerance of 0.1 un
 well below a pixel.
 
 ```lilac
-// file: src/Curves/svg.lilac
+// file: src/Waffle/Curves/svg.lilac
 /// Adds a cubic as quadratics, each within `tolerance` of it: Sederberg's
 /// bound, halving until it holds.
-add_cubic: function (book: ref ShapeBook, p0: Vec2, p1: Vec2, p2: Vec2, p3: Vec2, tolerance: Float32, depth: Int) nothing {
+add_cubic: function (book: ref ShapeBook, p0: Vector2, p1: Vector2, p2: Vector2, p3: Vector2, tolerance: Float32, depth: Int) nothing {
     three: Float32 = 3.0
     half: Float32 = 0.5
-    third_difference: Vec2 = p3 - p2 * three + p1 * three - p0
+    third_difference: Vector2 = p3 - p2 * three + p1 * three - p0
     if third_difference.length() * 0.0481125 <= tolerance or depth <= 0 {
         book.quad(p0, ((p1 * three - p0) + (p2 * three - p3)) * (0.25 as Float32), p3)
         return
     }
-    p01: Vec2 = (p0 + p1) * half
-    p12: Vec2 = (p1 + p2) * half
-    p23: Vec2 = (p2 + p3) * half
-    a: Vec2 = (p01 + p12) * half
-    b: Vec2 = (p12 + p23) * half
-    middle: Vec2 = (a + b) * half
+    p01: Vector2 = (p0 + p1) * half
+    p12: Vector2 = (p1 + p2) * half
+    p23: Vector2 = (p2 + p3) * half
+    a: Vector2 = (p01 + p12) * half
+    b: Vector2 = (p12 + p23) * half
+    middle: Vector2 = (a + b) * half
     add_cubic(ref book, p0, p01, a, middle, tolerance, depth - 1)
     add_cubic(ref book, middle, b, p23, p3, tolerance, depth - 1)
 }
@@ -194,14 +194,14 @@ move and then a line. Every subpath is closed, whether it says so or not, since 
 outline has no inside.
 
 ```lilac
-// file: src/Curves/svg.lilac
+// file: src/Waffle/Curves/svg.lilac
 /// Adds the outline in an SVG path's `d` attribute to `book`, every subpath
 /// closed: M, L, H, V, Q, C, Z, in either case. Arcs and the smooth forms
 /// are refused; in Inkscape, "Object to Path" removes them.
 add_svg_path: function (book: ref ShapeBook, d: readonly String, tolerance: Float32) nothing else error: SvgError {
     reader: PathReader { bytes = d.bytes(), at = 0, problem = .None }
-    start: Vec2 = Vec2.of(0.0, 0.0)
-    here: Vec2 = start
+    start: Vector2 = Vector2.new(0.0, 0.0)
+    here: Vector2 = start
     command: Int = 0
     loop {
         reader.skip_separators()
@@ -218,7 +218,7 @@ add_svg_path: function (book: ref ShapeBook, d: readonly String, tolerance: Floa
         }
         relative: Bool = command >= 97
         letter: Int = if relative then command - 32 else command
-        base: Vec2 = if relative then here else Vec2.of(0.0, 0.0)
+        base: Vector2 = if relative then here else Vector2.new(0.0, 0.0)
         if letter == LETTER_M {
             close_subpath(ref book, here, start)
             here = reader.point(base)
@@ -226,26 +226,26 @@ add_svg_path: function (book: ref ShapeBook, d: readonly String, tolerance: Floa
             // More pairs after an M are lines.
             command = if relative then LETTER_L + 32 else LETTER_L
         } else if letter == LETTER_L {
-            p: Vec2 = reader.point(base)
+            p: Vector2 = reader.point(base)
             book.line(here, p)
             here = p
         } else if letter == LETTER_H {
-            p: Vec2 = Vec2.of(base.x + reader.number(), here.y)
+            p: Vector2 = Vector2.new(base.x + reader.number(), here.y)
             book.line(here, p)
             here = p
         } else if letter == LETTER_V {
-            p: Vec2 = Vec2.of(here.x, base.y + reader.number())
+            p: Vector2 = Vector2.new(here.x, base.y + reader.number())
             book.line(here, p)
             here = p
         } else if letter == LETTER_Q {
-            control: Vec2 = reader.point(base)
-            p: Vec2 = reader.point(base)
+            control: Vector2 = reader.point(base)
+            p: Vector2 = reader.point(base)
             book.quad(here, control, p)
             here = p
         } else if letter == LETTER_C {
-            c1: Vec2 = reader.point(base)
-            c2: Vec2 = reader.point(base)
-            p: Vec2 = reader.point(base)
+            c1: Vector2 = reader.point(base)
+            c2: Vector2 = reader.point(base)
+            p: Vector2 = reader.point(base)
             add_cubic(ref book, here, c1, c2, p, tolerance, 8)
             here = p
         } else if letter == LETTER_Z {
@@ -263,7 +263,7 @@ add_svg_path: function (book: ref ShapeBook, d: readonly String, tolerance: Floa
     }
 }
 
-close_subpath: function (book: ref ShapeBook, here: Vec2, start: Vec2) nothing {
+close_subpath: function (book: ref ShapeBook, here: Vector2, start: Vector2) nothing {
     if here.x != start.x or here.y != start.y {
         book.line(here, start)
     }
@@ -282,12 +282,12 @@ are sRGB bytes, so they're converted to linear light on the way in, the same way
 colours a shader works in are.
 
 ```lilac
-// file: src/Curves/svg.lilac
+// file: src/Waffle/Curves/svg.lilac
 /// One `<path>` of an SVG file.
 SvgShape: structure {
     id: String
     d: String
-    fill: Vec4
+    fill: Vector4
 }
 
 /// Where `what` next occurs in `bytes`, from `from`.
@@ -345,15 +345,15 @@ channel_at: function (bytes: readonly StringByteView, at: Int) value: Float32 {
 }
 
 /// `fill:#rrggbb` in a style attribute; white without one.
-fill_of: function (style: readonly String) color: Vec4 {
-    color = Vec4.of(1.0, 1.0, 1.0, 1.0)
+fill_of: function (style: readonly String) color: Vector4 {
+    color = Vector4.new(1.0, 1.0, 1.0, 1.0)
     bytes: StringByteView = style.bytes()
     fill: Int = find_in(bytes, 0, "fill:#") else {
         return
     }
     at: Int = fill + 6
     if at + 6 <= bytes.get_count() {
-        color = Vec4.of(channel_at(bytes, at), channel_at(bytes, at + 2), channel_at(bytes, at + 4), 1.0)
+        color = Vector4.new(channel_at(bytes, at), channel_at(bytes, at + 2), channel_at(bytes, at + 4), 1.0)
     }
 }
 
@@ -391,7 +391,7 @@ And the tests, which is where the error offsets and the parser's behaviour are p
 down.
 
 ```lilac
-// file: src/Curves/svg.lilac
+// file: src/Waffle/Curves/svg.lilac
 test "an svg path keeps its shape" {
     book: ShapeBook = ShapeBook.new()
     // A 10 by 10 square, drawn with relative and absolute commands.
@@ -400,13 +400,13 @@ test "an svg path keeps its shape" {
         return
     }
     expect_equal[Int](book.curves.get_count(), 4)
-    expect(winding_at(book.curves, 0, 4, Vec2.of(5.0, 5.0)) != 0 as Int)
-    expect_equal[Int](winding_at(book.curves, 0, 4, Vec2.of(15.0, 5.0)), 0)
+    expect(winding_at(book.curves, 0, 4, Vector2.new(5.0, 5.0)) != 0 as Int)
+    expect_equal[Int](winding_at(book.curves, 0, 4, Vector2.new(15.0, 5.0)), 0)
 }
 
 test "cubics become quadratics within the tolerance" {
     book: ShapeBook = ShapeBook.new()
-    add_cubic(ref book, Vec2.of(0.0, 0.0), Vec2.of(0.0, 100.0), Vec2.of(100.0, 100.0), Vec2.of(100.0, 0.0), 0.1, 8)
+    add_cubic(ref book, Vector2.new(0.0, 0.0), Vector2.new(0.0, 100.0), Vector2.new(100.0, 100.0), Vector2.new(100.0, 0.0), 0.1, 8)
     expect(book.curves.get_count() > 1)
     // The curve's top is at t = 0.5: x 50, y 75.
     best: Float32 = 1000.0
@@ -416,8 +416,8 @@ test "cubics become quadratics within the tolerance" {
         s: Int = 0
         loop if s <= 32 {
             t: Float32 = to_f32(s) / 32.0
-            p: Vec2 = c.p0 * ((1.0 - t) * (1.0 - t)) + c.p1 * (2.0 * t * (1.0 - t)) + c.p2 * (t * t)
-            best = best.min((p - Vec2.of(50.0, 75.0)).length())
+            p: Vector2 = c.p0 * ((1.0 - t) * (1.0 - t)) + c.p1 * (2.0 * t * (1.0 - t)) + c.p2 * (t * t)
+            best = best.min((p - Vector2.new(50.0, 75.0)).length())
             s += 1
         }
         i += 1

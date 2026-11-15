@@ -1,0 +1,9 @@
+using Standard
+
+/// SDL's audio subsystem, started by `Sdl.audio`. The mixer opens its
+/// device through one.
+AudioSystem: structure {
+    private {
+        container: Shared[SubsystemContainer]
+    }
+}

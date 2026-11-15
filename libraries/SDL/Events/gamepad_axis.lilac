@@ -1,0 +1,13 @@
+using Standard.C
+
+/// A gamepad stick direction or trigger (`SDL_GamepadAxis`).
+///
+/// Sticks run from -1 to 1 and triggers from 0 to 1 in `GamepadAxisMotion`.
+GamepadAxis: either(CInt) {
+    LeftX = 0
+    LeftY = 1
+    RightX = 2
+    RightY = 3
+    LeftTrigger = 4
+    RightTrigger = 5
+}

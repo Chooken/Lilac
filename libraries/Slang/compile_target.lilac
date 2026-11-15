@@ -1,0 +1,25 @@
+using Standard.C
+
+/// What Slang compiles to (`SlangCompileTarget`).
+///
+/// `@tag` gives the C value; `@from_tag(CompileTarget, value)` reads one back.
+CompileTarget: either(CInt) {
+    /// SPIR-V, for Vulkan.
+    Spirv = 6
+    /// SPIR-V as text.
+    SpirvAssembly = 7
+    /// Metal Shading Language source.
+    Metal = 24
+    /// A compiled Metal library.
+    MetalLibrary = 25
+    /// A Metal library as text.
+    MetalLibraryAssembly = 26
+    /// HLSL source.
+    Hlsl = 5
+    /// GLSL source.
+    Glsl = 2
+    /// DXIL, for Direct3D 12.
+    Dxil = 10
+    /// DXIL as text.
+    DxilAssembly = 11
+}

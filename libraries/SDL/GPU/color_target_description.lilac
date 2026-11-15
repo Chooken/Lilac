@@ -1,0 +1,50 @@
+using Standard
+
+/// One color target a graphics pipeline draws to: its format, how it
+/// blends and which channels it writes (`SDL_GPUColorTargetDescription`).
+/// `new` replaces what is there and writes every channel.
+///
+/// ```
+/// target: ColorTargetDescription = ColorTargetDescription.new(.Rgba16Float).with_blend(BlendState.ADDITIVE)
+/// ```
+ColorTargetDescription: structure {
+    /// The target texture's format.
+    format: TextureFormat
+    /// How it blends, or `.None` to replace.
+    blend: Optional[BlendState]
+    /// The channels written.
+    write: ColorWrite
+
+    new: function (format: TextureFormat) ColorTargetDescription => ColorTargetDescription {
+        format = format
+        blend = .None
+        write = ColorWrite.ALL
+    }
+
+    /// The same, blending as `blend` says.
+    with_blend: function (self: ColorTargetDescription, blend: BlendState) info: ColorTargetDescription {
+        info = self
+        info.blend = .Some(blend)
+    }
+
+    /// The same, writing only `write`'s channels.
+    with_write: function (self: ColorTargetDescription, write: ColorWrite) info: ColorTargetDescription {
+        info = self
+        info.write = write
+    }
+
+    /// The `SDL_GPUColorTargetDescription`.
+    to_c: function (self: readonly ColorTargetDescription) description: C.SDL_GPUColorTargetDescription {
+        state: C.SDL_GPUColorTargetBlendState = BlendState.PREMULTIPLIED.to_c()
+        state.enable_blend = false
+        if self.blend.read() -> blend: readonly BlendState {
+            state = blend.to_c()
+        }
+        state.color_write_mask = self.write.raw()
+        state.enable_color_write_mask = true
+        description = C.SDL_GPUColorTargetDescription {
+            format = @tag(self.format)
+            blend_state = state
+        }
+    }
+}

@@ -1,0 +1,81 @@
+using Standard
+using Standard.C
+
+private {
+    /// The one owner of an `SDL_Window`, destroyed with the last `Window`
+    /// copy. It keeps the video subsystem alive.
+    WindowContainer: structure {
+        handle: ref C.SDL_Window
+        video: VideoSystem
+
+        @on_drop: function (self) nothing {
+            C.SDL_DestroyWindow(ref self.handle)
+        }
+    }
+}
+
+/// A window on the screen (`SDL_Window`).
+///
+/// Copying a `Window` shares it; the window closes when the last copy,
+/// and anything showing in it (a `GPU.ClaimedWindow`), is gone. Make every
+/// call on the thread that started SDL.
+///
+/// ```
+/// window: Window = Window.new(video, WindowSettings.new("Waffle", 1536, 864).resizable()) else -> error: Error { ... }
+/// ```
+Window: structure {
+
+    private {
+        container: Shared[WindowContainer]
+    }
+
+    /// Opens a window as `settings` say (`SDL_CreateWindow`).
+    new: function (video: VideoSystem, settings: readonly WindowSettings) window: Window else error: Error {
+        width: Int32 = settings.width.to_int32() else {
+            error = Error.new($"a window {settings.width} wide is wider than SDL can open")
+            fail
+        }
+        height: Int32 = settings.height.to_int32() else {
+            error = Error.new($"a window {settings.height} high is higher than SDL can open")
+            fail
+        }
+        title: CString = settings.title
+        handle: CPointer[C.SDL_Window] = CPointer[C.SDL_Window].new(ref C.SDL_CreateWindow(title, width, height, settings.flags()))
+        if handle.is_null() {
+            error = Error.current()
+            fail
+        }
+        window = Window {
+            container = Shared[WindowContainer].new(WindowContainer { handle = ref handle.address, video = video })
+        }
+    }
+
+    /// The id SDL's events name this window by.
+    id: function (self: readonly Window) Uint32 => C.SDL_GetWindowID(ref self.raw())
+
+    /// Its drawable size in pixels, which a high-density screen makes
+    /// larger than its size in screen coordinates.
+    size_in_pixels: function (self: readonly Window) size: WindowSize else error: Error {
+        width: CInt = 0
+        height: CInt = 0
+        if not C.SDL_GetWindowSizeInPixels(ref self.raw(), ref width, ref height) {
+            error = Error.current()
+            fail
+        }
+        size = WindowSize { width = width as Int, height = height as Int }
+    }
+
+    /// Changes the title.
+    set_title: function (self: readonly Window, title: readonly String) nothing else error: Error {
+        text: CString = title
+        if not C.SDL_SetWindowTitle(ref self.raw(), text) {
+            error = Error.current()
+            fail
+        }
+    }
+
+    /// The `SDL_Window`, for a call to SDL itself: the escape hatch to
+    /// SDL's own API. It stays valid while this `Window` lives.
+    raw: function (self: readonly Window) ref C.SDL_Window =>
+        ref self.container.read().handle as ref unknown as ref C.SDL_Window
+}

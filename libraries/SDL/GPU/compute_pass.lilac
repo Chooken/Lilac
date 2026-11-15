@@ -1,0 +1,75 @@
+using Standard
+using Standard.C
+
+/// An open compute pass (`SDL_GPUComputePass`): binds pipelines and their
+/// read-only resources, and dispatches. `CommandBuffer.begin_compute_pass`
+/// gives one and `end_compute_pass` takes it back. It cannot be copied,
+/// and dropping one without ending it panics.
+///
+/// Each `bind_*` binds one slot, numbered as SDL numbers that class, so a
+/// binding allocates nothing and copies no wrapper.
+///
+/// ```
+/// pass: ComputePass = cmd.begin_compute_pass(ComputeTargets.new().with_texture(output))
+/// pass.bind_compute_pipeline(pipeline)
+/// pass.bind_sampler(0, input, sampler)
+/// pass.dispatch(width / 8, height / 8, 1)
+/// cmd.end_compute_pass(pass)
+/// ```
+ComputePass: structure {
+
+    private {
+        handle: ref C.SDL_GPUComputePass
+
+        over: function (handle: ref C.SDL_GPUComputePass) ComputePass => ComputePass { handle = ref handle }
+
+        /// Ends the pass for `CommandBuffer`, giving back its handle.
+        finish: function (self: ComputePass) handle: ref C.SDL_GPUComputePass {
+            handle = ref self.handle
+            @discard(self)
+        }
+    }
+
+    /// Dispatches with `pipeline` from here on (`SDL_BindGPUComputePipeline`).
+    bind_compute_pipeline: function (self, pipeline: readonly ComputePipeline) nothing {
+        C.SDL_BindGPUComputePipeline(ref self.handle, ref pipeline.raw())
+    }
+
+    /// Binds sampled texture `slot` (`SDL_BindGPUComputeSamplers`).
+    bind_sampler: function (self, slot: Int, texture: readonly Texture, sampler: readonly Sampler) nothing {
+        binding: C.SDL_GPUTextureSamplerBinding = C.SDL_GPUTextureSamplerBinding {
+            texture = ref texture.raw()
+            sampler = ref sampler.raw()
+        }
+        C.SDL_BindGPUComputeSamplers(ref self.handle, slot.to_uint32_wrapping(), ref binding, 1)
+    }
+
+    /// Binds read-only storage texture `slot`
+    /// (`SDL_BindGPUComputeStorageTextures`).
+    bind_storage_texture: function (self, slot: Int, texture: readonly Texture) nothing {
+        pointer: CPointer[C.SDL_GPUTexture] = CPointer[C.SDL_GPUTexture].new(ref texture.raw())
+        C.SDL_BindGPUComputeStorageTextures(ref self.handle, slot.to_uint32_wrapping(), ref pointer, 1)
+    }
+
+    /// Binds read-only storage buffer `slot`
+    /// (`SDL_BindGPUComputeStorageBuffers`).
+    bind_storage_buffer: function (self, slot: Int, buffer: readonly Buffer) nothing {
+        pointer: CPointer[C.SDL_GPUBuffer] = CPointer[C.SDL_GPUBuffer].new(ref buffer.raw())
+        C.SDL_BindGPUComputeStorageBuffers(ref self.handle, slot.to_uint32_wrapping(), ref pointer, 1)
+    }
+
+    /// Runs `x` by `y` by `z` thread groups of the bound pipeline
+    /// (`SDL_DispatchGPUCompute`).
+    dispatch: function (self, x: Int, y: Int, z: Int) nothing {
+        C.SDL_DispatchGPUCompute(ref self.handle, x.to_uint32_wrapping(), y.to_uint32_wrapping(), z.to_uint32_wrapping())
+    }
+
+    /// The `SDL_GPUComputePass`, for a call to SDL itself: the escape hatch
+    /// to SDL's own API. It stays valid until the pass ends.
+    raw: function (self: readonly ComputePass) ref C.SDL_GPUComputePass =>
+        ref self.handle as ref unknown as ref C.SDL_GPUComputePass
+
+    @on_drop: function (self) nothing {
+        @panic("a compute pass was dropped without `CommandBuffer.end_compute_pass`")
+    }
+}

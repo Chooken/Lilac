@@ -147,7 +147,7 @@ BufferedReader: structure {
     /// A reader over this buffer: buffered bytes first, then the inner
     /// reader. It holds the buffer's address, so keep the buffer where it
     /// lies while the reader is in use.
-    reader: function (self) Reader => Reader.over[BufferedReader](
+    reader: function (self: ref BufferedReader) Reader => Reader.over[BufferedReader](
         ref self,
         ref buffered_reader_table
     )
@@ -197,7 +197,7 @@ BufferedReader: structure {
     private {
 
         /// The whole buffer, read into or not.
-        buffer_view: function (self) UnsafeSlice[Byte] => UnsafeSlice[Byte].new(ref @array_at(ref self.buffer, 0x0), @array_len(self.buffer))
+        buffer_view: function (self) UnsafeSlice[Byte] => UnsafeSlice[Byte].new(ref @array_at(ref self.buffer, 0x0) as ref unknown as ref Byte, @array_len(self.buffer))
 
         /// The inner reader's `read`, as a table result.
         direct_read: function (self, into: UnsafeSlice[Byte]) result: Result[Int, Error] {

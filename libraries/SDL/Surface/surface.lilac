@@ -1,0 +1,94 @@
+using Standard
+using Standard.C
+
+private {
+    /// The one owner of an `SDL_Surface`, destroyed with the last
+    /// `Surface` copy.
+    SurfaceContainer: structure {
+        handle: ref C.SDL_Surface
+
+        @on_drop: function (self) nothing {
+            C.SDL_DestroySurface(ref self.handle)
+        }
+    }
+}
+
+/// A picture in main memory (`SDL_Surface`), with pixels of its own.
+/// Copying one shares it.
+///
+/// ```
+/// surface: Surface = Surface.new(384, 216, PixelFormat.RGBA32) else -> error: Error { ... }
+/// surface.write_pixels[Uint32](pixels) else -> error: Error { ... }
+/// surface.save_bmp("frame.bmp") else -> error: Error { ... }
+/// ```
+Surface: structure {
+
+    private {
+        container: Shared[SurfaceContainer]
+        width: Int
+        height: Int
+        format: PixelFormat
+    }
+
+    /// A `width` by `height` surface of `format` (`SDL_CreateSurface`).
+    new: function (width: Int, height: Int, format: PixelFormat) surface: Surface else error: Error {
+        w: Int32 = width.to_int32() else {
+            error = Error.new($"a surface {width} wide is wider than SDL can make")
+            fail
+        }
+        h: Int32 = height.to_int32() else {
+            error = Error.new($"a surface {height} high is higher than SDL can make")
+            fail
+        }
+        handle: CPointer[C.SDL_Surface] = CPointer[C.SDL_Surface].new(ref C.SDL_CreateSurface(w, h, @tag(format)))
+        if handle.is_null() {
+            error = Error.current()
+            fail
+        }
+        surface = Surface {
+            container = Shared[SurfaceContainer].new(SurfaceContainer { handle = ref handle.address })
+            width = width
+            height = height
+            format = format
+        }
+    }
+
+    get_width: function (self: readonly Surface) Int => self.width
+    get_height: function (self: readonly Surface) Int => self.height
+    get_format: function (self: readonly Surface) PixelFormat => self.format
+
+    /// Copies every pixel in, row after row from the top, as tightly
+    /// packed `T`s; fails when `pixels` holds fewer bytes than the
+    /// surface does.
+    write_pixels[T]: function (self: readonly Surface, pixels: UnsafeSlice[T]) nothing else error: Error {
+        row: Int = self.width * self.format.bytes_per_pixel()
+        if pixels.get_count() * @size_of(T) < row * self.height {
+            error = Error.new($"{pixels.get_count() * @size_of(T)} bytes are fewer than a {self.width} by {self.height} surface holds")
+            fail
+        }
+        surface: ref C.SDL_Surface = ref self.raw()
+        pitch: Int = surface.pitch as Int
+        y: Int = 0
+        loop if y < self.height {
+            to: ref unknown = @ptr_add(surface.pixels, (y * pitch).to_uint_wrapping() as @bit_native)
+            from: ref unknown = @ptr_add(ref pixels.base() as ref unknown, (y * row).to_uint_wrapping() as @bit_native)
+            @memcpy(to, from, row.to_uint_wrapping() as @bit_native)
+            y += 1
+        }
+    }
+
+    /// Saves it as a BMP file at `path` (`SDL_SaveBMP`).
+    save_bmp: function (self: readonly Surface, path: Format) nothing else error: Error {
+        text: String = String.new(path)
+        c_path: CString = text
+        if not C.SDL_SaveBMP(ref self.raw(), c_path) {
+            error = Error.current()
+            fail
+        }
+    }
+
+    /// The `SDL_Surface`, for a call to SDL itself: the escape hatch to
+    /// SDL's own API. It stays valid while this `Surface` lives.
+    raw: function (self: readonly Surface) ref C.SDL_Surface =>
+        ref self.container.read().handle as ref unknown as ref C.SDL_Surface
+}

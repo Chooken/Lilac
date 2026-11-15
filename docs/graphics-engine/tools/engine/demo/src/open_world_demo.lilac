@@ -1,0 +1,272 @@
+//# uses
+using Waffle.Math
+using Standard
+using Standard.C
+using Standard.Collections
+using Standard.Hash
+using Standard.Io
+using Waffle
+using Waffle.Shaders
+using Waffle.Curves
+using Waffle.Render
+using Waffle.World
+
+//# props
+/// The props book: what every chunk's instances can name. It never unloads.
+Props: structure {
+    book: ShapeBook
+    blade: Uint32
+    lamp: Uint32
+    trunk: Uint32
+    clump: Uint32
+    wall: Uint32
+    wall_side: Uint32
+    far_hills: Uint32
+    middle_hills: Uint32
+
+    build: function () props: Props {
+        book: ShapeBook = ShapeBook.in_atlas(WORLD_ATLAS_W, WORLD_ATLAS_H, PROPS_ROOM_W, PROPS_ROOM_H)
+        smooth: NormalStyle { profile = .Round, radius = 4.0, strength = 1.0, noise_scale = 1.0, noise_strength = 0.0 }
+        stone: NormalStyle { profile = .Bevel, radius = 6.0, strength = 0.8, noise_scale = 0.12, noise_strength = 0.8 }
+        soft: NormalStyle { profile = .Round, radius = 14.0, strength = 0.5, noise_scale = 0.05, noise_strength = 0.5 }
+
+        first: Int = book.mark()
+        book.quad(Vector2.new(-1.4, 0.0), Vector2.new(-0.6, -7.0), Vector2.new(1.6, -14.0))
+        book.quad(Vector2.new(1.6, -14.0), Vector2.new(1.4, -6.0), Vector2.new(1.4, 0.0))
+        book.line(Vector2.new(1.4, 0.0), Vector2.new(-1.4, 0.0))
+        blade: Uint32 = book.finish(first, 4, 4.0, smooth)
+
+        first = book.mark()
+        book.circle(Vector2.new(0.0, 0.0), 6.0, 1.0)
+        lamp: Uint32 = book.finish(first, 4, 2.0, smooth)
+
+        first = book.mark()
+        book.rectangle(Vector2.new(-30.0, -60.0), Vector2.new(10.0, 80.0))
+        wall: Uint32 = book.finish(first, 4, 1.0, stone)
+
+        first = book.mark()
+        book.rectangle(Vector2.new(0.0, -60.0), Vector2.new(120.0, 80.0))
+        wall_side: Uint32 = book.finish(first, 4, 1.0, stone)
+
+        first = book.mark()
+        book.quad(Vector2.new(-8.0, 2.0), Vector2.new(-3.0, -22.0), Vector2.new(-4.0, -50.0))
+        book.quad(Vector2.new(-4.0, -50.0), Vector2.new(-8.0, -70.0), Vector2.new(-26.0, -86.0))
+        book.line(Vector2.new(-26.0, -86.0), Vector2.new(-22.0, -90.0))
+        book.quad(Vector2.new(-22.0, -90.0), Vector2.new(-6.0, -72.0), Vector2.new(0.0, -60.0))
+        book.quad(Vector2.new(0.0, -60.0), Vector2.new(8.0, -76.0), Vector2.new(20.0, -92.0))
+        book.line(Vector2.new(20.0, -92.0), Vector2.new(24.0, -88.0))
+        book.quad(Vector2.new(24.0, -88.0), Vector2.new(8.0, -70.0), Vector2.new(5.0, -48.0))
+        book.quad(Vector2.new(5.0, -48.0), Vector2.new(4.0, -22.0), Vector2.new(9.0, 2.0))
+        book.line(Vector2.new(9.0, 2.0), Vector2.new(-8.0, 2.0))
+        trunk: Uint32 = book.finish(first, 12, 1.0, NormalStyle { profile = .Round, radius = 6.0, strength = 1.0, noise_scale = 0.3, noise_strength = 0.6 })
+
+        first = book.mark()
+        book.scallop(Vector2.new(0.0, 0.0), 26.0, 11, 0.28)
+        clump: Uint32 = book.finish(first, 12, 1.0, NormalStyle { profile = .Round, radius = 26.0, strength = 1.1, noise_scale = 0.22, noise_strength = 1.0 })
+
+        first = book.mark()
+        book.ridge(-3000.0, 12000.0, 64.0, 400.0, ref far_hills_y)
+        far_hills: Uint32 = book.finish(first, 24, 0.1, soft)
+
+        first = book.mark()
+        book.ridge(-3000.0, 12000.0, 48.0, 400.0, ref middle_hills_y)
+        middle_hills: Uint32 = book.finish(first, 24, 0.1, soft)
+
+        props = Props {
+            book = book
+            blade = blade
+            lamp = lamp
+            trunk = trunk
+            clump = clump
+            wall = wall
+            wall_side = wall_side
+            far_hills = far_hills
+            middle_hills = middle_hills
+        }
+    }
+
+    /// The layers drawn wherever the camera goes.
+    backdrops: function (self: readonly Props) items: List[InstanceData] {
+        items = List[InstanceData].new()
+        far: InstanceData = self.book.instance(self.far_hills, MATERIAL_DISTANT, 0, rgb(0.30, 0.38, 0.50))
+        far.z0 = 900.0
+        items.add(far)
+        middle: InstanceData = self.book.instance(self.middle_hills, MATERIAL_DISTANT, 0, rgb(0.24, 0.34, 0.30))
+        middle.z0 = 320.0
+        items.add(middle)
+    }
+}
+
+//# generator
+/// A `ChunkSource` that makes the world up: the same function of the key
+/// every time. A shipped game cooks these to files with `ChunkFiles`.
+TestWorld: structure {
+    props: ref Props
+    clutter: Clutter
+
+    /// Terrain sample spacing: multiples of it are shared by every chunk,
+    /// so two neighbours cut the very same curves.
+    STEP: Float32 => 16.0
+
+    load: function (self, key: ChunkKey) chunk: ChunkData {
+        box: Rect = key.box()
+        book: ShapeBook = ShapeBook.in_atlas(WORLD_ATLAS_W, WORLD_ATLAS_H, CELL_SIZE, CELL_SIZE)
+
+        // The whole ground past the chunk's edges, then the part inside.
+        left: Float32 = ((box.low.x - 64.0) / STEP).floor() * STEP
+        right: Float32 = ((box.high.x + 64.0) / STEP).ceil() * STEP
+        whole_first: Int = book.mark()
+        book.ridge(left, right, STEP, box.high.y + 256.0, ref terrain_y)
+        whole_count: Int = book.mark() - whole_first
+        first: Int = book.mark()
+        clip_into(ref book, whole_first, whole_count, box)
+        count: Int = book.mark() - first
+        if count == 0 as Int {
+            chunk = ChunkData.empty(key, book)
+            return
+        }
+        rough: NormalStyle { profile = .Round, radius = 10.0, strength = 0.9, noise_scale = 0.09, noise_strength = 1.6 }
+        terrain: Uint32 = book.finish_within(first, 32, 1.0, rough, box.low, box.high)
+        book.bake_from(whole_first, whole_count)
+
+        chunk = ChunkData.empty(key, book)
+        ground: InstanceData = chunk.book.instance(terrain, MATERIAL_SOIL, FLAG_OCCLUDER, rgb(0.40, 0.30, 0.22))
+        ground.shape = terrain + LOCAL_SHAPE
+        chunk.instances.add(ground)
+        chunk.occluder_count = 1
+
+        // Only the chunk that holds the surface gets anything standing on it.
+        middle: Float32 = (box.low.x + box.high.x) * 0.5
+        if box.contains(Vector2.new(middle, terrain_y(middle))) {
+            self.furnish(ref chunk, box)
+            self.clutter.scatter(self.props.book, key, box, chunk.book.curves, first, count, ref chunk.instances)
+        }
+    }
+
+    private {
+        //# furnish
+        /// Lamps and trees, placed by a generator seeded from the chunk.
+        furnish: function (self, chunk: ref ChunkData, box: Rect) nothing {
+            key_bytes: UnsafeSlice[Byte] = UnsafeSlice[Byte].new(ref chunk.key as ref unknown as ref Byte, (@size_of(ChunkKey) as Uint).to_int_wrapping())
+            random: Random = Random.of((Wyhash.hash(0x51, key_bytes) as Uint64).to_uint32_wrapping())
+            props: readonly Props = ref self.props
+
+            lamp_x: Float32 = random.between(box.low.x + 40.0, box.high.x - 40.0)
+            lamp: InstanceData = props.book.instance(props.lamp, MATERIAL_LAMP, FLAG_OCCLUDER, rgb(1.0, random.between(0.4, 0.8), 0.25))
+            lamp.translate = Vector2.new(lamp_x, terrain_y(lamp_x) - 34.0)
+            chunk.instances.add(lamp)
+            chunk.occluder_count = chunk.instances.get_count()
+
+            foot_x: Float32 = random.between(box.low.x + 60.0, box.high.x - 60.0)
+            foot: Vector2 = Vector2.new(foot_x, terrain_y(foot_x))
+            bark: InstanceData = props.book.instance(props.trunk, MATERIAL_BARK, 0, rgb(0.42, 0.28, 0.18))
+            bark.translate = foot
+            bark.z0 = -2.0
+            chunk.instances.add(bark)
+            leaves: Vector4 = rgb(0.30, 0.52, 0.16)
+            chunk.instances.add(leaf_clump(props.book, props.clump, foot + Vector2.new(-44.0, -86.0), 0.70, -1.0, leaves))
+            chunk.instances.add(leaf_clump(props.book, props.clump, foot + Vector2.new(46.0, -92.0), 0.75, -1.0, leaves))
+            chunk.instances.add(leaf_clump(props.book, props.clump, foot + Vector2.new(-26.0, -112.0), 1.0, -5.0, leaves))
+            chunk.instances.add(leaf_clump(props.book, props.clump, foot + Vector2.new(26.0, -118.0), 1.05, -6.0, leaves))
+            chunk.instances.add(leaf_clump(props.book, props.clump, foot + Vector2.new(0.0, -140.0), 1.0, -8.0, leaves))
+        }
+    }
+}
+
+//# rules
+grass_rule: function (props: readonly Props) ScatterRule => ScatterRule {
+    shape = props.blade
+    material = MATERIAL_LEAF
+    spacing = 3.0
+    chance = 0.8
+    max_slope = 0.6
+    scale_low = 0.6
+    scale_high = 1.3
+    lean = 0.35
+    z_low = -18.0
+    z_high = 4.0
+    sink = 1.5
+    color_low = rgb(0.20, 0.42, 0.12)
+    color_high = rgb(0.35, 0.60, 0.22)
+}
+
+//# run
+/// Flies across the world as fast as a game ever would, and reports every
+/// frame's cost and any chunk that was not there when it was needed.
+run_open_world: function (painted: Bool, low_power: Bool) nothing {
+    engine: Engine = Engine.start(EngineSettings { title = String.new("Lilac engine"), low_power = low_power, scale = 1, windowed = false })
+    props: Props = Props.build()
+    clutter: Clutter = Clutter.new(0xC0FFEE)
+    clutter.rules.add(grass_rule(props))
+    clutter.keep_clear.add(Rect { low = Vector2.new(29.0, 0.0), high = Vector2.new(251.0, 400.0) })
+    source: TestWorld = TestWorld { props = ref props, clutter = clutter }
+    world: World = World.create(engine.tools, props.book, props.backdrops(), material_table(painted), ChunkSource.of[TestWorld](ref source), 2)
+    lighting: Lighting = Lighting.daytime(if painted then Style.PAINTED else Style.REALISTIC)
+    water: WaterBody = pond(painted)
+    profiler: Profiler = Profiler.new(1)
+
+    // Settle: everything around the start is loaded before the flight.
+    camera: Vector2 = Vector2.new(-200.0, 40.0)
+    settle: Int = 0
+    loop if settle < 240 {
+        frame: Frame = engine.begin(ref world.scene)
+        world.update(ref frame, camera, Vector2.new(0.0, 0.0))
+        profiler.finish(@move(frame))
+        Standard.Os.yield_thread()
+        settle += 1
+    }
+    world.take_upload_count()
+
+    // The flight: 8 world units a frame, a chunk every sixty frames at 60 Hz.
+    frames: Int = 0
+    holes: Int = 0
+    upload_frames: Int = 0
+    total_with_upload: Float64 = 0.0
+    total_without_upload: Float64 = 0.0
+    worst_with_upload: Float64 = 0.0
+    worst_without_upload: Float64 = 0.0
+    speed: Float32 = 8.0
+    loop if frames < 800 {
+        frame: Frame = engine.begin(ref world.scene)
+        velocity: Vector2 = Vector2.new(speed * 60.0, 0.0)
+        world.update(ref frame, camera, velocity)
+        holes += world.holes_in_view(camera)
+        engine.renderer.render(ref frame, View.at(camera, 1.0), lighting, water)
+        cost: Float64 = profiler.finish(@move(frame))
+        uploaded: Int = world.take_upload_count()
+        if uploaded > 0 {
+            upload_frames += 1
+            total_with_upload += cost
+            worst_with_upload = worst_with_upload.max(cost)
+        } else {
+            total_without_upload += cost
+            worst_without_upload = worst_without_upload.max(cost)
+        }
+        camera.x += speed
+        frames += 1
+    }
+    without: Float64 = total_without_upload / (frames - upload_frames).to_float64_rounded()
+    with: Float64 = total_with_upload / upload_frames.to_float64_rounded()
+    print_line($"open world: {frames} frames, {upload_frames} with a chunk upload, {holes} holes in view")
+    print_line($"  frames without an upload: mean {without.fixed(2)} ms, worst {worst_without_upload.fixed(2)} ms")
+    print_line($"  frames with an upload: mean {with.fixed(2)} ms, worst {worst_with_upload.fixed(2)} ms")
+
+    // Across a seam between chunks: the picture must not show it.
+    camera = Vector2.new(480.0, 40.0)
+    let_settle: Int = 0
+    loop if let_settle < 60 {
+        frame: Frame = engine.begin(ref world.scene)
+        world.update(ref frame, camera, Vector2.new(0.0, 0.0))
+        engine.renderer.render(ref frame, View.at(camera, 1.0), lighting, water)
+        profiler.finish(@move(frame))
+        let_settle += 1
+    }
+    frame: Frame = engine.begin(ref world.scene)
+    world.update(ref frame, camera, Vector2.new(0.0, 0.0))
+    engine.renderer.render(ref frame, View.at(camera, 1.0), lighting, water)
+    back: Readback = frame.read_back(engine.renderer.picture())
+    @move(frame).submit()
+    back.wait().save("seam.bmp") else -> error: String {
+        @panic(error)
+    }
+}

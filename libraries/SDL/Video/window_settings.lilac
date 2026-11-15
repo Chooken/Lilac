@@ -1,0 +1,75 @@
+using Standard
+
+/// How `Window.new` opens a window: its title, its size in screen
+/// coordinates and its flags. `new` gives a fixed-size window that shows
+/// at once; the `with_*` builders change the rest.
+///
+/// ```
+/// settings: WindowSettings = WindowSettings.new("Waffle", 1536, 864).resizable()
+/// ```
+WindowSettings: structure {
+    title: String
+    width: Int
+    height: Int
+    /// Whether the player may resize it.
+    is_resizable: Bool
+    /// Whether it covers the whole display.
+    is_fullscreen: Bool
+    /// Whether it starts hidden.
+    is_hidden: Bool
+    /// Whether its pixels are the display's own on a high-density screen.
+    is_high_pixel_density: Bool
+
+    new: function (title: Format, width: Int, height: Int) settings: WindowSettings {
+        settings = WindowSettings {
+            title = String.new(title)
+            width = width
+            height = height
+            is_resizable = false
+            is_fullscreen = false
+            is_hidden = false
+            is_high_pixel_density = false
+        }
+    }
+
+    /// The same, resizable.
+    resizable: function (self: WindowSettings) settings: WindowSettings {
+        settings = self
+        settings.is_resizable = true
+    }
+
+    /// The same, covering the whole display.
+    fullscreen: function (self: WindowSettings) settings: WindowSettings {
+        settings = self
+        settings.is_fullscreen = true
+    }
+
+    /// The same, hidden until shown.
+    hidden: function (self: WindowSettings) settings: WindowSettings {
+        settings = self
+        settings.is_hidden = true
+    }
+
+    /// The same, with the display's own pixels on a high-density screen.
+    high_pixel_density: function (self: WindowSettings) settings: WindowSettings {
+        settings = self
+        settings.is_high_pixel_density = true
+    }
+
+    /// The `SDL_WindowFlags` these settings ask for.
+    flags: function (self: readonly WindowSettings) flags: C.SDL_WindowFlags {
+        flags = 0x0
+        if self.is_resizable {
+            flags = flags.union(C.SDL_WINDOW_RESIZABLE)
+        }
+        if self.is_fullscreen {
+            flags = flags.union(C.SDL_WINDOW_FULLSCREEN)
+        }
+        if self.is_hidden {
+            flags = flags.union(C.SDL_WINDOW_HIDDEN)
+        }
+        if self.is_high_pixel_density {
+            flags = flags.union(C.SDL_WINDOW_HIGH_PIXEL_DENSITY)
+        }
+    }
+}

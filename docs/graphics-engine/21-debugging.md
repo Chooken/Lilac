@@ -12,9 +12,11 @@ Run them all with:
 lilac test
 ```
 
-That's 23 tests at this point. They cover the board's rules, SVG parsing, clipping,
-chunk files, relocating chunks into slots, clutter placement, worker threads, and audio
-filter maths. Clipping and clutter are the kind of code where a mistake is invisible until
+That's 30 tests in the finished engine. They cover compiling every shader for both
+targets and the slot plans, input, the board's rules, SVG parsing, clipping, chunk
+files, relocating chunks into slots, clutter placement, worker threads, and audio
+filter maths. Under `lilac test`, `ShaderSettings` is strict, so a test that misuses a
+shader fails instead of printing a message and carrying on. Clipping and clutter are the kind of code where a mistake is invisible until
 a player walks across one specific spot, and tests are the only sensible defence.
 
 ## Timing a pass
@@ -24,11 +26,10 @@ crude method works well, though. Record one pass many times into a command buffe
 it, wait, and divide. `render_only` is why the renderer can do it.
 
 ```lilac
-// file: src/Render/profiler.lilac
+// file: src/Waffle/Render/profiler.lilac
+using Waffle.Math
 using Standard
 using Standard.Io
-using SDL.C
-using Gpu
 
 /// SDL_GPU has no timestamp queries, so a pass is timed by running only it,
 /// many times, in one command buffer, and waiting for the GPU.
@@ -38,33 +39,34 @@ Profiler: structure {
 
     new: function (iterations: Int) Profiler => Profiler {
         iterations = iterations
-        frequency = SDL_GetPerformanceFrequency()
+        frequency = SDL.Time.performance_frequency()
     }
 
     /// Milliseconds since the performance counter read `before`.
     since: function (self: Profiler, before: Uint64) Float64 =>
-        (SDL_GetPerformanceCounter() - before).to_float64_rounded() * 1000.0 / self.frequency.to_float64_rounded()
+        (SDL.Time.performance_counter() - before).to_float64_rounded() * 1000.0 / self.frequency.to_float64_rounded()
 
-    /// Submits `cmd`, waits, and says how long each of the iterations took.
-    finish: function (self: Profiler, device: ref SDL_GPUDevice, cmd: ref SDL_GPUCommandBuffer) each: Float64 {
-        before: Uint64 = SDL_GetPerformanceCounter()
-        wait_for(ref device, ref SDL_SubmitGPUCommandBufferAndAcquireFence(ref cmd))
+    /// Submits `frame`, waits, and says how long each of the iterations took.
+    finish: function (self: Profiler, frame: Frame) each: Float64 {
+        before: Uint64 = SDL.Time.performance_counter()
+        frame.finish()
         each = self.since(before) / self.iterations.to_float64_rounded()
     }
 
     /// Prints each enabled pass's cost. A whole frame must have run first,
     /// so that every pass finds what it reads on the board.
-    measure_passes: function (self: Profiler, renderer: ref Renderer, tools: Tools, view: View, lighting: Lighting, water: WaterBody, scene: ref SceneBuffers) nothing {
+    measure_passes: function (self: Profiler, engine: ref Engine, view: View, lighting: Lighting, water: WaterBody, scene: ref SceneBuffers) nothing {
+        renderer: ref Renderer = ref engine.renderer
         pass: Int = 0
         loop if pass < renderer.pass_count() {
             if renderer.is_enabled(pass) {
-                cmd: ref SDL_GPUCommandBuffer = ref SDL_AcquireGPUCommandBuffer(ref tools.device)
+                frame: Frame = engine.begin(ref scene)
                 i: Int = 0
                 loop if i < self.iterations {
-                    renderer.render_only(pass, ref cmd, tools, view, lighting, water, ref scene)
+                    renderer.render_only(pass, ref frame, view, lighting, water)
                     i += 1
                 }
-                print_line($"  {renderer.pass_name(pass)}: {self.finish(ref tools.device, ref cmd).fixed(2)} ms")
+                print_line($"  {renderer.pass_name(pass)}: {self.finish(@move(frame)).fixed(2)} ms")
             }
             pass += 1
         }
@@ -75,8 +77,8 @@ Profiler: structure {
 There are three things to know when you read the numbers.
 
 **The clock starts at the submit**, so what you get is the GPU's work and not the time
-it took to record it. Recording is far slower in Debug: 65 by-name calls take 1,187 µs
-there and 4.3 µs in Release. Read a pass's cost in either build, but judge a frame rate
+it took to record it. Recording is far slower in Debug, where every by-name call is
+checked code with no optimisation, than in Release. Read a pass's cost in either build, but judge a frame rate
 only in Release.
 
 **Use enough iterations.** A submit and a fence wait have a fixed cost of their own, and
@@ -94,9 +96,9 @@ in the list, you can show anything you like:
 ```lilac
 run: function (self, frame: ref Frame) nothing {
     // A temporary debug pass: show the sun's visibility in place of the picture.
-    self.program.texture("input", frame.board.texture("sun"), ref frame.tools.nearest)
+    self.program.texture("input", frame.board.texture("sun"))
     self.program.image("output", self.output)
-    self.program.dispatch(ref frame.cmd, self.output.width, self.output.height)
+    frame.dispatch(ref self.program, self.output.get_width(), self.output.get_height(), 1)
     frame.board.publish("final", self.output)
 }
 ```
@@ -123,8 +125,13 @@ its bindings. Attach it before anything else when a pass is outright black.
 not available on the machine used for this guide, which means a misuse that happens to
 work on these drivers may remain. Run with them on before you ship.
 
-**Debug names.** `SDL_SetGPUTextureName` and `SDL_PushGPUDebugGroup` make RenderDoc's
-output readable. `SDL_SetLogPriority` turns up SDL's own messages.
+**Debug names.** Inside Waffle, `SDL.GPU.CommandBuffer.push_debug_group` and
+`pop_debug_group` name a stretch of work, which makes RenderDoc's output readable.
+
+**Counting passes.** `frame.pass_count()` says how many SDL passes the frame began. On
+a tiled GPU, each costs a store and a load of its targets, so a number that grows when
+you add a draw is worth a look: draws on the same `DrawTargets` share one pass, and a
+draw on other targets, or a dispatch, between two of them splits it.
 
 ## A field guide to wrong pictures
 
@@ -144,7 +151,7 @@ design is most likely to produce.
 | A hairline across a clipped chunk | Two rows of caps a tiny distance apart weren't merged |
 | A panic when a slot is reused | An evicted slot's `occluders` wasn't reset |
 | A bright rim along chunk borders | Normals baked from the clipped outline instead of the padded one |
-| Reloaded shader says "no texture called X" | The pass and shader disagree on a name: fix either one |
+| A shader says "has no `X`; did you mean `Y`?" | The pass and shader disagree on a name: fix either one |
 | `entry point not found` from SDL | Slang names every SPIR-V entry point `main`, and Metal's keep their source name |
 
 Notice what isn't in the table: a value landing in the wrong field, or a resource bound to
@@ -169,6 +176,7 @@ Every one of these stopped a build of this engine at least once.
 | A `match` used as a value needs an `else` | Add one, even when every variant is named |
 | `ref` of a call's by-value result is `E010` | A `readonly` parameter takes the value bare, or name it first |
 | `ref self.field` through a `readonly` self is `E082` | Read it, or make the method take bare `self` |
+| `ref self.field` through a bare `self` given to a `ref` parameter is `E084` | Declare the parameter `lent` if it keeps nothing, else the method `self: ref T` |
 | `readonly` isn't allowed on an ordinary structure field | Use a `ref` |
 | A multi-line call needs commas | Only structure literals are separated by newlines |
 | `@compile_error` has to sit in an arm that's decided at compile time | Put it under a test like `@is_same(T, U)` |

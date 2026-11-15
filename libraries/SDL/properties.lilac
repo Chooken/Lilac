@@ -1,0 +1,67 @@
+using Standard
+using Standard.C
+
+/// A group of SDL properties: named values a creation call reads its
+/// extra options from (`SDL_CreateProperties`). It is destroyed when
+/// dropped, and cannot be copied.
+///
+/// ```
+/// properties: Properties = Properties.new() else -> error: Error { ... }
+/// properties.set_bool(C.SDL_PROP_GPU_DEVICE_CREATE_DEBUGMODE_BOOLEAN, true) else -> error: Error { ... }
+/// ```
+Properties: structure {
+
+    private {
+        id: C.SDL_PropertiesID
+    }
+
+    /// An empty group.
+    new: function () properties: Properties else error: Error {
+        id: C.SDL_PropertiesID = C.SDL_CreateProperties()
+        if id == 0 as Uint32 {
+            error = Error.current()
+            fail
+        }
+        properties = Properties { id = id }
+    }
+
+    /// Sets the true-or-false property `name`.
+    set_bool: function (self, name: CString, value: Bool) nothing else error: Error {
+        if not C.SDL_SetBooleanProperty(self.id, name, value) {
+            error = Error.current()
+            fail
+        }
+    }
+
+    /// Sets the integer property `name`.
+    set_number: function (self, name: CString, value: Int64) nothing else error: Error {
+        if not C.SDL_SetNumberProperty(self.id, name, value) {
+            error = Error.current()
+            fail
+        }
+    }
+
+    /// Sets the floating-point property `name`.
+    set_float: function (self, name: CString, value: Float32) nothing else error: Error {
+        if not C.SDL_SetFloatProperty(self.id, name, value) {
+            error = Error.current()
+            fail
+        }
+    }
+
+    /// Sets the text property `name`. SDL copies the text.
+    set_string: function (self, name: CString, value: CString) nothing else error: Error {
+        if not C.SDL_SetStringProperty(self.id, name, value) {
+            error = Error.current()
+            fail
+        }
+    }
+
+    /// The group's SDL id, for a call that takes one. The escape hatch to
+    /// SDL's own API: the id stays valid while this group lives.
+    raw: function (self: readonly Properties) C.SDL_PropertiesID => self.id
+
+    @on_drop: function (self) nothing {
+        C.SDL_DestroyProperties(self.id)
+    }
+}

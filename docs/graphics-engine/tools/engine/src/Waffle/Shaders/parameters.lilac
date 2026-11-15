@@ -1,0 +1,721 @@
+//# parameters
+using Standard
+using Standard.Collections
+using Waffle.Math
+
+private {
+    /// What is bound to one of a shader's resources.
+    Bound: either {
+        Nothing
+        Texture: BoundTexture
+        Buffer: SDL.GPU.Buffer
+    }
+}
+
+private {
+    /// A bound texture, and the layer a compute shader writes of a layered one.
+    BoundTexture: structure {
+        texture: SDL.GPU.Texture
+        layer: Int
+    }
+}
+
+/// One use of a `Shader`: the values and bindings for its dispatches or
+/// draws, set by name as `glUniform` sets them. A value stays set until it
+/// is changed. A pass that runs one shader twice with different values
+/// keeps two.
+///
+/// ```
+/// fog: ShaderParameters = ShaderParameters.new(ref library, "Fog")
+/// fog.set_float("density", 0.0009)
+/// fog.texture("color", color)
+/// fog.image("output", output)
+/// fog.dispatch(ref cmd, output.get_width(), output.get_height(), 1)
+/// ```
+///
+/// A mistake (an unknown name, a value of the wrong type, a resource never
+/// bound) is reported once per shader and name, and a dispatch or draw it
+/// spoils is skipped; with `ShaderSettings.strict` it panics.
+ShaderParameters: structure {
+    private {
+        shader: Shader
+        /// What runs in its place while it is broken.
+        error_compute: Optional[Shader]
+        error_graphics: Optional[Shader]
+        /// The layout these values are laid out for: the shader's, until it
+        /// reloads.
+        layout: ShaderLayout
+        generation: Int
+        uniforms: List[Byte]
+        is_set: List[Bool]
+        bound: List[Bound]
+        /// The Lilac element type each buffer was last checked against.
+        checked: List[@bit_native]
+        /// Textures bound to be written while the shader is broken: the
+        /// error shader paints them magenta.
+        loose_images: List[SDL.GPU.Texture]
+        /// Every property has a value and every resource a binding.
+        ready: Bool
+    }
+
+    /// Values for `library`'s shader `name`, loading it the first time.
+    new: function (library: ref ShaderLibrary, name: readonly String) parameters: ShaderParameters {
+        parameters = ShaderParameters {
+            shader = library.load(name)
+            error_compute = library.error_shader(true)
+            error_graphics = library.error_shader(false)
+            layout = ShaderLayout.new()
+            generation = -1
+            uniforms = List[Byte].new()
+            is_set = List[Bool].new()
+            bound = List[Bound].new()
+            checked = List[@bit_native].new()
+            loose_images = List[SDL.GPU.Texture].new()
+            ready = false
+        }
+        parameters.refresh()
+    }
+
+    /// The shader these are for.
+    get_shader: function (self: readonly ShaderParameters) readonly Shader => ref self.shader
+
+    //# values
+    set_float: function (self, name: String, value: Float32) nothing {
+        self.write[Float32](name, value, false, 0)
+    }
+
+    set_int: function (self, name: String, value: Int32) nothing {
+        self.write[Int32](name, value, false, 0)
+    }
+
+    set_uint: function (self, name: String, value: Uint32) nothing {
+        self.write[Uint32](name, value, false, 0)
+    }
+
+    set_vector2: function (self, name: String, value: Vector2) nothing {
+        self.write[Vector2](name, value, false, 0)
+    }
+
+    set_vector3: function (self, name: String, value: Vector3) nothing {
+        self.write[Vector3](name, value, false, 0)
+    }
+
+    set_vector4: function (self, name: String, value: Vector4) nothing {
+        self.write[Vector4](name, value, false, 0)
+    }
+
+    set_vector2_int: function (self, name: String, value: Vector2Int) nothing {
+        self.write[Vector2Int](name, value, false, 0)
+    }
+
+    set_vector3_int: function (self, name: String, value: Vector3Int) nothing {
+        self.write[Vector3Int](name, value, false, 0)
+    }
+
+    set_vector4_int: function (self, name: String, value: Vector4Int) nothing {
+        self.write[Vector4Int](name, value, false, 0)
+    }
+
+    set_vector2_uint: function (self, name: String, value: Vector2Uint) nothing {
+        self.write[Vector2Uint](name, value, false, 0)
+    }
+
+    set_vector3_uint: function (self, name: String, value: Vector3Uint) nothing {
+        self.write[Vector3Uint](name, value, false, 0)
+    }
+
+    set_vector4_uint: function (self, name: String, value: Vector4Uint) nothing {
+        self.write[Vector4Uint](name, value, false, 0)
+    }
+
+    /// Sets a property of any of the shapes above.
+    set[T]: function (self, name: String, value: T) nothing {
+        self.write[T](name, value, false, 0)
+    }
+
+    /// Sets element `index` of an array property.
+    set_at[T]: function (self, name: String, index: Int, value: T) nothing {
+        self.write[T](name, value, true, index)
+    }
+
+    //# resources
+    /// Binds `texture` to a `Sampler2D` (or array, or 3D). The sampler
+    /// comes from the declaration's attributes.
+    texture: function (self, name: String, texture: readonly Texture) nothing {
+        self.refresh()
+        if self.shader.is_broken() {
+            return
+        }
+        r: Int = self.find_resource(name, .Sampled) else {
+            return
+        }
+        resource: readonly Resource = ref self.layout.resources.read(r)
+        if resource.kind != texture.get_kind() {
+            self.report($"`{name}` is declared {kind_text(resource.kind)}, and this texture is {kind_text(texture.get_kind())}")
+            return
+        }
+        self.bound.get(r) = .Texture(BoundTexture { texture = texture.gpu(), layer = 0 })
+    }
+
+    /// Binds a texture a compute shader writes (an `RWTexture2D`).
+    image: function (self, name: String, texture: readonly Texture) nothing {
+        self.image_layer(name, texture, 0)
+    }
+
+    /// Binds one layer of a layered texture a compute shader writes.
+    image_layer: function (self, name: String, texture: readonly Texture, layer: Int) nothing {
+        self.refresh()
+        if self.shader.is_broken() {
+            self.loose_images.add(texture.gpu())
+            return
+        }
+        r: Int = self.find_resource(name, .ImageWrite) else {
+            return
+        }
+        resource: readonly Resource = ref self.layout.resources.read(r)
+        if resource.format.read() -> format: readonly SDL.GPU.TextureFormat {
+            if format != gpu_format(texture.get_format()) {
+                self.report($"`{name}` is declared with another [format] than this texture has")
+                return
+            }
+        }
+        self.bound.get(r) = .Texture(BoundTexture { texture = texture.gpu(), layer = layer })
+    }
+
+    /// Binds a `StructuredBuffer<E>` or `RWStructuredBuffer<E>`. The first
+    /// time, `T` is checked against `E`, scalar by scalar.
+    buffer[T]: function (self, name: String, buffer: readonly Buffer[T]) nothing {
+        self.refresh()
+        if self.shader.is_broken() {
+            return
+        }
+        r: Int = self.find_buffer(name) else {
+            return
+        }
+        type: @bit_native = @ptr_to_address(ref type_marker[T] as ref unknown)
+        if self.checked.read(r) != type {
+            check_buffer_layout[T](self.layout.resources.read(r)) else -> problem: String {
+                self.report($"{problem}")
+                return
+            }
+            self.checked.get(r) = type
+        }
+        self.bound.get(r) = .Buffer(buffer.gpu())
+    }
+
+    //# running
+    /// Runs a compute shader in a pass of its own over `width` by `height`
+    /// by `depth` threads. Dependent dispatches need their own passes.
+    record_dispatch: function (self, recorder: lent Recorder, width: Int, height: Int, depth: Int) nothing {
+        self.refresh()
+        if self.shader.is_broken() {
+            self.paint_error(ref recorder)
+            return
+        }
+        if not self.shader.code().is_compute() {
+            self.report("is a graphics shader: draw it")
+            return
+        }
+        if not self.check_ready() {
+            return
+        }
+        stage: StageCode = self.shader.code().stages.read(0)
+        self.push_uniforms(ref recorder.commands(), .Compute)
+        targets: SDL.GPU.ComputeTargets = SDL.GPU.ComputeTargets.new()
+        slot: Int = 0
+        loop if slot < stage.images {
+            r: Int = self.resource_at(.ImageWrite, .Compute, slot)
+            match self.bound.read(r) {
+                .Texture -> bound: readonly BoundTexture => targets = targets.with_texture_layer(bound.texture, 0, bound.layer, false)
+            }
+            slot += 1
+        }
+        slot = 0
+        loop if slot < stage.writes {
+            r: Int = self.resource_at(.StorageWrite, .Compute, slot)
+            match self.bound.read(r) {
+                .Buffer -> bound: readonly SDL.GPU.Buffer => targets = targets.with_buffer(bound)
+            }
+            slot += 1
+        }
+        pass: SDL.GPU.ComputePass = recorder.compute_pass(targets)
+        if self.shader.entry.read().compute.read() -> pipeline: readonly SDL.GPU.ComputePipeline {
+            pass.bind_compute_pipeline(pipeline)
+        }
+        r: Int = 0
+        loop if r < self.layout.resources.get_count() {
+            if self.layout.resources.read(r).slots.of(.Compute).read() -> at: readonly Int {
+                self.bind_compute(ref pass, r, at)
+            }
+            r += 1
+        }
+        groups: ThreadCount = stage.threads.groups_for(width, height, depth)
+        pass.dispatch(groups.x, groups.y, groups.z)
+        recorder.end_compute(@move(pass))
+    }
+
+    /// Draws `vertices` vertices of `instances` instances in `pass`, whose
+    /// targets have the formats `key` names.
+    record_draw: function (self, recorder: lent Recorder, targets: readonly DrawTargets, vertices: Int, instances: Int) nothing {
+        self.refresh()
+        key: PipelineKey = PipelineKey.for_targets(targets)
+        if self.shader.is_broken() {
+            self.draw_error(ref recorder.render_pass(targets), key)
+            return
+        }
+        if self.shader.code().is_compute() {
+            self.report("is a compute shader: dispatch it")
+            return
+        }
+        if not self.check_ready() {
+            return
+        }
+        pipeline: SDL.GPU.GraphicsPipeline = pipeline_for(ref self.shader.entry.value(), key) else -> error: SDL.Error {
+            self.report($"SDL refused its pipeline: {error}")
+            return
+        }
+        pass: ref SDL.GPU.RenderPass = ref recorder.render_pass(targets)
+        pass.bind_graphics_pipeline(pipeline)
+        self.bind_graphics_stage(ref recorder.commands(), ref pass, .Vertex)
+        self.bind_graphics_stage(ref recorder.commands(), ref pass, .Fragment)
+        pass.draw(vertices, instances, 0, 0)
+    }
+
+    //# writing
+    private {
+
+        write[T]: function (self, name: String, value: T, indexed: Bool, index: Int) nothing {
+            self.refresh()
+            if self.shader.is_broken() {
+                return
+            }
+            wanted: ValueShape = shape_of[T]()
+            found: Name = self.find(name) else {
+                return
+            }
+            match found {
+                .Property -> p: Int => {
+                    property: Property = self.layout.properties.read(p)
+                    if not property.shape.fits(wanted) {
+                        self.report($"`{name}` is a {property.shape} in the shader, not a {wanted}")
+                        return
+                    }
+                    if indexed != (property.count > 0) {
+                        if indexed {
+                            self.report($"`{name}` is not an array: use set")
+                        } else {
+                            self.report($"`{name}` is an array: use set_at")
+                        }
+                        return
+                    }
+                    if indexed and (index < 0 or index >= property.count) {
+                        self.report($"`{name}` has {property.count} elements, and index {index} is outside them")
+                        return
+                    }
+                    at: Int = self.layout.buffers.read(property.buffer).start + property.offset + index * property.stride
+                    @memcpy(ref self.uniforms.get(at) as ref unknown, ref value as ref unknown, @size_of(T))
+                    self.is_set.get(p) = true
+                }
+                .Resource => self.report($"`{name}` is a resource: bind it with texture, image or buffer")
+                .Ambiguous => self.report($"`{name}` could be {self.layout.paths_ending(name)}: use the full path")
+            }
+        }
+
+        /// What `name` means, or a report with a did-you-mean.
+        find: function (self, name: readonly String) found: Name else nothing {
+            if self.layout.names.read(name) -> known: readonly Name {
+                found = known
+                return
+            }
+            if self.layout.closest(name) -> near: String {
+                self.report($"has no `{name}`; did you mean `{near}`? It declares:{self.layout.list_names()}")
+            } else {
+                self.report($"has no `{name}`; it declares:{self.layout.list_names()}")
+            }
+            fail
+        }
+
+        find_resource: function (self, name: readonly String, class: ResourceClass) index: Int else nothing {
+            found: Name = self.find(name) else {
+                fail
+            }
+            index = 0
+            match found {
+                .Resource -> r: Int => {
+                    if self.layout.resources.read(r).class != class {
+                        self.report($"`{name}` is a {self.layout.resources.read(r).class}, not a {class}")
+                        fail
+                    }
+                    index = r
+                }
+            } else {
+                self.report($"`{name}` is a property, not a {class}: set it with set_*")
+                fail
+            }
+        }
+
+        find_buffer: function (self, name: readonly String) index: Int else nothing {
+            found: Name = self.find(name) else {
+                fail
+            }
+            index = 0
+            match found {
+                .Resource -> r: Int => {
+                    class: ResourceClass = self.layout.resources.read(r).class
+                    if class != .StorageRead and class != .StorageWrite {
+                        self.report($"`{name}` is a {class}, not a storage buffer")
+                        fail
+                    }
+                    index = r
+                }
+            } else {
+                self.report($"`{name}` is a property, not a storage buffer: set it with set_*")
+                fail
+            }
+        }
+
+        report: function (self, message: Format) nothing {
+            self.shader.entry.value().report(message)
+        }
+
+        //# reloads
+        /// Takes up the shader's newest layout, the first time and after a
+        /// reload, moving every value and binding across by name.
+        refresh: function (self) nothing {
+            generation: Int = self.shader.entry.read().generation
+            if generation == self.generation {
+                return
+            }
+            self.generation = generation
+            if self.shader.is_broken() {
+                return
+            }
+            fresh: ShaderLayout = self.shader.code().layout
+            uniforms: List[Byte] = List[Byte].new()
+            i: Int = 0
+            loop if i < fresh.uniform_bytes {
+                uniforms.add(0)
+                i += 1
+            }
+            is_set: List[Bool] = List[Bool].new()
+            p: Int = 0
+            loop if p < fresh.properties.get_count() {
+                is_set.add(false)
+                old: Int = property_named(self.layout, fresh.properties.read(p).path) else {
+                    p += 1
+                    continue
+                }
+                was: readonly Property = ref self.layout.properties.read(old)
+                now: readonly Property = ref fresh.properties.read(p)
+                if was.shape.fits(now.shape) and was.count == now.count {
+                    elements: Int = now.count.max(1)
+                    e: Int = 0
+                    loop if e < elements {
+                        from: Int = self.layout.buffers.read(was.buffer).start + was.offset + e * was.stride
+                        to: Int = fresh.buffers.read(now.buffer).start + now.offset + e * now.stride
+                        @memcpy(ref uniforms.get(to) as ref unknown, ref self.uniforms.get(from) as ref unknown, now.shape.byte_size() as @bit_native)
+                        e += 1
+                    }
+                    is_set.get(p) = self.is_set.read(old)
+                }
+                p += 1
+            }
+            bound: List[Bound] = List[Bound].new()
+            checked: List[@bit_native] = List[@bit_native].new()
+            r: Int = 0
+            loop if r < fresh.resources.get_count() {
+                bound.add(.Nothing)
+                checked.add(0x0)
+                old: Int = resource_named(self.layout, fresh.resources.read(r).name) else {
+                    r += 1
+                    continue
+                }
+                if self.layout.resources.read(old).class == fresh.resources.read(r).class {
+                    bound.get(r) = self.bound.read(old)
+                }
+                r += 1
+            }
+            p = 0
+            loop if p < self.layout.properties.get_count() {
+                if not fresh.names.contains(self.layout.properties.read(p).path) {
+                    self.report($"after the reload, `{self.layout.properties.read(p).path}` is gone")
+                }
+                p += 1
+            }
+            r = 0
+            loop if r < self.layout.resources.get_count() {
+                if not fresh.names.contains(self.layout.resources.read(r).name) {
+                    self.report($"after the reload, `{self.layout.resources.read(r).name}` is gone")
+                }
+                r += 1
+            }
+            self.layout = fresh
+            self.uniforms = uniforms
+            self.is_set = is_set
+            self.bound = bound
+            self.checked = checked
+            self.ready = false
+        }
+
+        /// Whether every property has a value (an unset one takes its
+        /// `[Default(x)]`) and every resource the shader reads is bound.
+        check_ready: function (self) ready: Bool {
+            ready = true
+            if self.ready {
+                return
+            }
+            p: Int = 0
+            loop if p < self.layout.properties.get_count() {
+                if not self.is_set.read(p) {
+                    property: Property = self.layout.properties.read(p)
+                    if property.default.read() -> value: readonly Float32 {
+                        self.write_default(property, value)
+                        self.is_set.get(p) = true
+                    } else {
+                        self.report($"nothing has set `{property.path}`")
+                        ready = false
+                    }
+                }
+                p += 1
+            }
+            r: Int = 0
+            loop if r < self.layout.resources.get_count() {
+                if self.layout.resources.read(r).slots.is_used() and self.bound.read(r) == .Nothing {
+                    self.report($"nothing has bound `{self.layout.resources.read(r).name}`")
+                    ready = false
+                }
+                r += 1
+            }
+            self.ready = ready
+        }
+
+        write_default: function (self, property: readonly Property, value: Float32) nothing {
+            elements: Int = property.count.max(1)
+            e: Int = 0
+            loop if e < elements {
+                c: Int = 0
+                loop if c < property.shape.components {
+                    at: Int = self.layout.buffers.read(property.buffer).start + property.offset + e * property.stride + c * 4
+                    match property.shape.kind {
+                        .Float => {
+                            bits: Float32 = value
+                            @memcpy(ref self.uniforms.get(at) as ref unknown, ref bits as ref unknown, 0x4)
+                        }
+                        .Int => {
+                            whole: Int32 = value.to_int_truncated().to_int32_wrapping()
+                            @memcpy(ref self.uniforms.get(at) as ref unknown, ref whole as ref unknown, 0x4)
+                        }
+                        .Uint => {
+                            whole: Uint32 = value.to_int_truncated().to_uint32_wrapping()
+                            @memcpy(ref self.uniforms.get(at) as ref unknown, ref whole as ref unknown, 0x4)
+                        }
+                    }
+                    c += 1
+                }
+                e += 1
+            }
+        }
+
+        //# binding
+        /// The resource of `class` at `slot` in `stage`.
+        resource_at: function (self: readonly ShaderParameters, class: ResourceClass, stage: Stage, slot: Int) index: Int {
+            index = 0
+            loop if index < self.layout.resources.get_count() {
+                resource: readonly Resource = ref self.layout.resources.read(index)
+                if resource.class == class {
+                    if resource.slots.of(stage).read() -> at: readonly Int {
+                        if at == slot {
+                            return
+                        }
+                    }
+                }
+                index += 1
+            }
+            @panic($"{self.shader.get_name()}: no {class} at {stage} slot {slot}: an engine error")
+        }
+
+        push_uniforms: function (self, cmd: lent SDL.GPU.CommandBuffer, stage: Stage) nothing {
+            b: Int = 0
+            loop if b < self.layout.buffers.get_count() {
+                buffer: readonly UniformBuffer = ref self.layout.buffers.read(b)
+                if buffer.slots.of(stage).read() -> slot: readonly Int {
+                    bytes: UnsafeSlice[Byte] = self.uniforms.get_unsafe_slice().slice(Range.of(buffer.start, buffer.start + buffer.size))
+                    match stage {
+                        .Compute => cmd.push_compute_uniform_bytes(slot, bytes)
+                        .Vertex => cmd.push_vertex_uniform_bytes(slot, bytes)
+                        .Fragment => cmd.push_fragment_uniform_bytes(slot, bytes)
+                    }
+                }
+                b += 1
+            }
+        }
+
+        bind_compute: function (self, pass: ref SDL.GPU.ComputePass, r: Int, slot: Int) nothing {
+            class: ResourceClass = self.layout.resources.read(r).class
+            if class == .Sampled {
+                match self.bound.read(r) {
+                    .Texture -> bound: readonly BoundTexture => {
+                        if self.shader.entry.read().samplers.read(r).read() -> sampler: readonly SDL.GPU.Sampler {
+                            pass.bind_sampler(slot, bound.texture, sampler)
+                        }
+                    }
+                }
+            } else if class == .StorageRead {
+                match self.bound.read(r) {
+                    .Buffer -> bound: readonly SDL.GPU.Buffer => pass.bind_storage_buffer(slot, bound)
+                }
+            }
+        }
+
+        bind_graphics_stage: function (self, cmd: lent SDL.GPU.CommandBuffer, pass: lent SDL.GPU.RenderPass, stage: Stage) nothing {
+            self.push_uniforms(ref cmd, stage)
+            r: Int = 0
+            loop if r < self.layout.resources.get_count() {
+                if self.layout.resources.read(r).slots.of(stage).read() -> slot: readonly Int {
+                    class: ResourceClass = self.layout.resources.read(r).class
+                    if class == .Sampled {
+                        match self.bound.read(r) {
+                            .Texture -> bound: readonly BoundTexture => {
+                                if self.shader.entry.read().samplers.read(r).read() -> sampler: readonly SDL.GPU.Sampler {
+                                    if stage == .Vertex {
+                                        pass.bind_vertex_sampler(slot, bound.texture, sampler)
+                                    } else {
+                                        pass.bind_fragment_sampler(slot, bound.texture, sampler)
+                                    }
+                                }
+                            }
+                        }
+                    } else if class == .StorageRead {
+                        match self.bound.read(r) {
+                            .Buffer -> bound: readonly SDL.GPU.Buffer => {
+                                if stage == .Vertex {
+                                    pass.bind_vertex_storage_buffer(slot, bound)
+                                } else {
+                                    pass.bind_fragment_storage_buffer(slot, bound)
+                                }
+                            }
+                        }
+                    }
+                }
+                r += 1
+            }
+        }
+
+        //# error-shader
+        /// A broken compute shader paints what it would have written magenta.
+        paint_error: function (self, recorder: lent Recorder) nothing {
+            error: Shader = self.error_compute.get() else {
+                return
+            }
+            if error.entry.read().compute.read() -> pipeline: readonly SDL.GPU.ComputePipeline {
+                threads: ThreadCount = error.code().stages.read(0).threads
+                i: Int = 0
+                loop if i < self.loose_images.get_count() {
+                    texture: readonly SDL.GPU.Texture = ref self.loose_images.read(i)
+                    targets: SDL.GPU.ComputeTargets = SDL.GPU.ComputeTargets.new().with_texture(texture)
+                    pass: SDL.GPU.ComputePass = recorder.compute_pass(targets)
+                    pass.bind_compute_pipeline(pipeline)
+                    groups: ThreadCount = threads.groups_for(texture.get_width(), texture.get_height(), 1)
+                    pass.dispatch(groups.x, groups.y, groups.z)
+                    recorder.end_compute(@move(pass))
+                    i += 1
+                }
+            }
+            self.loose_images.remove_range(Range.of(0, self.loose_images.get_count()))
+        }
+
+        /// A broken graphics shader draws magenta over its targets.
+        draw_error: function (self, pass: lent SDL.GPU.RenderPass, key: readonly PipelineKey) nothing {
+            error: Shader = self.error_graphics.get() else {
+                return
+            }
+            pipeline: SDL.GPU.GraphicsPipeline = pipeline_for(ref error.entry.value(), key) else {
+                return
+            }
+            pass.bind_graphics_pipeline(pipeline)
+            pass.draw(3, 1, 0, 0)
+        }
+    }
+}
+
+//# layout-check
+/// Checks that `T` is laid out as `resource`'s elements are, scalar by
+/// scalar; fails saying where they differ and how to fix it.
+check_buffer_layout[T]: function (resource: readonly Resource) nothing else problem: String {
+    name: readonly String = ref resource.name
+    size: Int = @size_of(T) as Int
+    if size != resource.stride {
+        problem = String.new($"`{name}` has {resource.stride}-byte elements in the shader, and this Lilac type is {size} bytes")
+        fail
+    }
+    count: Int = @layout_count(T) as Int
+    if count != resource.leaves.get_count() {
+        problem = String.new($"`{name}`'s elements have {resource.leaves.get_count()} scalars in the shader and {count} in Lilac")
+        fail
+    }
+    i: Int = 0
+    loop if i < count {
+        at: @bit_native = i as @bit_native
+        leaf: readonly Leaf = ref resource.leaves.read(i)
+        lilac_path: String = String.new(@layout_path(T, at))
+        lilac_field: String = first_segment(lilac_path)
+        shader_field: String = first_segment(leaf.path)
+        if not shader_field.is_empty() and lilac_field != shader_field {
+            problem = String.new($"`{name}`: the shader's field `{shader_field}` is `{lilac_field}` in Lilac; the fields must have the shader's names, in its order")
+            fail
+        }
+        offset: Int = @layout_offset(T, at) as Int
+        if offset != leaf.offset {
+            problem = String.new($"`{name}` element `{leaf.path}` is at byte {leaf.offset} in the shader and byte {offset} in Lilac (`{lilac_path}`): the shader aligns a float3 to 16 bytes, so use a Vector4, or add a Float32 of padding before `{lilac_field}`")
+            fail
+        }
+        scalar: String = String.new(@layout_scalar(T, at))
+        wanted: @byte_buffer = if leaf.kind == .Float then "@fbit32" else "@bit32"
+        if scalar != wanted or (@layout_size(T, at) as Int) != 4 as Int {
+            problem = String.new($"`{name}` element `{leaf.path}` is a 32-bit {if leaf.kind == .Float then "float" else "integer"} in the shader and `{scalar}` in Lilac (`{lilac_path}`)")
+            fail
+        }
+        i += 1
+    }
+}
+
+/// A function per type, whose address names the type.
+type_marker[T]: function () nothing {}
+
+private {
+    /// The text before the first `.` or `[`.
+    first_segment: function (path: readonly String) segment: String {
+        segment = String.new("")
+        view: StringByteView = path.bytes()
+        loop if view.next() -> byte: Byte {
+            if byte == 46 as Byte or byte == 91 as Byte {
+                return
+            }
+            segment.add_bytes_lossy(UnsafeSlice[Byte].new(ref byte, 1))
+        }
+    }
+
+    property_named: function (layout: readonly ShaderLayout, path: readonly String) index: Int else nothing {
+        index = 0
+        loop if index < layout.properties.get_count() {
+            if layout.properties.read(index).path == path {
+                return
+            }
+            index += 1
+        }
+        fail
+    }
+
+    resource_named: function (layout: readonly ShaderLayout, name: readonly String) index: Int else nothing {
+        index = 0
+        loop if index < layout.resources.get_count() {
+            if layout.resources.read(index).name == name {
+                return
+            }
+            index += 1
+        }
+        fail
+    }
+
+    kind_text: function (kind: TextureKind) @byte_buffer => if kind == .Volume then "3D" else if kind == .Layers then "layered" else "flat"
+}

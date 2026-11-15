@@ -1,0 +1,313 @@
+//# uses
+using Waffle.Math
+using Standard
+using Standard.Collections
+using Standard.Testing
+using Standard.C
+using Standard.Heap
+using Waffle.Curves
+
+//# key
+/// World units per chunk, per axis.
+CHUNK_SIZE: Float32 => 480.0
+
+/// The grid cell a chunk fills.
+ChunkKey: structure {
+    x: Int32
+    y: Int32
+
+    /// The chunk a world position is in.
+    at: function (p: Vector2) ChunkKey => ChunkKey {
+        x = (p.x / CHUNK_SIZE).floor().to_int_truncated().to_int32_wrapping()
+        y = (p.y / CHUNK_SIZE).floor().to_int_truncated().to_int32_wrapping()
+    }
+
+    box: function (self: ChunkKey) Rect => Rect {
+        low = Vector2.new(to_f32(self.x as Int) * CHUNK_SIZE, to_f32(self.y as Int) * CHUNK_SIZE)
+        high = Vector2.new(to_f32((self.x as Int) + 1) * CHUNK_SIZE, to_f32((self.y as Int) + 1) * CHUNK_SIZE)
+    }
+
+    /// Squared distance from a world position to the chunk's centre.
+    distance_to: function (self: ChunkKey, p: Vector2) distance: Float32 {
+        b: Rect = self.box()
+        d: Vector2 = (b.low + b.high) * (0.5 as Float32) - p
+        distance = d.x * d.x + d.y * d.y
+    }
+}
+
+//# data
+/// In `InstanceData.shape`: an index into the chunk's own book, not the props.
+LOCAL_SHAPE: Uint32 => 2147483648
+
+/// What one chunk holds, on its way from a loader to the GPU.
+ChunkData: structure {
+    key: ChunkKey
+    /// The chunk's own outlines. Its atlas coordinates start at its own cell.
+    book: ShapeBook
+    instances: List[InstanceData]
+    /// The first `occluder_count` instances stop light.
+    occluder_count: Int
+
+    empty: function (key: ChunkKey, book: ShapeBook) ChunkData => ChunkData {
+        key = key
+        book = book
+        instances = List[InstanceData].new()
+        occluder_count = 0
+    }
+}
+
+//# source
+/// Where chunks come from: a file loader, a generator, a test. It runs on
+/// worker threads, so `load` must not touch anything they share. A type is
+/// a source by having
+///
+///     load: function (self, key: ChunkKey) data: ChunkData
+ChunkSource: structure {
+    private {
+        target: ref unknown
+        loader: ref function (target: ref unknown, key: ChunkKey) ChunkData
+    }
+
+    of[T]: function (target: ref T) ChunkSource => ChunkSource {
+        target = ref target as ref unknown
+        loader = ref T.load as ref unknown as ref function (target: ref unknown, key: ChunkKey) ChunkData
+    }
+
+    load: function (self, key: ChunkKey) ChunkData => self.loader(self.target, key)
+}
+
+//# file
+CHUNK_FILE_VERSION: Uint32 => 1
+
+/// A chunk file on its way out: little-endian words and plain arrays.
+ChunkWriter: structure {
+    bytes: List[Byte]
+
+    new: function () ChunkWriter => ChunkWriter { bytes = List[Byte].new() }
+
+    u32: function (self, value: Uint32) nothing {
+        bits: Bits32 = value.to_bits()
+        self.bytes.add(bits.intersection(0xFF as Bits32).to_uint32().to_uint8_wrapping())
+        self.bytes.add(bits.shift_right(8).intersection(0xFF as Bits32).to_uint32().to_uint8_wrapping())
+        self.bytes.add(bits.shift_right(16).intersection(0xFF as Bits32).to_uint32().to_uint8_wrapping())
+        self.bytes.add(bits.shift_right(24).to_uint32().to_uint8_wrapping())
+    }
+
+    /// The count, then each item's bytes as they lie in memory.
+    items[T]: function (self, items: readonly List[T]) nothing {
+        self.u32(to_u32(items.get_count()))
+        size: Int = @size_of(T) * items.get_count()
+        if size > 0 {
+            start: ref Byte = ref items.read(0) as ref unknown as ref Byte
+            i: Int = 0
+            loop if i < size {
+                self.bytes.add(@ptr_add(ref start as ref unknown, i as @bit_native) as ref Byte)
+                i += 1
+            }
+        }
+    }
+}
+
+/// A chunk file on its way in. Each read fails when the file ends first.
+ChunkReader: structure {
+    private {
+        bytes: List[Byte]
+        at: Int
+    }
+
+    new: function (bytes: List[Byte]) ChunkReader => ChunkReader { bytes = bytes, at = 0 }
+
+    u32: function (self) value: Uint32 else nothing {
+        if self.at + 4 > self.bytes.get_count() {
+            fail
+        }
+        value = (self.bytes.read(self.at) as Uint32)
+            + (self.bytes.read(self.at + 1) as Uint32) * 256
+            + (self.bytes.read(self.at + 2) as Uint32) * 65536
+            + (self.bytes.read(self.at + 3) as Uint32) * 16777216
+        self.at += 4
+    }
+
+    /// What `ChunkWriter.items` wrote. The bytes go through memory aligned
+    /// for `T` before each item is read out of it.
+    items[T]: function (self) items: List[T] else nothing {
+        count32: Uint32 = self.u32() else {
+            fail
+        }
+        count: Int = count32.to_int_wrapping()
+        size: Int = @size_of(T) * count
+        if self.at + size > self.bytes.get_count() {
+            fail
+        }
+        items = List[T].new()
+        if count == 0 as Int {
+            return
+        }
+        memory: UnsafeSlice[T] = get_default_allocator().allocate[T](count)
+        @memcpy(ref memory.base() as ref unknown, ref self.bytes.get(self.at) as ref unknown, size as @bit_native)
+        i: Int = 0
+        loop if i < count {
+            items.add(@read(ref memory.get(i)))
+            i += 1
+        }
+        get_default_allocator().deallocate[T](memory)
+        self.at += size
+    }
+}
+
+/// A chunk as a file: plain arrays, in the order the structure lists them.
+chunk_to_bytes: function (chunk: readonly ChunkData) out: ChunkWriter {
+    out = ChunkWriter.new()
+    out.u32(CHUNK_FILE_VERSION)
+    out.u32(chunk.key.x.to_uint32_wrapping())
+    out.u32(chunk.key.y.to_uint32_wrapping())
+    out.u32(to_u32(chunk.occluder_count))
+    out.u32(to_u32(chunk.book.atlas_w))
+    out.u32(to_u32(chunk.book.atlas_h))
+    out.items[ShapeData](chunk.book.shapes)
+    out.items[BandData](chunk.book.bands)
+    out.items[Uint32](chunk.book.refs)
+    out.items[CurveData](chunk.book.curves)
+    out.items[BakeJob](chunk.book.jobs)
+    out.items[InstanceData](chunk.instances)
+}
+
+/// Reads what `chunk_to_bytes` wrote; panics on a file cut short or from
+/// another version.
+chunk_from_bytes: function (input: ref ChunkReader) chunk: ChunkData {
+    version: Uint32 = input.u32() else {
+        @panic("a chunk file is empty")
+    }
+    if version != CHUNK_FILE_VERSION {
+        @panic("a chunk file is from another version of the engine: cook the world again")
+    }
+    made: ChunkData = read_chunk(ref input) else {
+        @panic("a chunk file is cut short: cook the world again")
+    }
+    chunk = made
+}
+
+private {
+    read_chunk: function (input: ref ChunkReader) chunk: ChunkData else nothing {
+        x: Uint32 = input.u32() else {
+            fail
+        }
+        y: Uint32 = input.u32() else {
+            fail
+        }
+        occluders: Uint32 = input.u32() else {
+            fail
+        }
+        atlas_w: Uint32 = input.u32() else {
+            fail
+        }
+        atlas_h: Uint32 = input.u32() else {
+            fail
+        }
+        shapes: List[ShapeData] = input.items[ShapeData]() else {
+            fail
+        }
+        bands: List[BandData] = input.items[BandData]() else {
+            fail
+        }
+        refs: List[Uint32] = input.items[Uint32]() else {
+            fail
+        }
+        curves: List[CurveData] = input.items[CurveData]() else {
+            fail
+        }
+        jobs: List[BakeJob] = input.items[BakeJob]() else {
+            fail
+        }
+        instances: List[InstanceData] = input.items[InstanceData]() else {
+            fail
+        }
+        book: ShapeBook = ShapeBook.in_atlas(atlas_w.to_int_wrapping(), atlas_h.to_int_wrapping(), 0, 0)
+        book.shapes = shapes
+        book.bands = bands
+        book.refs = refs
+        book.curves = curves
+        book.jobs = jobs
+        chunk = ChunkData {
+            key = ChunkKey { x = x.to_int32_wrapping(), y = y.to_int32_wrapping() }
+            book = book
+            instances = instances
+            occluder_count = occluders.to_int_wrapping()
+        }
+    }
+}
+
+//# files
+/// A `ChunkSource` over the cooked files of one folder.
+ChunkFiles: structure {
+    folder: String
+
+    path_of: function (self: readonly ChunkFiles, key: ChunkKey) String => String.new($"{self.folder}/{key.x}_{key.y}.chunk")
+
+    /// A chunk nobody cooked is empty: most of the sky is.
+    load: function (self, key: ChunkKey) chunk: ChunkData {
+        bytes: List[Byte] = SDL.Filesystem.load_file(self.path_of(key)) else {
+            chunk = ChunkData.empty(key, ShapeBook.in_atlas(1, 1, 0, 0))
+            return
+        }
+        input: ChunkReader = ChunkReader.new(bytes)
+        chunk = chunk_from_bytes(ref input)
+    }
+
+    /// Writes `chunk` where `load` will find it.
+    save: function (self: readonly ChunkFiles, chunk: readonly ChunkData) nothing {
+        SDL.Filesystem.create_directory(self.folder) else -> error: SDL.Error {
+            @panic($"making the folder {self.folder}: {error}")
+        }
+        out: ChunkWriter = chunk_to_bytes(chunk)
+        SDL.Filesystem.save_file(self.path_of(chunk.key), out.bytes) else -> error: SDL.Error {
+            @panic($"writing {self.path_of(chunk.key)}: {error}")
+        }
+    }
+}
+
+//# tests
+test "a chunk survives being written and read" {
+    book: ShapeBook = ShapeBook.in_atlas(4096, 2048, 512, 512)
+    first: Int = book.mark()
+    book.rectangle(Vector2.new(0.0, 0.0), Vector2.new(10.0, 20.0))
+    style: NormalStyle { profile = .Bevel, radius = 2.0, strength = 0.5, noise_scale = 0.1, noise_strength = 0.25 }
+    shape: Uint32 = book.finish(first, 4, 1.0, style)
+    chunk: ChunkData = ChunkData.empty(ChunkKey { x = -3, y = 7 }, book)
+    chunk.instances.add(chunk.book.instance(shape, 2, 1, Vector4.new(0.1, 0.2, 0.3, 1.0)))
+    chunk.occluder_count = 1
+
+    out: ChunkWriter = chunk_to_bytes(chunk)
+    input: ChunkReader = ChunkReader.new(out.bytes)
+    back: ChunkData = chunk_from_bytes(ref input)
+
+    expect_equal[Int32](back.key.x, -3)
+    expect_equal[Int32](back.key.y, 7)
+    expect_equal[Int](back.occluder_count, 1)
+    expect_equal[Int](back.book.curves.get_count(), 4)
+    expect_equal[Int](back.book.atlas_w, 4096)
+    expect_equal[Uint32](back.instances.read(0).material, 2)
+    expect(back.book.jobs.read(0).style.profile == .Bevel)
+    expect_equal[Float32](back.book.curves.read(2).p0.y, 20.0)
+}
+
+test "a chunk survives a real file" {
+    files: ChunkFiles = ChunkFiles { folder = String.new("build") }
+    chunk: ChunkData = ChunkData.empty(ChunkKey { x = 8, y = -9 }, ShapeBook.in_atlas(64, 32, 0, 0))
+    chunk.book.line(Vector2.new(1.0, 2.0), Vector2.new(3.0, 4.0))
+    files.save(chunk)
+    back: ChunkData = files.load(ChunkKey { x = 8, y = -9 })
+    expect_equal[Int](back.book.curves.get_count(), 1)
+    expect_equal[Float32](back.book.curves.read(0).p2.y, 4.0)
+    nothing_there: ChunkData = files.load(ChunkKey { x = 123, y = 456 })
+    expect_equal[Int](nothing_there.book.curves.get_count(), 0)
+}
+
+test "world positions find their chunk" {
+    expect_equal[Int32](ChunkKey.at(Vector2.new(-1.0, 0.0)).x, -1)
+    expect_equal[Int32](ChunkKey.at(Vector2.new(479.0, 480.0)).x, 0)
+    expect_equal[Int32](ChunkKey.at(Vector2.new(479.0, 480.0)).y, 1)
+    box: Rect = ChunkKey { x = -1, y = 2 }.box()
+    expect_equal[Float32](box.low.x, -480.0)
+    expect_equal[Float32](box.high.y, 1440.0)
+}

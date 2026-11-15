@@ -197,7 +197,7 @@ RawMode: structure {
                     }
                     continue
                 }
-                count: Int = Io.standard_input().read_raw(UnsafeSlice[Byte].new(ref @array_at(ref self.bytes, 0x0), @array_len(self.bytes))).get() else -> why: Io.Error {
+                count: Int = Io.standard_input().read_raw(UnsafeSlice[Byte].new(ref @array_at(ref self.bytes, 0x0) as ref unknown as ref Byte, @array_len(self.bytes))).get() else -> why: Io.Error {
                     error = .Some(why)
                     fail
                 }

@@ -19,7 +19,11 @@
 //! - Taking a `ref` to a local (or a field of it) borrows it for the rest
 //!   of its scope, on the paths that took it ([`Flow::borrowed`]); a
 //!   borrowed local moves only by `@move`, and an implicit move of one is
-//!   `E079` (`docs/moves-plan.md`).
+//!   `E079` (`docs/moves-plan.md`). A `ref` given to a `lent` or
+//!   `readonly` parameter (the bare `self` is lent) borrows it for the
+//!   call only when the call hands back no reference or scoped value: a
+//!   lent or readonly one leaves a call no other way (`lent.rs`), so
+//!   nothing points at it after ([`Pass::lent_params`]).
 //! - A scoped value (a view) tracks the owned locals it borrows
 //!   ([`Flow::sources`]), and may not outlive them: returned, stored
 //!   through a `ref`, set into a scoped local that outlives one, or used
@@ -982,10 +986,20 @@ impl Pass<'_, '_> {
                     self.expr(value, true);
                 }
             }
-            // A hole borrows its value: it is read, never moved.
+            // A hole borrows its value: it is read, never moved. A hook
+            // hands nothing back, so a `readonly` or `lent` one keeps no
+            // borrow past the format, which holds its holes' sources.
             HirExprKind::Format(format) => {
                 for hole in &mut format.holes {
-                    self.expr(&mut hole.value, false);
+                    let lends = self
+                        .lent_params(&hole.format, false)
+                        .first()
+                        .copied()
+                        .unwrap_or(false);
+                    match &mut hole.value.kind {
+                        HirExprKind::RefOf(inner) if lends => self.expr(inner, false),
+                        _ => self.expr(&mut hole.value, false),
+                    }
                 }
             }
             HirExprKind::Variant { payload, .. } | HirExprKind::AssumedVariant { payload, .. } => {
@@ -1002,13 +1016,21 @@ impl Pass<'_, '_> {
                     self.discard(place, span);
                 }
             }
-            HirExprKind::Call { callee, args, .. } => {
+            HirExprKind::Call { callee, args, rest } => {
                 // The callee is read first: a function reference copies.
                 if let HirCallee::Value(callee) = callee {
                     self.expr(callee, true);
                 }
-                for arg in args.iter_mut() {
-                    self.expr(arg, true);
+                let hands_back = self.borrows(ty) || rest.iter().any(|out| self.borrows(*out));
+                let lent = self.lent_params(callee, hands_back);
+                for (index, arg) in args.iter_mut().enumerate() {
+                    match &mut arg.kind {
+                        // Borrowed for the call only: read in place.
+                        HirExprKind::RefOf(inner) if lent.get(index) == Some(&true) => {
+                            self.expr(inner, false);
+                        }
+                        _ => self.expr(arg, true),
+                    }
                 }
                 self.call_stores(args);
                 // A `@panic` or `@trap` value (`if c then @panic(m) else
@@ -1124,6 +1146,37 @@ impl Pass<'_, '_> {
                 .as_ref()
                 .is_some_and(|state| state.borrowed.contains_key(&path.local))
             && (self.c.needs_copy(ty) || self.c.needs_drop(ty))
+    }
+
+    /// For each parameter of `callee`, whether what it is given is
+    /// borrowed for the call only: it is `lent` or `readonly`, which keeps
+    /// nothing, and the call hands back no reference or scoped value
+    /// (`hands_back`), the one way such a parameter leaves it. Empty for an
+    /// intrinsic, whose `ref` arguments borrow as any `ref` does.
+    fn lent_params(&self, callee: &HirCallee, hands_back: bool) -> Vec<bool> {
+        if hands_back {
+            return Vec::new();
+        }
+        let params = match callee {
+            HirCallee::Func(key) => self.c.instances.get(key).map(|found| &found.sig.params),
+            HirCallee::Value(value) => match self.c.types.kind(value.ty.id) {
+                TypeKind::Func { params, .. } => Some(params),
+                _ => None,
+            },
+            HirCallee::Assumed { ty, .. } => match self.c.types.kind(*ty) {
+                TypeKind::Func { params, .. } => Some(params),
+                _ => None,
+            },
+            HirCallee::Intrinsic(_) => None,
+        };
+        params
+            .map(|params| {
+                params
+                    .iter()
+                    .map(|param| param.is_ref && (param.is_lent || param.is_readonly))
+                    .collect()
+            })
+            .unwrap_or_default()
     }
 
     // ---- scoped values -------------------------------------------------
@@ -2196,18 +2249,21 @@ mod tests {
         id: TypeId(100),
         is_ref: false,
         is_readonly: false,
+        is_lent: false,
     };
     /// `structure { a: Leaf  b: Leaf }`.
     const PAIR: TypeRef = TypeRef {
         id: TypeId(101),
         is_ref: false,
         is_readonly: false,
+        is_lent: false,
     };
     /// `structure { a: Leaf  b: Pair }`.
     const OUTER: TypeRef = TypeRef {
         id: TypeId(102),
         is_ref: false,
         is_readonly: false,
+        is_lent: false,
     };
 
     struct Table;

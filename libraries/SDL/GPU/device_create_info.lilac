@@ -1,0 +1,79 @@
+using Standard
+
+/// How to create a `Device`: the shader formats the program can give it,
+/// and SDL's debug checks.
+///
+/// ```
+/// info: DeviceCreateInfo = DeviceCreateInfo.new(ShaderFormat.SPIRV.msl()).with_debug(true)
+/// ```
+DeviceCreateInfo: structure {
+    /// The formats the program has its shaders in. SDL picks a driver
+    /// that takes one of them.
+    formats: ShaderFormat
+    /// Whether SDL checks every call and reports misuse (slower).
+    debug: Bool
+    /// Whether SDL prefers a low-power GPU where there are two.
+    prefer_low_power: Bool
+
+    /// A device for shaders in any of `formats`, without debug checks.
+    new: function (formats: ShaderFormat) DeviceCreateInfo => DeviceCreateInfo {
+        formats = formats
+        debug = false
+        prefer_low_power = false
+    }
+
+    /// The same, with SDL's debug checks on or off.
+    with_debug: function (self: DeviceCreateInfo, debug: Bool) DeviceCreateInfo => DeviceCreateInfo {
+        formats = self.formats
+        debug = debug
+        prefer_low_power = self.prefer_low_power
+    }
+
+    /// The same, preferring a low-power GPU or not.
+    with_low_power: function (self: DeviceCreateInfo, prefer: Bool) DeviceCreateInfo => DeviceCreateInfo {
+        formats = self.formats
+        debug = self.debug
+        prefer_low_power = prefer
+    }
+
+    /// These settings as SDL's creation properties.
+    to_properties: function (self: readonly DeviceCreateInfo) properties: Properties else error: Error {
+        made: Properties = Properties.new() else -> failed: Error {
+            error = failed
+            fail
+        }
+        made.set_bool(C.SDL_PROP_GPU_DEVICE_CREATE_DEBUGMODE_BOOLEAN, self.debug) else -> failed: Error {
+            error = failed
+            fail
+        }
+        made.set_bool(C.SDL_PROP_GPU_DEVICE_CREATE_PREFERLOWPOWER_BOOLEAN, self.prefer_low_power) else -> failed: Error {
+            error = failed
+            fail
+        }
+        made.set_bool(C.SDL_PROP_GPU_DEVICE_CREATE_SHADERS_PRIVATE_BOOLEAN, self.formats.contains(ShaderFormat.PRIVATE)) else -> failed: Error {
+            error = failed
+            fail
+        }
+        made.set_bool(C.SDL_PROP_GPU_DEVICE_CREATE_SHADERS_SPIRV_BOOLEAN, self.formats.contains(ShaderFormat.SPIRV)) else -> failed: Error {
+            error = failed
+            fail
+        }
+        made.set_bool(C.SDL_PROP_GPU_DEVICE_CREATE_SHADERS_DXBC_BOOLEAN, self.formats.contains(ShaderFormat.DXBC)) else -> failed: Error {
+            error = failed
+            fail
+        }
+        made.set_bool(C.SDL_PROP_GPU_DEVICE_CREATE_SHADERS_DXIL_BOOLEAN, self.formats.contains(ShaderFormat.DXIL)) else -> failed: Error {
+            error = failed
+            fail
+        }
+        made.set_bool(C.SDL_PROP_GPU_DEVICE_CREATE_SHADERS_MSL_BOOLEAN, self.formats.contains(ShaderFormat.MSL)) else -> failed: Error {
+            error = failed
+            fail
+        }
+        made.set_bool(C.SDL_PROP_GPU_DEVICE_CREATE_SHADERS_METALLIB_BOOLEAN, self.formats.contains(ShaderFormat.METALLIB)) else -> failed: Error {
+            error = failed
+            fail
+        }
+        properties = @move(made)
+    }
+}

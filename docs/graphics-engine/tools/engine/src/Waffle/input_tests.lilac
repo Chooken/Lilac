@@ -1,0 +1,76 @@
+using Standard
+using Standard.Testing
+using Waffle.Math
+
+private {
+    key_event: function (key: SDL.Events.Scancode, repeat: Bool) SDL.Events.KeyEvent =>
+        SDL.Events.KeyEvent { scancode = key, is_repeat = repeat, window = 1 }
+}
+
+test "a key is pressed for one frame and down until released" {
+    input: Input = Input.new(.None)
+    input.start_frame()
+    input.handle(SDL.Events.Event.KeyDown(key_event(.W, false)))
+    expect(input.is_down(.W))
+    expect(input.was_pressed(.W))
+    expect(not input.is_down(.S))
+    input.start_frame()
+    input.handle(SDL.Events.Event.KeyDown(key_event(.W, true)))
+    expect(input.is_down(.W))
+    expect(not input.was_pressed(.W))
+    input.start_frame()
+    input.handle(SDL.Events.Event.KeyUp(key_event(.W, false)))
+    expect(not input.is_down(.W))
+    expect(input.was_released(.W))
+    input.start_frame()
+    expect(not input.was_released(.W))
+}
+
+test "the engine's keys are SDL's scancodes" {
+    expect(@tag(Key.W) == @tag(SDL.Events.Scancode.W))
+    expect(@tag(Key.Space) == @tag(SDL.Events.Scancode.Space))
+    expect(@tag(GamepadButton.South) == @tag(SDL.Events.GamepadButton.South))
+    expect(@tag(GamepadAxis.RightTrigger) == @tag(SDL.Events.GamepadAxis.RightTrigger))
+    expect(@tag(MouseButton.X2) == @tag(SDL.Events.MouseButton.X2))
+}
+
+test "the mouse moves, clicks and scrolls" {
+    input: Input = Input.new(.None)
+    input.start_frame()
+    input.handle(SDL.Events.Event.MouseMotion(SDL.Events.MouseMotion { x = 10.0, y = 20.0, dx = 3.0, dy = 4.0, window = 1 }))
+    input.handle(SDL.Events.Event.MouseMotion(SDL.Events.MouseMotion { x = 12.0, y = 21.0, dx = 2.0, dy = 1.0, window = 1 }))
+    input.handle(SDL.Events.Event.MouseWheel(SDL.Events.MouseWheel { x = 0.0, y = 1.0, window = 1 }))
+    input.handle(SDL.Events.Event.MouseButtonDown(SDL.Events.MouseButtonEvent { button = .Left, x = 12.0, y = 21.0, clicks = 1, window = 1 }))
+    expect_equal[Float32](input.mouse_position().x, 12.0)
+    expect_equal[Float32](input.mouse_motion().x, 5.0)
+    expect_equal[Float32](input.mouse_wheel().y, 1.0)
+    expect(input.was_mouse_pressed(.Left))
+    expect(input.is_mouse_down(.Left))
+    input.start_frame()
+    expect_equal[Float32](input.mouse_motion().x, 0.0)
+    expect(input.is_mouse_down(.Left))
+    expect(not input.was_mouse_pressed(.Left))
+}
+
+test "gamepads come and go, and their buttons and sticks are followed" {
+    input: Input = Input.new(.None)
+    input.start_frame()
+    input.handle(SDL.Events.Event.GamepadAdded(7))
+    expect_equal[Int](input.gamepad_count(), 1)
+    input.handle(SDL.Events.Event.GamepadButtonDown(SDL.Events.GamepadButtonEvent { gamepad = 7, button = .South }))
+    input.handle(SDL.Events.Event.GamepadAxisMotion(SDL.Events.GamepadAxisMotion { gamepad = 7, axis = .LeftX, value = -0.5 }))
+    // An unknown pad's events are dropped.
+    input.handle(SDL.Events.Event.GamepadButtonDown(SDL.Events.GamepadButtonEvent { gamepad = 9, button = .North }))
+    expect(input.was_button_pressed(0, .South))
+    expect(not input.is_button_down(0, .North))
+    expect_equal[Float32](input.axis(0, .LeftX), -0.5)
+    input.handle(SDL.Events.Event.GamepadRemoved(7))
+    expect_equal[Int](input.gamepad_count(), 0)
+}
+
+test "closing the window asks to quit" {
+    input: Input = Input.new(.None)
+    expect(not input.quit_requested())
+    input.handle(SDL.Events.Event.WindowCloseRequested(1))
+    expect(input.quit_requested())
+}

@@ -130,7 +130,7 @@ impl Checker<'_> {
     /// The size and alignment of a type that is laid out (a scalar, a
     /// pointer, or a type [`Self::lay_out_type`] or
     /// [`Self::lay_out_array`] already measured).
-    fn size_of_laid_out(&self, ty: TypeRef) -> SizeAlign {
+    pub(crate) fn size_of_laid_out(&self, ty: TypeRef) -> SizeAlign {
         let scalar = |scalar| SizeAlign::scalar(&self.target, scalar);
         if ty.is_ref {
             return scalar(Scalar::Pointer);

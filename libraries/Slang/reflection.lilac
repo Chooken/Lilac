@@ -1,0 +1,77 @@
+using Standard
+using Standard.C
+
+/// A compiled program's layout (`SlangReflection`): its global parameters
+/// and its entry points. `CompileRequest.reflection` gives one; it borrows
+/// the request, as everything reached from it does.
+///
+/// ```
+/// reflection: Reflection = request.reflection()
+/// index: Int = 0
+/// loop if index < reflection.parameter_count() {
+///     parameter: VariableLayout = reflection.parameter(index)
+///     print_line($"{parameter.variable().name()} at binding {parameter.binding_index()}")
+///     index += 1
+/// }
+/// ```
+Reflection: scoped structure {
+    request: readonly CompileRequest
+
+    private {
+        handle: ref C.SlangReflection
+    }
+
+    /// How many global parameters there are.
+    parameter_count: function (self: readonly Reflection) Int => C.spReflection_GetParameterCount(ref self.raw()).to_int_wrapping()
+
+    /// Global parameter `index`; panics past the last.
+    parameter: function (self: readonly Reflection, index: Int) parameter: VariableLayout {
+        check_index(index, self.parameter_count(), "parameter")
+        parameter = VariableLayout {
+            request = ref self.request
+            handle = ref C.spReflection_GetParameterByIndex(ref self.raw(), index.to_uint32_wrapping())
+        }
+    }
+
+    /// The binding of the buffer that holds the program's loose `uniform`s
+    /// (`globalParams`, `spReflection_getGlobalConstantBufferBinding`):
+    /// SPIR-V's binding in set 0, Metal's `[[buffer(n)]]`.
+    global_uniform_binding: function (self: readonly Reflection) Int => C.spReflection_getGlobalConstantBufferBinding(ref self.raw()).to_int_wrapping()
+
+    /// The size in bytes of that buffer, 0 when the program has no loose
+    /// `uniform`s (`spReflection_getGlobalConstantBufferSize`).
+    global_uniform_size: function (self: readonly Reflection) Int => C.spReflection_getGlobalConstantBufferSize(ref self.raw()).to_int_wrapping()
+
+    /// How many entry points there are.
+    entry_point_count: function (self: readonly Reflection) Int => C.spReflection_getEntryPointCount(ref self.raw()).to_int_wrapping()
+
+    /// Entry point `index`; panics past the last.
+    entry_point: function (self: readonly Reflection, index: Int) entry: EntryPoint {
+        check_index(index, self.entry_point_count(), "entry point")
+        entry = EntryPoint {
+            request = ref self.request
+            handle = ref C.spReflection_getEntryPointByIndex(ref self.raw(), index.to_uint64_wrapping())
+            index = index
+        }
+    }
+
+    /// The `SlangReflection`, for a call to Slang itself: the escape hatch
+    /// to Slang's own API. It stays valid while the request lives.
+    raw: function (self: readonly Reflection) ref C.SlangReflection =>
+        ref self.handle as ref unknown as ref C.SlangReflection
+}
+
+private {
+    /// Panics unless `0 <= index < count`.
+    check_index: function (index: Int, count: Int, what: @byte_buffer) nothing {
+        if index < 0 or index >= count {
+            @panic($"{what} {index} is outside the {count} there are")
+        }
+    }
+
+    /// A C string's text, empty for C's null.
+    text_of: function (text: CString) String => String.new($"{text}")
+
+    /// Whether a `ref` C gave back is C's null.
+    is_null: function (pointer: ref unknown) Bool => @ptr_to_address(pointer) == 0x0
+}

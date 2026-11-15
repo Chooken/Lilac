@@ -1,0 +1,191 @@
+using Standard
+using Standard.Collections
+using Standard.Testing
+
+private {
+    /// Every shader the engine loads.
+    shader_names: function () names: List[String] {
+        names = List[String].new()
+        names.add("BakeNormals")
+        names.add("BloomDown")
+        names.add("BloomUp")
+        names.add("Cascade")
+        names.add("CloudNoise")
+        names.add("Clouds")
+        names.add("Fog")
+        names.add("JfaResolve")
+        names.add("JfaSeed")
+        names.add("JfaStep")
+        names.add("Resolve")
+        names.add("SceneLight")
+        names.add("Shade")
+        names.add("Sky")
+        names.add("Sun")
+        names.add("Tonemap")
+        names.add("Vignette")
+        names.add("Water")
+        names.add("Sprite")
+        names.add("Skinned")
+        names.add("Occluder")
+        names.add("SkinnedOccluder")
+    }
+}
+
+test "every shader compiles for both targets" {
+    session: Slang.GlobalSession = Slang.GlobalSession.new() else -> failed: Slang.CompileError {
+        expect_with(false, $"Slang did not start: {failed}")
+        return
+    }
+    names: List[String] = shader_names()
+    i: Int = 0
+    loop if i < names.get_count() {
+        problems: Problems = Problems.new()
+        shader: CompiledShader = compile_shader(session, names.read(i), .None, ref problems)
+        expect_with(not problems.any(), $"{names.read(i)}: {problems.text()}")
+        expect_with(shader.targets.get_count() == 2 as Int, $"{names.read(i)} compiled for {shader.targets.get_count()} targets")
+        i += 1
+    }
+}
+
+private {
+    /// A graphics shader whose resources are used by the vertex stage only,
+    /// the fragment stage only, and both.
+    TWO_STAGES: @byte_buffer => "import engine;\nstruct Params { float4 tint; };\nConstantBuffer<Params> params;\nSampler2D<float4> vertex_texture;\nSampler2D<float4> fragment_texture;\nSampler2D<float4> shared_texture;\nStructuredBuffer<float4> vertex_only;\nStructuredBuffer<float4> fragment_only;\nStructuredBuffer<float4> both;\nstruct VsOut { float4 clip : SV_Position; float4 color : TEXCOORD0; };\n[shader(\"vertex\")]\nVsOut vs_main(uint id : SV_VertexID) {\n    VsOut o;\n    o.clip = vertex_only[id] + both[id] + vertex_texture.SampleLevel(float2(0, 0), 0) + shared_texture.SampleLevel(float2(0, 0), 0) + params.tint;\n    o.color = float4(0, 0, 0, 0);\n    return o;\n}\n[shader(\"fragment\")]\nfloat4 fs_main(VsOut input) : SV_Target0 {\n    return input.color + fragment_only[0] + both[1] + fragment_texture.Sample(float2(0, 0)) + shared_texture.Sample(float2(0, 0)) + params.tint;\n}\n"
+
+    /// The name SPIR-V gives `id` (`OpName`), or nothing.
+    spirv_name: function (words: readonly List[Uint32], id: Int) name: String {
+        name = String.new("")
+        i: Int = 5
+        loop if i < words.get_count() {
+            first: Bits32 = words.read(i).to_bits()
+            count: Int = first.shift_right(16).to_uint32().to_int_wrapping()
+            opcode: Int = first.intersection(0xFFFF as Bits32).to_uint32().to_int_wrapping()
+            if count == 0 as Int {
+                return
+            }
+            if opcode == 5 as Int and words.read(i + 1).to_int_wrapping() == id {
+                w: Int = i + 2
+                loop if w < i + count {
+                    bits: Bits32 = words.read(w).to_bits()
+                    b: Int = 0
+                    loop if b < 4 {
+                        byte: Byte = bits.shift_right(b * 8).intersection(0xFF as Bits32).to_uint32().to_uint8_wrapping()
+                        if byte == 0 as Byte {
+                            return
+                        }
+                        name.add_bytes_lossy(UnsafeSlice[Byte].new(ref byte, 1))
+                        b += 1
+                    }
+                    w += 1
+                }
+                return
+            }
+            i += count
+        }
+    }
+
+    /// Every binding of a stage's SPIR-V as `name set.binding`, in the
+    /// order the code lists them.
+    spirv_places: function (code: readonly List[Byte]) text: String {
+        text = String.new("")
+        words: List[Uint32] = spirv_words(code)
+        bindings: List[SpirvBinding] = spirv_bindings(words) else -> problem: String {
+            text.add(problem)
+            return
+        }
+        i: Int = 0
+        loop if i < bindings.get_count() {
+            found: readonly SpirvBinding = ref bindings.read(i)
+            text.add($" {spirv_name(words, found.id)} {found.set}.{found.binding}")
+            i += 1
+        }
+    }
+
+    /// Every binding of a stage's MSL as `name kind(number)`, in the order
+    /// of its signature.
+    msl_places: function (code: readonly List[Byte], stage: Stage) text: String {
+        text = String.new("")
+        entry: MslEntry = msl_entry(code, stage) else -> problem: String {
+            text.add(problem)
+            return
+        }
+        i: Int = 0
+        loop if i < entry.bindings.get_count() {
+            found: readonly MslBinding = ref entry.bindings.read(i)
+            text.add($" {msl_name(code, found.start)} {found.kind}({found.number})")
+            i += 1
+        }
+    }
+
+    /// The parameter name before the `[[` that the digits at `at` are in.
+    msl_name: function (code: readonly List[Byte], at: Int) name: String {
+        name = String.new("")
+        j: Int = at - 1
+        loop if j > 0 and code.read(j) != 91 as Byte {
+            j -= 1
+        }
+        j -= 2
+        loop if j > 0 and code.read(j) == 32 as Byte {
+            j -= 1
+        }
+        end: Int = j + 1
+        loop if j > 0 and is_name_byte(code.read(j)) {
+            j -= 1
+        }
+        k: Int = j + 1
+        loop if k < end {
+            byte: Byte = code.read(k)
+            name.add_bytes_lossy(UnsafeSlice[Byte].new(ref byte, 1))
+            k += 1
+        }
+    }
+
+    is_name_byte: function (byte: Byte) Bool =>
+        (byte >= 48 and byte <= 57) or (byte >= 65 and byte <= 90) or (byte >= 97 and byte <= 122) or byte == 95 as Byte
+
+    slot_text: function (slots: readonly StageSlots) text: String {
+        text = String.new("")
+        if slots.of(.Vertex).read() -> at: readonly Int {
+            text.add($"v{at}")
+        }
+        if slots.of(.Fragment).read() -> at: readonly Int {
+            text.add($"f{at}")
+        }
+    }
+}
+
+test "a resource gets a slot in each stage that uses it" {
+    session: Slang.GlobalSession = Slang.GlobalSession.new() else -> failed: Slang.CompileError {
+        expect_with(false, $"Slang did not start: {failed}")
+        return
+    }
+    problems: Problems = Problems.new()
+    shader: CompiledShader = compile_shader(session, String.new("TwoStages"), .Some(String.new(TWO_STAGES)), ref problems)
+    expect_with(not problems.any(), $"{problems.text()}")
+    if shader.targets.get_count() != 2 as Int {
+        return
+    }
+    spirv: readonly TargetCode = ref shader.for_target(.Spirv)
+    layout: readonly ShaderLayout = ref spirv.layout
+    slots: String = String.new("")
+    i: Int = 0
+    loop if i < layout.resources.get_count() {
+        slots.add($" {layout.resources.read(i).name}:{slot_text(layout.resources.read(i).slots)}")
+        i += 1
+    }
+    i = 0
+    loop if i < layout.buffers.get_count() {
+        slots.add($" {layout.buffers.read(i).name}:{slot_text(layout.buffers.read(i).slots)}")
+        i += 1
+    }
+    expect_text(slots, " vertex_texture:v0 fragment_texture:f0 shared_texture:v1f1 vertex_only:v0 fragment_only:f0 both:v1f1 params:v0f0")
+    expect_equal[Int](spirv.stages.read(0).samplers, 2)
+    expect_equal[Int](spirv.stages.read(0).storage_buffers, 2)
+    expect_equal[Int](spirv.stages.read(1).samplers, 2)
+    expect_equal[Int](spirv.stages.read(1).storage_buffers, 2)
+    expect_text(spirv_places(spirv.stages.read(0).code), " vertex_only 0.2 both 0.3 vertex_texture 0.0 shared_texture 0.1 params 1.0")
+    expect_text(spirv_places(spirv.stages.read(1).code), " fragment_only 2.2 both 2.3 fragment_texture 2.0 shared_texture 2.1 params 3.0")
+    metal: readonly TargetCode = ref shader.for_target(.Metal)
+    expect_text(msl_places(metal.stages.read(0).code, .Vertex), " vertex_only_1 buffer(1) both_1 buffer(2) vertex_texture_texture_1 texture(0) vertex_texture_sampler_1 sampler(0) shared_texture_texture_1 texture(1) shared_texture_sampler_1 sampler(1) params_1 buffer(0)")
+    expect_text(msl_places(metal.stages.read(1).code, .Fragment), " fragment_only_1 buffer(1) both_1 buffer(2) fragment_texture_texture_1 texture(0) fragment_texture_sampler_1 sampler(0) shared_texture_texture_1 texture(1) shared_texture_sampler_1 sampler(1) params_1 buffer(0)")
+}

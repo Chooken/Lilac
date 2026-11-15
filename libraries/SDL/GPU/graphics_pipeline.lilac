@@ -1,0 +1,52 @@
+using Standard
+using Standard.C
+
+private {
+    /// The one owner of an `SDL_GPUGraphicsPipeline`.
+    GraphicsPipelineContainer: structure {
+        handle: ref C.SDL_GPUGraphicsPipeline
+        device: Device
+
+        @on_drop: function (self) nothing {
+            C.SDL_ReleaseGPUGraphicsPipeline(ref self.device.raw(), ref self.handle)
+        }
+    }
+}
+
+/// A vertex and a fragment shader with the state they draw with, ready to
+/// bind in a render pass (`SDL_GPUGraphicsPipeline`). Copying one shares
+/// it; it keeps its `Device` alive.
+///
+/// ```
+/// pipeline: GraphicsPipeline = GraphicsPipeline.new(device, info) else -> error: Error { ... }
+/// pass.bind_graphics_pipeline(pipeline)
+/// pass.draw(6, 1, 0, 0)
+/// ```
+GraphicsPipeline: structure {
+
+    private {
+        container: Shared[GraphicsPipelineContainer]
+    }
+
+    /// A pipeline made from `device` as `info` asks
+    /// (`SDL_CreateGPUGraphicsPipeline`).
+    new: function (device: Device, info: GraphicsPipelineCreateInfo) pipeline: GraphicsPipeline else error: Error {
+        c_info: C.SDL_GPUGraphicsPipelineCreateInfo = info.to_c()
+        handle: CPointer[C.SDL_GPUGraphicsPipeline] = CPointer[C.SDL_GPUGraphicsPipeline].new(ref C.SDL_CreateGPUGraphicsPipeline(ref device.raw(), ref c_info))
+        if handle.is_null() {
+            error = Error.current()
+            fail
+        }
+        pipeline = GraphicsPipeline {
+            container = Shared[GraphicsPipelineContainer].new(GraphicsPipelineContainer {
+                handle = ref handle.address
+                device = device
+            })
+        }
+    }
+
+    /// The `SDL_GPUGraphicsPipeline`, for a call to SDL itself: the escape
+    /// hatch to SDL's own API. It stays valid while this pipeline lives.
+    raw: function (self: readonly GraphicsPipeline) ref C.SDL_GPUGraphicsPipeline =>
+        ref self.container.read().handle as ref unknown as ref C.SDL_GPUGraphicsPipeline
+}

@@ -1,0 +1,59 @@
+using Standard
+using Standard.C
+
+/// A variable with its place in the program's layout
+/// (`SlangReflectionVariableLayout`): a global parameter, a field, an
+/// entry point's parameter. It borrows the request.
+///
+/// ```
+/// parameter: VariableLayout = reflection.parameter(0)
+/// binding: Int = parameter.binding_index()
+/// offset: Int = parameter.offset(.Uniform)
+/// ```
+VariableLayout: scoped structure {
+    request: readonly CompileRequest
+
+    private {
+        handle: ref C.SlangReflectionVariableLayout
+    }
+
+    /// The variable: its name and attributes.
+    variable: function (self: readonly VariableLayout) variable: Variable {
+        variable = Variable {
+            request = ref self.request
+            handle = ref C.spReflectionVariableLayout_GetVariable(ref self.raw())
+        }
+    }
+
+    /// The layout of its type.
+    type_layout: function (self: readonly VariableLayout) layout: TypeLayout {
+        layout = TypeLayout {
+            request = ref self.request
+            handle = ref C.spReflectionVariableLayout_GetTypeLayout(ref self.raw())
+        }
+    }
+
+    /// Its offset in `category`'s units: bytes for `.Uniform`, a binding
+    /// index for the binding classes.
+    offset: function (self: readonly VariableLayout, category: ParameterCategory) Int =>
+        C.spReflectionVariableLayout_GetOffset(ref self.raw(), @tag(category)).to_int_wrapping()
+
+    /// Its register space or descriptor set in `category`.
+    space: function (self: readonly VariableLayout, category: ParameterCategory) Int =>
+        C.spReflectionVariableLayout_GetSpace(ref self.raw(), @tag(category)).to_int_wrapping()
+
+    /// A global parameter's binding index in its own category.
+    binding_index: function (self: readonly VariableLayout) Int => C.spReflectionParameter_GetBindingIndex(ref self.raw()).to_int_wrapping()
+
+    /// A global parameter's binding space in its own category.
+    binding_space: function (self: readonly VariableLayout) Int => C.spReflectionParameter_GetBindingSpace(ref self.raw()).to_int_wrapping()
+
+    /// The texel format a storage texture declares (`[format("rgba16f")]`),
+    /// `.Unknown` when it declares none.
+    image_format: function (self: readonly VariableLayout) ImageFormat =>
+        @from_tag(ImageFormat, C.spReflectionVariableLayout_GetImageFormat(ref self.raw()))
+
+    /// The `SlangReflectionVariableLayout`, for a call to Slang itself.
+    raw: function (self: readonly VariableLayout) ref C.SlangReflectionVariableLayout =>
+        ref self.handle as ref unknown as ref C.SlangReflectionVariableLayout
+}

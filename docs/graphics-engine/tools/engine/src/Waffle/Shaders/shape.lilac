@@ -1,0 +1,85 @@
+using Standard
+using Waffle.Math
+
+/// Which part of the GPU's work an entry point is.
+Stage: either(Uint32) {
+    Compute
+    Vertex
+    Fragment
+
+    /// Its name as the messages say it.
+    @format: function (self: readonly Stage, out: ref Formatter) nothing {
+        match self {
+            .Compute => out.write("compute")
+            .Vertex => out.write("vertex")
+            .Fragment => out.write("fragment")
+        }
+    }
+}
+
+/// A shader value's scalar type.
+ScalarKind: either(Uint32) {
+    Float
+    Int
+    Uint
+}
+
+/// What one value is to a shader: a scalar or a vector of 2 to 4. The
+/// `set_*` calls check what they are given against it.
+ValueShape: structure {
+    kind: ScalarKind
+    /// 1 for a scalar.
+    components: Int
+
+    /// The same shape.
+    fits: function (self: readonly ValueShape, other: readonly ValueShape) Bool =>
+        self.kind == other.kind and self.components == other.components
+
+    /// Its size in bytes: 4 per component.
+    byte_size: function (self: readonly ValueShape) Int => self.components * 4
+
+    /// As Slang writes it: `float`, `uint3`.
+    @format: function (self: readonly ValueShape, out: ref Formatter) nothing {
+        match self.kind {
+            .Float => out.write("float")
+            .Int => out.write("int")
+            .Uint => out.write("uint")
+        }
+        if self.components > 1 {
+            out.write($"{self.components}")
+        }
+    }
+}
+
+/// The shader's view of the Lilac type `T`: `Float32` is a `float`,
+/// `Vector3Uint` a `uint3`. Any other `T` is a compile error.
+shape_of[T]: function () shape: ValueShape {
+    shape = ValueShape { kind = .Float, components = 1 }
+    if @is_same(T, Float32) {
+        shape = ValueShape { kind = .Float, components = 1 }
+    } else if @is_same(T, Vector2) {
+        shape = ValueShape { kind = .Float, components = 2 }
+    } else if @is_same(T, Vector3) {
+        shape = ValueShape { kind = .Float, components = 3 }
+    } else if @is_same(T, Vector4) {
+        shape = ValueShape { kind = .Float, components = 4 }
+    } else if @is_same(T, Int32) {
+        shape = ValueShape { kind = .Int, components = 1 }
+    } else if @is_same(T, Vector2Int) {
+        shape = ValueShape { kind = .Int, components = 2 }
+    } else if @is_same(T, Vector3Int) {
+        shape = ValueShape { kind = .Int, components = 3 }
+    } else if @is_same(T, Vector4Int) {
+        shape = ValueShape { kind = .Int, components = 4 }
+    } else if @is_same(T, Uint32) {
+        shape = ValueShape { kind = .Uint, components = 1 }
+    } else if @is_same(T, Vector2Uint) {
+        shape = ValueShape { kind = .Uint, components = 2 }
+    } else if @is_same(T, Vector3Uint) {
+        shape = ValueShape { kind = .Uint, components = 3 }
+    } else if @is_same(T, Vector4Uint) {
+        shape = ValueShape { kind = .Uint, components = 4 }
+    } else {
+        @compile_error("this type has no shader equivalent: use Float32, Int32, Uint32 or a Waffle vector, or `set` a structure whose leaves are those")
+    }
+}

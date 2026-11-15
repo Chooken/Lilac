@@ -1,0 +1,47 @@
+//# uses
+using Waffle.Math
+using Standard
+using Standard.Io
+
+//# profiler
+/// SDL_GPU has no timestamp queries, so a pass is timed by running only it,
+/// many times, in one command buffer, and waiting for the GPU.
+Profiler: structure {
+    iterations: Int
+    frequency: Uint64
+
+    new: function (iterations: Int) Profiler => Profiler {
+        iterations = iterations
+        frequency = SDL.Time.performance_frequency()
+    }
+
+    /// Milliseconds since the performance counter read `before`.
+    since: function (self: Profiler, before: Uint64) Float64 =>
+        (SDL.Time.performance_counter() - before).to_float64_rounded() * 1000.0 / self.frequency.to_float64_rounded()
+
+    /// Submits `frame`, waits, and says how long each of the iterations took.
+    finish: function (self: Profiler, frame: Frame) each: Float64 {
+        before: Uint64 = SDL.Time.performance_counter()
+        frame.finish()
+        each = self.since(before) / self.iterations.to_float64_rounded()
+    }
+
+    /// Prints each enabled pass's cost. A whole frame must have run first,
+    /// so that every pass finds what it reads on the board.
+    measure_passes: function (self: Profiler, engine: ref Engine, view: View, lighting: Lighting, water: WaterBody, scene: ref SceneBuffers) nothing {
+        renderer: ref Renderer = ref engine.renderer
+        pass: Int = 0
+        loop if pass < renderer.pass_count() {
+            if renderer.is_enabled(pass) {
+                frame: Frame = engine.begin(ref scene)
+                i: Int = 0
+                loop if i < self.iterations {
+                    renderer.render_only(pass, ref frame, view, lighting, water)
+                    i += 1
+                }
+                print_line($"  {renderer.pass_name(pass)}: {self.finish(@move(frame)).fixed(2)} ms")
+            }
+            pass += 1
+        }
+    }
+}

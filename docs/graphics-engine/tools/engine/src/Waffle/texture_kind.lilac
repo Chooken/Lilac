@@ -1,0 +1,22 @@
+using Standard
+/// The shape of a `Texture`.
+TextureKind: either(Uint32) {
+    /// One flat image.
+    Flat
+    /// Flat layers of one size.
+    Layers
+    /// A three-dimensional image.
+    Volume
+
+    private {
+        /// SDL's texture type for this shape.
+        texture_type: function (self: TextureKind) type: SDL.GPU.TextureType {
+            type = .Flat
+            match self {
+                .Layers => type = .Layers
+                .Volume => type = .Volume
+                .Flat => {}
+            }
+        }
+    }
+}

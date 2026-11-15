@@ -1,0 +1,51 @@
+using Standard
+using Standard.C
+
+private {
+    /// The one owner of an `SDL_GPUComputePipeline`.
+    ComputePipelineContainer: structure {
+        handle: ref C.SDL_GPUComputePipeline
+        device: Device
+
+        @on_drop: function (self) nothing {
+            C.SDL_ReleaseGPUComputePipeline(ref self.device.raw(), ref self.handle)
+        }
+    }
+}
+
+/// A compute shader ready to dispatch (`SDL_GPUComputePipeline`).
+/// Copying one shares it; it keeps its `Device` alive.
+///
+/// ```
+/// pipeline: ComputePipeline = ComputePipeline.new(device, info) else -> error: Error { ... }
+/// pass.bind_compute_pipeline(pipeline)
+/// pass.dispatch(groups_x, groups_y, 1)
+/// ```
+ComputePipeline: structure {
+
+    private {
+        container: Shared[ComputePipelineContainer]
+    }
+
+    /// A pipeline made from `device` as `info` asks
+    /// (`SDL_CreateGPUComputePipeline`).
+    new: function (device: Device, info: ComputePipelineCreateInfo) pipeline: ComputePipeline else error: Error {
+        c_info: C.SDL_GPUComputePipelineCreateInfo = info.to_c()
+        handle: CPointer[C.SDL_GPUComputePipeline] = CPointer[C.SDL_GPUComputePipeline].new(ref C.SDL_CreateGPUComputePipeline(ref device.raw(), ref c_info))
+        if handle.is_null() {
+            error = Error.current()
+            fail
+        }
+        pipeline = ComputePipeline {
+            container = Shared[ComputePipelineContainer].new(ComputePipelineContainer {
+                handle = ref handle.address
+                device = device
+            })
+        }
+    }
+
+    /// The `SDL_GPUComputePipeline`, for a call to SDL itself: the escape
+    /// hatch to SDL's own API. It stays valid while this pipeline lives.
+    raw: function (self: readonly ComputePipeline) ref C.SDL_GPUComputePipeline =>
+        ref self.container.read().handle as ref unknown as ref C.SDL_GPUComputePipeline
+}

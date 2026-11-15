@@ -1,0 +1,11 @@
+using Standard.C
+
+/// Which winding faces the camera (`SDL_GPUFrontFace`).
+///
+/// `@tag` gives the C value; `@from_tag(FrontFace, value)` reads one back.
+FrontFace: either(CInt) {
+    /// Counter-clockwise.
+    CounterClockwise = 0
+    /// Clockwise.
+    Clockwise = 1
+}

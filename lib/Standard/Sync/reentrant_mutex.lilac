@@ -142,14 +142,14 @@ ReentrantMutex[T]: structure {
 
     /// Holds the mutex until the guard drops: at once when this thread
     /// already holds it, else once no other thread does.
-    lock: function (self) guard: ReentrantMutexGuard[T] {
+    lock: function (self: ref ReentrantMutex[T]) guard: ReentrantMutexGuard[T] {
         self.raw.lock()
         guard = ReentrantMutexGuard[T] { mutex = ref self }
     }
 
     /// Holds the mutex if no other thread does, without waiting; fails
     /// when another thread holds it.
-    try_lock: function (self) guard: ReentrantMutexGuard[T] else nothing {
+    try_lock: function (self: ref ReentrantMutex[T]) guard: ReentrantMutexGuard[T] else nothing {
         if self.raw.try_lock() {
             guard = ReentrantMutexGuard[T] { mutex = ref self }
             return
@@ -159,7 +159,7 @@ ReentrantMutex[T]: structure {
 
     /// Like `lock`, but fails once about `nanos` nanoseconds have passed
     /// without getting the mutex.
-    lock_timeout: function (self, nanos: @bit64) guard: ReentrantMutexGuard[T] else nothing {
+    lock_timeout: function (self: ref ReentrantMutex[T], nanos: @bit64) guard: ReentrantMutexGuard[T] else nothing {
         if self.raw.lock_timeout(nanos) {
             guard = ReentrantMutexGuard[T] { mutex = ref self }
             return

@@ -1,0 +1,99 @@
+using Standard
+
+
+Vector3Uint: structure {
+
+    x: Uint32
+    y: Uint32
+    z: Uint32
+
+    new: function (x: Uint32, y: Uint32, z: Uint32) Vector3Uint => Vector3Uint {
+        x = x
+        y = y
+        z = z
+    }
+
+    zero: function () Vector3Uint => Vector3Uint {
+        x = 0
+        y = 0
+        z = 0
+    }
+
+    @add: function (lhs: Vector3Uint, rhs: Vector3Uint) Vector3Uint => Vector3Uint {
+        x = lhs.x + rhs.x
+        y = lhs.y + rhs.y
+        z = lhs.z + rhs.z
+    }
+
+    @sub: function (lhs: Vector3Uint, rhs: Vector3Uint) Vector3Uint => Vector3Uint {
+        x = lhs.x - rhs.x
+        y = lhs.y - rhs.y
+        z = lhs.z - rhs.z
+    }
+
+    @mul: function (lhs: Vector3Uint, rhs: Vector3Uint) Vector3Uint => Vector3Uint {
+        x = lhs.x * rhs.x
+        y = lhs.y * rhs.y
+        z = lhs.z * rhs.z
+    }
+
+    @mul: function (lhs: Vector3Uint, rhs: Uint32) Vector3Uint => Vector3Uint {
+        x = lhs.x * rhs
+        y = lhs.y * rhs
+        z = lhs.z * rhs
+    }
+
+    @mul: function (lhs: Uint32, rhs: Vector3Uint) Vector3Uint => Vector3Uint {
+        x = lhs * rhs.x
+        y = lhs * rhs.y
+        z = lhs * rhs.z
+    }
+
+    @mul: function (lhs: Vector3Uint, rhs: @bit32) Vector3Uint => Vector3Uint {
+        x = lhs.x * rhs
+        y = lhs.y * rhs
+        z = lhs.z * rhs
+    }
+
+    @mul: function (lhs: @bit32, rhs: Vector3Uint) Vector3Uint => Vector3Uint {
+        x = lhs * rhs.x
+        y = lhs * rhs.y
+        z = lhs * rhs.z
+    }
+
+    @div: function (lhs: Vector3Uint, rhs: Vector3Uint) Vector3Uint => Vector3Uint {
+        x = lhs.x / rhs.x
+        y = lhs.y / rhs.y
+        z = lhs.z / rhs.z
+    }
+
+    @div: function (lhs: Vector3Uint, rhs: Uint32) Vector3Uint => Vector3Uint {
+        x = lhs.x / rhs
+        y = lhs.y / rhs
+        z = lhs.z / rhs
+    }
+
+    @div: function (lhs: Uint32, rhs: Vector3Uint) Vector3Uint => Vector3Uint {
+        x = lhs / rhs.x
+        y = lhs / rhs.y
+        z = lhs / rhs.z
+    }
+
+    @div: function (lhs: Vector3Uint, rhs: @bit32) Vector3Uint => Vector3Uint {
+        x = lhs.x / rhs
+        y = lhs.y / rhs
+        z = lhs.z / rhs
+    }
+
+    @div: function (lhs: @bit32, rhs: Vector3Uint) Vector3Uint => Vector3Uint {
+        x = lhs / rhs.x
+        y = lhs / rhs.y
+        z = lhs / rhs.z
+    }
+
+    dot: function (a: Vector3Uint, b: Vector3Uint) Uint32 => a.x * b.x + a.y * b.y + a.z * b.z
+    
+    squared_length: function (self: Vector3Uint) Uint32 => Vector3Uint.dot(self, self)
+    
+    length: function (self: Vector3Uint) Float32 => self.squared_length().to_float32_rounded().sqrt()
+}

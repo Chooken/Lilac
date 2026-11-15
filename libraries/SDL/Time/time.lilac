@@ -1,0 +1,23 @@
+using Standard
+
+/// A high-resolution counter (`SDL_GetPerformanceCounter`): only the
+/// difference of two readings means anything, divided by
+/// `performance_frequency` to give seconds.
+///
+/// ```
+/// before: Uint64 = performance_counter()
+/// work()
+/// seconds: Float64 = (performance_counter() - before).to_float64_rounded() / performance_frequency().to_float64_rounded()
+/// ```
+performance_counter: function () Uint64 => C.SDL_GetPerformanceCounter()
+
+/// How many `performance_counter` counts make a second.
+performance_frequency: function () Uint64 => C.SDL_GetPerformanceFrequency()
+
+/// Milliseconds since SDL started (`SDL_GetTicks`).
+ticks: function () Uint64 => C.SDL_GetTicks()
+
+/// Waits at least `milliseconds` (`SDL_Delay`).
+delay: function (milliseconds: Int) nothing {
+    C.SDL_Delay(milliseconds.max(0).to_uint32_wrapping())
+}

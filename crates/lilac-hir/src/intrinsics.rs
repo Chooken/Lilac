@@ -585,6 +585,16 @@ pub enum Intrinsic {
     TestName,
     /// `@test_function(index)`: test `index`, a `ref function ()`.
     TestFunction,
+    /// `@layout_count(T)`: how many scalar leaves `T`'s layout has.
+    LayoutCount,
+    /// `@layout_path(T, index)`: leaf `index`'s field path.
+    LayoutPath,
+    /// `@layout_offset(T, index)`: leaf `index`'s offset in bytes.
+    LayoutOffset,
+    /// `@layout_size(T, index)`: leaf `index`'s size in bytes.
+    LayoutSize,
+    /// `@layout_scalar(T, index)`: leaf `index`'s type, as written.
+    LayoutScalar,
 }
 
 /// A parameter or result type in an intrinsic signature.
@@ -699,7 +709,7 @@ impl Signature {
 
 impl Intrinsic {
     /// The intrinsics with a fixed name.
-    const PLAIN: [(&'static str, Self); 53] = [
+    const PLAIN: [(&'static str, Self); 58] = [
         ("@truncate", Self::Truncate),
         ("@extend_zero", Self::ExtendZero),
         ("@extend_sign", Self::ExtendSign),
@@ -753,6 +763,11 @@ impl Intrinsic {
         ("@test_count", Self::TestCount),
         ("@test_name", Self::TestName),
         ("@test_function", Self::TestFunction),
+        ("@layout_count", Self::LayoutCount),
+        ("@layout_path", Self::LayoutPath),
+        ("@layout_offset", Self::LayoutOffset),
+        ("@layout_size", Self::LayoutSize),
+        ("@layout_scalar", Self::LayoutScalar),
     ];
 
     /// Whether this is a memory builtin: `@move`, `@write`, `@read`, `@drop`,
@@ -782,6 +797,21 @@ impl Intrinsic {
                 | Self::HasHook
                 | Self::IsCopyable
                 | Self::IsSame
+        )
+    }
+
+    /// Whether this reads a type's layout leaves: `@layout_count`,
+    /// `@layout_path`, `@layout_offset`, `@layout_size` or
+    /// `@layout_scalar` (checked by typeck's `leaves.rs`).
+    #[must_use]
+    pub fn is_layout(self) -> bool {
+        matches!(
+            self,
+            Self::LayoutCount
+                | Self::LayoutPath
+                | Self::LayoutOffset
+                | Self::LayoutSize
+                | Self::LayoutScalar
         )
     }
 
@@ -952,8 +982,8 @@ impl Intrinsic {
     /// (the `@format_args_*` consumers), a place or `ref` of any type (the
     /// memory builtins), two values of any one type (`@mem_eql`), the panic
     /// hook's message (`@panic`), types and member names (the reflection
-    /// tests), or the program's tests (`@test_count`, `@test_name`,
-    /// `@test_function`). Their
+    /// tests), the program's tests (`@test_count`, `@test_name`,
+    /// `@test_function`), or a type's layout leaves (`@layout_*`). Their
     /// signatures only describe the operands, with slots that are not
     /// [`Slot::is_checked`].
     #[must_use]
@@ -975,6 +1005,11 @@ impl Intrinsic {
                     | Self::TestCount
                     | Self::TestName
                     | Self::TestFunction
+                    | Self::LayoutCount
+                    | Self::LayoutPath
+                    | Self::LayoutOffset
+                    | Self::LayoutSize
+                    | Self::LayoutScalar
                     | Self::Tag
                     | Self::FromTag
                     | Self::IsTag
@@ -1022,7 +1057,9 @@ impl Intrinsic {
             Self::IntToFloat | Self::UintToFloat => sig(&[("value", AnyBit)], Some(ExpectedFloat)),
             Self::FloatToInt | Self::FloatToUint => sig(&[("value", AnyFloat)], Some(ExpectedBit)),
             Self::FloatConvert => sig(&[("value", AnyFloat)], Some(ExpectedFloat)),
-            Self::SizeOf | Self::AlignOf => sig(&[("type", Type)], Some(native)),
+            Self::SizeOf | Self::AlignOf | Self::LayoutCount => {
+                sig(&[("type", Type)], Some(native))
+            }
             Self::ArrayLen => sig(&[("array", Type)], Some(native)),
             Self::ArrayAt => sig(
                 &[("array", RefArray), ("index", native)],
@@ -1040,6 +1077,13 @@ impl Intrinsic {
             Self::TestCount => sig(&[], Some(native)),
             Self::TestName => sig(&[("index", Slot::TestIndex)], Some(Builtin(Ty::ByteBuffer))),
             Self::TestFunction => sig(&[("index", Slot::TestIndex)], Some(Slot::TestFunction)),
+            Self::LayoutPath | Self::LayoutScalar => sig(
+                &[("type", Type), ("index", native)],
+                Some(Builtin(Ty::ByteBuffer)),
+            ),
+            Self::LayoutOffset | Self::LayoutSize => {
+                sig(&[("type", Type), ("index", native)], Some(native))
+            }
             Self::HasField | Self::HasMethod | Self::HasFunction | Self::HasConstant => sig(
                 &[("type", Type), ("name", Slot::MemberName), ("member", Type)],
                 Some(Builtin(Ty::Bit8)),
@@ -1335,6 +1379,19 @@ impl Intrinsic {
             }
             Self::TestFunction => {
                 "Test `index` (below `@test_count()`) as a function to call; traps past the last."
+            }
+            Self::LayoutCount => {
+                "How many leaves a `type`'s layout has: its fields walked into structures (private ones too) and arrays, one leaf per builtin scalar, `ref`, `either` or other builtin. A constant `@bit_native`."
+            }
+            Self::LayoutPath => {
+                "Leaf `index`'s field path from the start of a `type`, such as `\"axis_y.y.data\"` or `\"colors[2].x\"` (empty for a scalar itself); traps past the last."
+            }
+            Self::LayoutOffset => {
+                "Leaf `index`'s offset in bytes from the start of a `type`, in its C layout; traps past the last."
+            }
+            Self::LayoutSize => "Leaf `index`'s size in bytes; traps past the last.",
+            Self::LayoutScalar => {
+                "Leaf `index`'s type as written: `\"@fbit32\"`, `\"@bit32\"`, or the name of an `either`, `ref` or other leaf no shader type matches; traps past the last."
             }
         };
         text.to_owned()

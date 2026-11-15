@@ -1,0 +1,84 @@
+using Standard
+
+
+Vector2: structure {
+
+    x: Float32
+    y: Float32
+
+    new: function (x: Float32, y: Float32) Vector2 => Vector2 {
+        x = x
+        y = y
+    }
+
+    zero: function () Vector2 => Vector2 {
+        x = 0.0
+        y = 0.0
+    }
+
+    @add: function (lhs: Vector2, rhs: Vector2) Vector2 => Vector2 {
+        x = lhs.x + rhs.x
+        y = lhs.y + rhs.y
+    }
+
+    @sub: function (lhs: Vector2, rhs: Vector2) Vector2 => Vector2 {
+        x = lhs.x - rhs.x
+        y = lhs.y - rhs.y
+    }
+
+    @mul: function (lhs: Vector2, rhs: Vector2) Vector2 => Vector2 {
+        x = lhs.x * rhs.x
+        y = lhs.y * rhs.y
+    }
+
+    @mul: function (lhs: Vector2, rhs: Float32) Vector2 => Vector2 {
+        x = lhs.x * rhs
+        y = lhs.y * rhs
+    }
+
+    @mul: function (lhs: Float32, rhs: Vector2) Vector2 => Vector2 {
+        x = lhs * rhs.x
+        y = lhs * rhs.y
+    }
+
+    @mul: function (lhs: Vector2, rhs: @fbit32) Vector2 => Vector2 {
+        x = lhs.x * rhs
+        y = lhs.y * rhs
+    }
+
+    @mul: function (lhs: @fbit32, rhs: Vector2) Vector2 => Vector2 {
+        x = lhs * rhs.x
+        y = lhs * rhs.y
+    }
+
+    @div: function (lhs: Vector2, rhs: Vector2) Vector2 => Vector2 {
+        x = lhs.x / rhs.x
+        y = lhs.y / rhs.y
+    }
+
+    @div: function (lhs: Vector2, rhs: Float32) Vector2 => Vector2 {
+        x = lhs.x / rhs
+        y = lhs.y / rhs
+    }
+
+    @div: function (lhs: Float32, rhs: Vector2) Vector2 => Vector2 {
+        x = lhs / rhs.x
+        y = lhs / rhs.y
+    }
+
+    @div: function (lhs: Vector2, rhs: @fbit32) Vector2 => Vector2 {
+        x = lhs.x / rhs
+        y = lhs.y / rhs
+    }
+
+    @div: function (lhs: @fbit32, rhs: Vector2) Vector2 => Vector2 {
+        x = lhs / rhs.x
+        y = lhs / rhs.y
+    }
+
+    dot: function (a: Vector2, b: Vector2) Float32 => a.x * b.x + a.y * b.y
+    
+    squared_length: function (self: Vector2) Float32 => Vector2.dot(self, self)
+    
+    length: function (self: Vector2) Float32 => self.squared_length().sqrt()
+}

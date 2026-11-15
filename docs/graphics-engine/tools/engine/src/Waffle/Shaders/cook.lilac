@@ -1,0 +1,521 @@
+//# bytes
+using Standard
+using Standard.Collections
+
+// A cooked shader (`assets/shaders/<name>.shader`) is one file's compile
+// for every target: each stage's rewritten code, the slot plan, the
+// properties, resources and attributes, and the files the compile read.
+// Debug builds write one after every successful compile; Release builds
+// read only these, so they ship without Slang.
+
+/// Change when the format below changes: old files then fail to load.
+COOKED_VERSION: Uint32 => 2
+
+/// Little-endian, like every target this engine has.
+ByteWriter: structure {
+    bytes: List[Byte]
+
+    new: function () ByteWriter => ByteWriter { bytes = List[Byte].new() }
+
+    u32: function (self, value: Uint32) nothing {
+        bits: Bits32 = value.to_bits()
+        self.bytes.add(bits.intersection(0xFF as Bits32).to_uint32().to_uint8_wrapping())
+        self.bytes.add(bits.shift_right(8).intersection(0xFF as Bits32).to_uint32().to_uint8_wrapping())
+        self.bytes.add(bits.shift_right(16).intersection(0xFF as Bits32).to_uint32().to_uint8_wrapping())
+        self.bytes.add(bits.shift_right(24).to_uint32().to_uint8_wrapping())
+    }
+
+    int: function (self, value: Int) nothing {
+        self.u32(value.to_uint32_wrapping())
+    }
+
+    flag: function (self, value: Bool) nothing {
+        self.u32(if value then 1 as Uint32 else 0 as Uint32)
+    }
+
+    float: function (self, value: Float32) nothing {
+        self.u32(value.to_bits())
+    }
+
+    maybe: function (self, value: Optional[Int]) nothing {
+        if value.read() -> found: readonly Int {
+            self.flag(true)
+            self.int(found)
+        } else {
+            self.flag(false)
+        }
+    }
+
+    text: function (self, value: readonly String) nothing {
+        view: StringByteView = value.bytes()
+        self.int(view.get_count())
+        loop if view.next() -> byte: Byte {
+            self.bytes.add(byte)
+        }
+    }
+
+    blob: function (self, data: readonly List[Byte]) nothing {
+        self.int(data.get_count())
+        self.bytes.add_slice(data.get_unsafe_slice())
+    }
+}
+
+/// Reads what `ByteWriter` wrote; fails when the bytes end early.
+ByteReader: structure {
+    bytes: List[Byte]
+    at: Int
+
+    u32: function (self) value: Uint32 else nothing {
+        if self.at + 4 > self.bytes.get_count() {
+            fail
+        }
+        value = (self.bytes.read(self.at) as Uint32)
+            + (self.bytes.read(self.at + 1) as Uint32) * 256
+            + (self.bytes.read(self.at + 2) as Uint32) * 65536
+            + (self.bytes.read(self.at + 3) as Uint32) * 16777216
+        self.at += 4
+    }
+
+    int: function (self) value: Int else nothing {
+        raw: Uint32 = self.u32() else {
+            fail
+        }
+        value = raw.to_int32_wrapping() as Int
+    }
+
+    flag: function (self) value: Bool else nothing {
+        raw: Uint32 = self.u32() else {
+            fail
+        }
+        value = raw != 0 as Uint32
+    }
+
+    float: function (self) value: Float32 else nothing {
+        raw: Uint32 = self.u32() else {
+            fail
+        }
+        value = Float32.from_bits(raw)
+    }
+
+    maybe: function (self) value: Optional[Int] else nothing {
+        value = .None
+        present: Bool = self.flag() else {
+            fail
+        }
+        if present {
+            found: Int = self.int() else {
+                fail
+            }
+            value = .Some(found)
+        }
+    }
+
+    text: function (self) value: String else nothing {
+        count: Int = self.int() else {
+            fail
+        }
+        if count < 0 or self.at + count > self.bytes.get_count() {
+            fail
+        }
+        made: String = String.from_bytes(self.bytes.view_range(Range.of(self.at, self.at + count)).unsafe_slice()) else {
+            fail
+        }
+        value = made
+        self.at += count
+    }
+
+    blob: function (self) value: List[Byte] else nothing {
+        count: Int = self.int() else {
+            fail
+        }
+        if count < 0 or self.at + count > self.bytes.get_count() {
+            fail
+        }
+        value = List[Byte].new()
+        value.add_view(self.bytes.view_range(Range.of(self.at, self.at + count)))
+        self.at += count
+    }
+}
+
+//# cooking
+/// A compiled shader as one file's bytes.
+cook_shader: function (shader: readonly CompiledShader) out: ByteWriter {
+    out = ByteWriter.new()
+    out.u32(COOKED_VERSION)
+    out.text(shader.name)
+    out.int(shader.dependencies.get_count())
+    d: Int = 0
+    loop if d < shader.dependencies.get_count() {
+        out.text(shader.dependencies.read(d))
+        d += 1
+    }
+    out.int(shader.targets.get_count())
+    t: Int = 0
+    loop if t < shader.targets.get_count() {
+        write_target(ref out, shader.targets.read(t))
+        t += 1
+    }
+}
+
+/// Reads a cooked shader back; fails when the file is cut short or comes
+/// from another version of the engine.
+read_cooked: function (bytes: List[Byte]) shader: CompiledShader else problem: String {
+    input: ByteReader = ByteReader { bytes = bytes, at = 0 }
+    version: Uint32 = input.u32() else {
+        problem = String.new("it is empty")
+        fail
+    }
+    if version != COOKED_VERSION {
+        problem = String.new("it is from another version of the engine: cook the shaders again")
+        fail
+    }
+    read: CompiledShader = read_shader(ref input) else {
+        problem = String.new("it ends early: cook the shaders again")
+        fail
+    }
+    shader = read
+}
+
+private {
+    write_slots: function (out: ref ByteWriter, slots: readonly StageSlots) nothing {
+        out.maybe(slots.compute)
+        out.maybe(slots.vertex)
+        out.maybe(slots.fragment)
+    }
+
+    read_slots: function (input: ref ByteReader) slots: StageSlots else nothing {
+        compute: Optional[Int] = input.maybe() else {
+            fail
+        }
+        vertex: Optional[Int] = input.maybe() else {
+            fail
+        }
+        fragment: Optional[Int] = input.maybe() else {
+            fail
+        }
+        slots = StageSlots { compute = compute, vertex = vertex, fragment = fragment }
+    }
+
+    write_target: function (out: ref ByteWriter, code: readonly TargetCode) nothing {
+        out.u32(@tag(code.target))
+        out.u32(@tag(code.state.blend))
+        out.int(@tag(code.state.depth_test) as Int)
+        out.flag(code.state.depth_write)
+        out.int(@tag(code.state.cull) as Int)
+        out.int(@tag(code.state.topology) as Int)
+        out.int(code.stages.get_count())
+        s: Int = 0
+        loop if s < code.stages.get_count() {
+            stage: readonly StageCode = ref code.stages.read(s)
+            out.u32(@tag(stage.stage))
+            out.text(stage.entry)
+            out.blob(stage.code)
+            out.int(stage.samplers)
+            out.int(stage.storage_buffers)
+            out.int(stage.images)
+            out.int(stage.writes)
+            out.int(stage.uniform_buffers)
+            out.int(stage.threads.x)
+            out.int(stage.threads.y)
+            out.int(stage.threads.z)
+            s += 1
+        }
+        layout: readonly ShaderLayout = ref code.layout
+        out.int(layout.buffers.get_count())
+        b: Int = 0
+        loop if b < layout.buffers.get_count() {
+            buffer: readonly UniformBuffer = ref layout.buffers.read(b)
+            out.text(buffer.name)
+            out.int(buffer.size)
+            write_slots(ref out, buffer.slots)
+            b += 1
+        }
+        out.int(layout.properties.get_count())
+        p: Int = 0
+        loop if p < layout.properties.get_count() {
+            property: readonly Property = ref layout.properties.read(p)
+            out.text(property.path)
+            out.u32(@tag(property.shape.kind))
+            out.int(property.shape.components)
+            out.int(property.buffer)
+            out.int(property.offset)
+            out.int(property.count)
+            out.int(property.stride)
+            if property.default.read() -> value: readonly Float32 {
+                out.flag(true)
+                out.float(value)
+            } else {
+                out.flag(false)
+            }
+            p += 1
+        }
+        out.int(layout.resources.get_count())
+        r: Int = 0
+        loop if r < layout.resources.get_count() {
+            resource: readonly Resource = ref layout.resources.read(r)
+            out.text(resource.name)
+            out.u32(@tag(resource.class))
+            out.u32(@tag(resource.kind))
+            if resource.format.read() -> format: readonly SDL.GPU.TextureFormat {
+                out.flag(true)
+                out.int(@tag(format) as Int)
+            } else {
+                out.flag(false)
+            }
+            out.int(@tag(resource.sampler.filter) as Int)
+            out.int(@tag(resource.sampler.address) as Int)
+            out.int(resource.stride)
+            out.int(resource.leaves.get_count())
+            l: Int = 0
+            loop if l < resource.leaves.get_count() {
+                leaf: readonly Leaf = ref resource.leaves.read(l)
+                out.text(leaf.path)
+                out.int(leaf.offset)
+                out.u32(@tag(leaf.kind))
+                l += 1
+            }
+            write_slots(ref out, resource.slots)
+            r += 1
+        }
+    }
+
+    read_shader: function (input: ref ByteReader) shader: CompiledShader else nothing {
+        name: String = input.text() else {
+            fail
+        }
+        shader = CompiledShader { name = name, targets = List[TargetCode].new(), dependencies = List[String].new() }
+        dependencies: Int = input.int() else {
+            fail
+        }
+        loop if dependencies > 0 {
+            path: String = input.text() else {
+                fail
+            }
+            shader.dependencies.add(path)
+            dependencies -= 1
+        }
+        targets: Int = input.int() else {
+            fail
+        }
+        loop if targets > 0 {
+            code: TargetCode = read_target(ref input) else {
+                fail
+            }
+            shader.targets.add(code)
+            targets -= 1
+        }
+    }
+
+    read_target: function (input: ref ByteReader) code: TargetCode else nothing {
+        target: Uint32 = input.u32() else {
+            fail
+        }
+        blend: Uint32 = input.u32() else {
+            fail
+        }
+        depth_test: Int = input.int() else {
+            fail
+        }
+        depth_write: Bool = input.flag() else {
+            fail
+        }
+        cull: Int = input.int() else {
+            fail
+        }
+        topology: Int = input.int() else {
+            fail
+        }
+        code = TargetCode {
+            target = @from_tag(ShaderTarget, target)
+            stages = List[StageCode].new()
+            layout = ShaderLayout.new()
+            state = GraphicsState {
+                blend = @from_tag(BlendMode, blend)
+                depth_test = @from_tag(SDL.GPU.CompareOp, depth_test.to_int32_wrapping())
+                depth_write = depth_write
+                cull = @from_tag(SDL.GPU.CullMode, cull.to_int32_wrapping())
+                topology = @from_tag(SDL.GPU.PrimitiveType, topology.to_int32_wrapping())
+            }
+        }
+        stages: Int = input.int() else {
+            fail
+        }
+        loop if stages > 0 {
+            stage: Uint32 = input.u32() else {
+                fail
+            }
+            entry: String = input.text() else {
+                fail
+            }
+            bytes: List[Byte] = input.blob() else {
+                fail
+            }
+            samplers: Int = input.int() else {
+                fail
+            }
+            storage_buffers: Int = input.int() else {
+                fail
+            }
+            images: Int = input.int() else {
+                fail
+            }
+            writes: Int = input.int() else {
+                fail
+            }
+            uniform_buffers: Int = input.int() else {
+                fail
+            }
+            x: Int = input.int() else {
+                fail
+            }
+            y: Int = input.int() else {
+                fail
+            }
+            z: Int = input.int() else {
+                fail
+            }
+            code.stages.add(StageCode {
+                stage = @from_tag(Stage, stage)
+                entry = entry
+                code = bytes
+                samplers = samplers
+                storage_buffers = storage_buffers
+                images = images
+                writes = writes
+                uniform_buffers = uniform_buffers
+                threads = ThreadCount { x = x, y = y, z = z }
+            })
+            stages -= 1
+        }
+        buffers: Int = input.int() else {
+            fail
+        }
+        loop if buffers > 0 {
+            name: String = input.text() else {
+                fail
+            }
+            size: Int = input.int() else {
+                fail
+            }
+            slots: StageSlots = read_slots(ref input) else {
+                fail
+            }
+            code.layout.buffers.add(UniformBuffer { name = name, size = size, start = 0, slots = slots })
+            buffers -= 1
+        }
+        properties: Int = input.int() else {
+            fail
+        }
+        loop if properties > 0 {
+            path: String = input.text() else {
+                fail
+            }
+            kind: Uint32 = input.u32() else {
+                fail
+            }
+            components: Int = input.int() else {
+                fail
+            }
+            buffer: Int = input.int() else {
+                fail
+            }
+            offset: Int = input.int() else {
+                fail
+            }
+            count: Int = input.int() else {
+                fail
+            }
+            stride: Int = input.int() else {
+                fail
+            }
+            has_default: Bool = input.flag() else {
+                fail
+            }
+            default: Optional[Float32] = .None
+            if has_default {
+                value: Float32 = input.float() else {
+                    fail
+                }
+                default = .Some(value)
+            }
+            code.layout.properties.add(Property {
+                path = path
+                shape = ValueShape { kind = @from_tag(ScalarKind, kind), components = components }
+                buffer = buffer
+                offset = offset
+                count = count
+                stride = stride
+                default = default
+            })
+            properties -= 1
+        }
+        resources: Int = input.int() else {
+            fail
+        }
+        loop if resources > 0 {
+            name: String = input.text() else {
+                fail
+            }
+            class: Uint32 = input.u32() else {
+                fail
+            }
+            kind: Uint32 = input.u32() else {
+                fail
+            }
+            has_format: Bool = input.flag() else {
+                fail
+            }
+            format: Optional[SDL.GPU.TextureFormat] = .None
+            if has_format {
+                value: Int = input.int() else {
+                    fail
+                }
+                format = .Some(@from_tag(SDL.GPU.TextureFormat, value.to_int32_wrapping()))
+            }
+            filter: Int = input.int() else {
+                fail
+            }
+            address: Int = input.int() else {
+                fail
+            }
+            stride: Int = input.int() else {
+                fail
+            }
+            leaves: List[Leaf] = List[Leaf].new()
+            leaf_count: Int = input.int() else {
+                fail
+            }
+            loop if leaf_count > 0 {
+                path: String = input.text() else {
+                    fail
+                }
+                offset: Int = input.int() else {
+                    fail
+                }
+                leaf_kind: Uint32 = input.u32() else {
+                    fail
+                }
+                leaves.add(Leaf { path = path, offset = offset, kind = @from_tag(ScalarKind, leaf_kind) })
+                leaf_count -= 1
+            }
+            slots: StageSlots = read_slots(ref input) else {
+                fail
+            }
+            code.layout.resources.add(Resource {
+                name = name
+                class = @from_tag(ResourceClass, class)
+                kind = @from_tag(TextureKind, kind)
+                format = format
+                sampler = SamplerSettings {
+                    filter = @from_tag(SDL.GPU.Filter, filter.to_int32_wrapping())
+                    address = @from_tag(SDL.GPU.AddressMode, address.to_int32_wrapping())
+                }
+                stride = stride
+                leaves = leaves
+                slots = slots
+            })
+            resources -= 1
+        }
+        code.layout.finish()
+    }
+}

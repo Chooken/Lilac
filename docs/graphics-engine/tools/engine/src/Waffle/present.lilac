@@ -1,0 +1,71 @@
+//# presenter
+using Waffle.Math
+using Waffle.Render
+using Standard
+
+private {
+    /// Puts the finished picture on a window: a whole-number scale, letterboxed,
+    /// and moved by the camera's fraction of a pixel, so slow scrolling is smooth
+    /// although the picture only ever moves by whole pixels. It owns the window.
+    Presenter: structure {
+        private {
+            claimed: SDL.GPU.ClaimedWindow
+            tools: Tools
+            scale: Int
+            /// The picture at `scale`, margin included; none before the first frame.
+            upscaled: Optional[Texture]
+        }
+
+        create: function (tools: Tools, window: SDL.Video.Window) presenter: Presenter {
+            claimed: SDL.GPU.ClaimedWindow = SDL.GPU.ClaimedWindow.new(tools.device, window) else -> error: SDL.Error {
+                @panic($"claiming the window: {error}")
+            }
+            presenter = Presenter { claimed = claimed, tools = tools, scale = 0, upscaled = .None }
+        }
+
+        /// Acquires the swapchain, so call it after the frame's passes and just
+        /// before submitting. `fraction` is what `snap_camera` left over.
+        present: function (self, cmd: ref SDL.GPU.CommandBuffer, picture: readonly Texture, fraction: Vector2) nothing {
+            screen: SDL.GPU.SwapchainTexture = cmd.acquire_swapchain_texture(self.claimed) else -> error: SDL.Error {
+                @panic($"acquiring the swapchain: {error}")
+            }
+            if not screen.is_available() {
+                return  // minimized
+            }
+            window_w: Int = screen.get_width()
+            window_h: Int = screen.get_height()
+            scale: Int = (window_w / VIEW_W).min(window_h / VIEW_H).max(1)
+            if scale != self.scale {
+                self.scale = scale
+                self.upscaled = .Some(self.tools.texture(.Flat, .Rgba8Unorm, SDL.GPU.TextureUsage.SAMPLER.color_target(), FINAL_W * scale, FINAL_H * scale, 1))
+            }
+            if self.upscaled.read() -> upscaled: readonly Texture {
+                // Nearest-neighbour up to the whole picture, margin included...
+                up: SDL.GPU.Blit = SDL.GPU.Blit.new(picture.gpu().blit_region(), upscaled.gpu().blit_region()).with_filter(.Nearest)
+                cmd.blit(up)
+
+                // ...then a window of it, one screen pixel at a time.
+                view_w: Int = VIEW_W * scale
+                view_h: Int = VIEW_H * scale
+                margin: Int = MARGIN * scale
+                shift_x: Int = (fraction.x * to_f32(scale)).to_int_truncated()
+                shift_y: Int = (fraction.y * to_f32(scale)).to_int_truncated()
+                source: SDL.GPU.BlitRegion = upscaled.gpu().blit_region().at(margin + shift_x, margin + shift_y, view_w, view_h)
+                destination: SDL.GPU.BlitRegion = screen.blit_region().at((window_w - view_w) / 2, (window_h - view_h) / 2, view_w, view_h)
+                cmd.blit(SDL.GPU.Blit.new(source, destination).with_filter(.Nearest).cleared(SDL.GPU.Color.TRANSPARENT))
+            }
+        }
+    }
+}
+
+//# snap
+/// The camera snapped to whole world pixels, and what snapping took off.
+Snapped: structure {
+    camera: Vector2
+    fraction: Vector2
+}
+
+snap_camera: function (camera: Vector2) snapped: Snapped {
+    whole: Vector2 = Vector2.new(camera.x.floor(), camera.y.floor())
+    snapped = Snapped { camera = whole, fraction = camera - whole }
+}

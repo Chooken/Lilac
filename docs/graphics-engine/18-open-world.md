@@ -46,32 +46,32 @@ parameters come from the plain quadratic formula, written in the form that doesn
 precision by subtracting nearly equal numbers.
 
 ```lilac
-// file: src/World/clip.lilac
+// file: src/Waffle/World/clip.lilac
+using Waffle.Math
 using Standard
 using Standard.Collections
 using Standard.Testing
-using Gpu
-using Curves
+using Waffle.Curves
 
 /// A rectangle of the world.
 Rect: structure {
-    low: Vec2
-    high: Vec2
+    low: Vector2
+    high: Vector2
 
     grown: function (self: Rect, by: Float32) Rect => Rect {
-        low = Vec2.of(self.low.x - by, self.low.y - by)
-        high = Vec2.of(self.high.x + by, self.high.y + by)
+        low = Vector2.new(self.low.x - by, self.low.y - by)
+        high = Vector2.new(self.high.x + by, self.high.y + by)
     }
 
-    contains: function (self: Rect, p: Vec2) Bool =>
+    contains: function (self: Rect, p: Vector2) Bool =>
         p.x >= self.low.x and p.x <= self.high.x and p.y >= self.low.y and p.y <= self.high.y
 }
 ```
 
 ```lilac
-// file: src/World/clip.lilac
+// file: src/Waffle/World/clip.lilac
 /// The point at parameter `t`.
-point_at: function (c: CurveData, t: Float32) Vec2 =>
+point_at: function (c: CurveData, t: Float32) Vector2 =>
     c.p0 * ((1.0 - t) * (1.0 - t)) + c.p1 * (2.0 * t * (1.0 - t)) + c.p2 * (t * t)
 
 /// The part of `c` from parameter `a` to `b`, which is a quadratic too: its
@@ -83,7 +83,7 @@ piece_of: function (c: CurveData, a: Float32, b: Float32) CurveData => CurveData
 }
 
 /// Adds the parameters in (0, 1) at which `c` crosses `value` along `axis`.
-add_crossings: function (c: CurveData, axis: Int, value: Float32, cuts: ref List[Float32]) nothing {
+add_crossings: function (c: CurveData, axis: Int, value: Float32, cuts: lent List[Float32]) nothing {
     p0: Float32 = component(c.p0, axis)
     p1: Float32 = component(c.p1, axis)
     p2: Float32 = component(c.p2, axis)
@@ -109,13 +109,13 @@ add_crossings: function (c: CurveData, axis: Int, value: Float32, cuts: ref List
     }
 }
 
-add_cut: function (cuts: ref List[Float32], t: Float32) nothing {
+add_cut: function (cuts: lent List[Float32], t: Float32) nothing {
     if t > 0.00001 and t < 0.99999 {
         cuts.add(t)
     }
 }
 
-sort_floats: function (values: ref List[Float32]) nothing {
+sort_floats: function (values: lent List[Float32]) nothing {
     i: Int = 1
     loop if i < values.get_count() {
         j: Int = i
@@ -131,7 +131,7 @@ sort_floats: function (values: ref List[Float32]) nothing {
 ```
 
 ```lilac
-// file: src/World/clip.lilac
+// file: src/Waffle/World/clip.lilac
 /// A part of an outline that lies right of the box: all a ray from inside
 /// can tell about it is which way it went, and over which rows.
 Cap: structure {
@@ -158,7 +158,7 @@ Cutting each curve at all four box edges means that between two cuts, a piece is
 on one side of each edge, so testing its midpoint tells you where the whole piece is.
 
 ```lilac
-// file: src/World/clip.lilac
+// file: src/Waffle/World/clip.lilac
     /// Sends what survives of `curve` to `book`.
     add: function (self, curve: CurveData, book: ref ShapeBook) nothing {
         self.cuts.remove_range(Range.of(0, self.cuts.get_count()))
@@ -173,7 +173,7 @@ on one side of each edge, so testing its midpoint tells you where the whole piec
             end: Float32 = if i < self.cuts.get_count() then self.cuts.read(i) else 1.0
             if end > start {
                 // Between two cuts, a piece is wholly on one side of each edge.
-                middle: Vec2 = point_at(curve, (start + end) * 0.5)
+                middle: Vector2 = point_at(curve, (start + end) * 0.5)
                 if middle.y >= self.box.low.y and middle.y <= self.box.high.y and middle.x >= self.box.low.x {
                     piece: CurveData = piece_of(curve, start, end)
                     if middle.x <= self.box.high.x {
@@ -193,7 +193,7 @@ on one side of each edge, so testing its midpoint tells you where the whole piec
 net winding of each span. Runs with the same net are joined into one line.
 
 ```lilac
-// file: src/World/clip.lilac
+// file: src/Waffle/World/clip.lilac
     /// Adds the caps, cancelled against each other and joined up: going up
     /// a row and back down it says nothing to a ray, so it costs nothing.
     finish: function (self, book: ref ShapeBook) nothing {
@@ -252,9 +252,9 @@ net winding of each span. Runs with the same net are joined into one line.
             n: Int = net.abs()
             loop if n > 0 {
                 if net > 0 {
-                    book.line(Vec2.of(x, low), Vec2.of(x, high))
+                    book.line(Vector2.new(x, low), Vector2.new(x, high))
                 } else {
-                    book.line(Vec2.of(x, high), Vec2.of(x, low))
+                    book.line(Vector2.new(x, high), Vector2.new(x, low))
                 }
                 n -= 1
             }
@@ -264,7 +264,7 @@ net winding of each span. Runs with the same net are joined into one line.
 ```
 
 ```lilac
-// file: src/World/clip.lilac
+// file: src/Waffle/World/clip.lilac
 /// Cuts `count` of `book`'s curves from `first` to `box` and adds the result.
 clip_into: function (book: ref ShapeBook, first: Int, count: Int, box: Rect) nothing {
     clipper: Clipper = Clipper.of(box)
@@ -284,7 +284,7 @@ positions, then compare the winding of the whole outline and the clipped outline
 thousands of random points.
 
 ```lilac
-// file: src/World/clip.lilac
+// file: src/Waffle/World/clip.lilac
 wobble: function (x: Float32) Float32 => 30.0 * (x * 0.05).sin() + 11.0 * (x * 0.21).sin()
 
 /// Whole shapes and their clipped versions agree at many random points.
@@ -295,7 +295,7 @@ expect_clip_agrees: function (book: ref ShapeBook, count: Int, box: Rect, seed: 
     random: Random = Random.of(seed)
     i: Int = 0
     loop if i < 4000 {
-        p: Vec2 = Vec2.of(random.between(box.low.x + 0.01, box.high.x - 0.01), random.between(box.low.y + 0.01, box.high.y - 0.01))
+        p: Vector2 = Vector2.new(random.between(box.low.x + 0.01, box.high.x - 0.01), random.between(box.low.y + 0.01, box.high.y - 0.01))
         whole: Int = winding_at(book.curves, 0, count, p)
         cut: Int = winding_at(book.curves, clipped_first, clipped, p)
         if whole != cut {
@@ -310,40 +310,40 @@ test "clipping a ridge keeps the winding of every point inside" {
     book: ShapeBook = ShapeBook.new()
     book.ridge(-400.0, 400.0, 16.0, 200.0, ref wobble)
     count: Int = book.mark()
-    expect_clip_agrees(ref book, count, Rect { low = Vec2.of(-120.0, -50.0), high = Vec2.of(100.0, 60.0) }, 11)
+    expect_clip_agrees(ref book, count, Rect { low = Vector2.new(-120.0, -50.0), high = Vector2.new(100.0, 60.0) }, 11)
 }
 
 test "clipping holes and overlaps keeps the winding" {
     book: ShapeBook = ShapeBook.new()
-    book.circle(Vec2.of(0.0, 0.0), 80.0, 1.0)
-    book.circle(Vec2.of(10.0, 5.0), 30.0, -1.0)
-    book.circle(Vec2.of(60.0, 20.0), 50.0, 1.0)
-    book.scallop(Vec2.of(-40.0, 30.0), 40.0, 9, 0.4)
+    book.circle(Vector2.new(0.0, 0.0), 80.0, 1.0)
+    book.circle(Vector2.new(10.0, 5.0), 30.0, -1.0)
+    book.circle(Vector2.new(60.0, 20.0), 50.0, 1.0)
+    book.scallop(Vector2.new(-40.0, 30.0), 40.0, 9, 0.4)
     count: Int = book.mark()
-    expect_clip_agrees(ref book, count, Rect { low = Vec2.of(-30.0, -20.0), high = Vec2.of(45.0, 55.0) }, 22)
-    expect_clip_agrees(ref book, count, Rect { low = Vec2.of(100.0, -90.0), high = Vec2.of(200.0, 90.0) }, 33)
-    expect_clip_agrees(ref book, count, Rect { low = Vec2.of(-200.0, 50.0), high = Vec2.of(5.0, 500.0) }, 44)
+    expect_clip_agrees(ref book, count, Rect { low = Vector2.new(-30.0, -20.0), high = Vector2.new(45.0, 55.0) }, 22)
+    expect_clip_agrees(ref book, count, Rect { low = Vector2.new(100.0, -90.0), high = Vector2.new(200.0, 90.0) }, 33)
+    expect_clip_agrees(ref book, count, Rect { low = Vector2.new(-200.0, 50.0), high = Vector2.new(5.0, 500.0) }, 44)
 }
 
 test "what cancels out leaves no lines" {
     book: ShapeBook = ShapeBook.new()
     // Wholly to the right of the box: the left of its outline goes down the
     // rows and the right comes back, so a ray from the box sees nothing.
-    book.circle(Vec2.of(100.0, 0.0), 20.0, 1.0)
+    book.circle(Vector2.new(100.0, 0.0), 20.0, 1.0)
     count: Int = book.mark()
-    clip_into(ref book, 0, count, Rect { low = Vec2.of(-10.0, -50.0), high = Vec2.of(10.0, 50.0) })
+    clip_into(ref book, 0, count, Rect { low = Vector2.new(-10.0, -50.0), high = Vector2.new(10.0, 50.0) })
     expect_equal[Int](book.mark() - count, 0)
 }
 
 test "a box inside a solid is held up by its caps alone" {
     book: ShapeBook = ShapeBook.new()
-    book.rectangle(Vec2.of(-100.0, -100.0), Vec2.of(100.0, 100.0))
+    book.rectangle(Vector2.new(-100.0, -100.0), Vector2.new(100.0, 100.0))
     count: Int = book.mark()
-    box: Rect = Rect { low = Vec2.of(-10.0, -10.0), high = Vec2.of(10.0, 10.0) }
+    box: Rect = Rect { low = Vector2.new(-10.0, -10.0), high = Vector2.new(10.0, 10.0) }
     clip_into(ref book, 0, count, box)
     clipped: Int = book.mark() - count
     expect_equal[Int](clipped, 1)
-    expect(winding_at(book.curves, count, clipped, Vec2.of(0.0, 0.0)) != 0 as Int)
+    expect(winding_at(book.curves, count, clipped, Vector2.new(0.0, 0.0)) != 0 as Int)
 }
 ```
 
@@ -354,15 +354,14 @@ second ray runs along y.
 ## A chunk
 
 ```lilac
-// file: src/World/chunk.lilac
+// file: src/Waffle/World/chunk.lilac
+using Waffle.Math
 using Standard
 using Standard.Collections
 using Standard.Testing
 using Standard.C
-using SDL.C
-using Gpu
-using Shaders
-using Curves
+using Standard.Heap
+using Waffle.Curves
 
 /// World units per chunk, per axis.
 CHUNK_SIZE: Float32 => 480.0
@@ -373,27 +372,27 @@ ChunkKey: structure {
     y: Int32
 
     /// The chunk a world position is in.
-    at: function (p: Vec2) ChunkKey => ChunkKey {
+    at: function (p: Vector2) ChunkKey => ChunkKey {
         x = (p.x / CHUNK_SIZE).floor().to_int_truncated().to_int32_wrapping()
         y = (p.y / CHUNK_SIZE).floor().to_int_truncated().to_int32_wrapping()
     }
 
     box: function (self: ChunkKey) Rect => Rect {
-        low = Vec2.of(to_f32(self.x as Int) * CHUNK_SIZE, to_f32(self.y as Int) * CHUNK_SIZE)
-        high = Vec2.of(to_f32((self.x as Int) + 1) * CHUNK_SIZE, to_f32((self.y as Int) + 1) * CHUNK_SIZE)
+        low = Vector2.new(to_f32(self.x as Int) * CHUNK_SIZE, to_f32(self.y as Int) * CHUNK_SIZE)
+        high = Vector2.new(to_f32((self.x as Int) + 1) * CHUNK_SIZE, to_f32((self.y as Int) + 1) * CHUNK_SIZE)
     }
 
     /// Squared distance from a world position to the chunk's centre.
-    distance_to: function (self: ChunkKey, p: Vec2) distance: Float32 {
+    distance_to: function (self: ChunkKey, p: Vector2) distance: Float32 {
         b: Rect = self.box()
-        d: Vec2 = (b.low + b.high) * (0.5 as Float32) - p
+        d: Vector2 = (b.low + b.high) * (0.5 as Float32) - p
         distance = d.x * d.x + d.y * d.y
     }
 }
 ```
 
 ```lilac
-// file: src/World/chunk.lilac
+// file: src/Waffle/World/chunk.lilac
 /// In `InstanceData.shape`: an index into the chunk's own book, not the props.
 LOCAL_SHAPE: Uint32 => 2147483648
 
@@ -422,7 +421,7 @@ The source of a chunk is the same interface pattern as `Pass`. A generator, a fi
 and a test harness are interchangeable.
 
 ```lilac
-// file: src/World/chunk.lilac
+// file: src/Waffle/World/chunk.lilac
 /// Where chunks come from: a file loader, a generator, a test. It runs on
 /// worker threads, so `load` must not touch anything they share. A type is
 /// a source by having
@@ -447,137 +446,213 @@ The file format is the arrays of a chunk's book, written out as they are. They'r
 C-layout structures of floats and integers, so this needs no encoding.
 
 ```lilac
-// file: src/World/chunk.lilac
+// file: src/Waffle/World/chunk.lilac
 CHUNK_FILE_VERSION: Uint32 => 1
 
-write_items[T]: function (out: ref ByteWriter, items: readonly List[T]) nothing {
-    out.u32(to_u32(items.get_count()))
-    i: Int = 0
-    bytes: Int = (@size_of(T) as Uint).to_int_wrapping()
-    loop if i < items.get_count() {
-        address: ref unknown = ref items.read(i) as ref unknown
-        b: Int = 0
-        loop if b < bytes {
-            out.bytes.add(@ptr_add(address, b.to_uint_wrapping() as @bit_native) as ref Uint8)
-            b += 1
+/// A chunk file on its way out: little-endian words and plain arrays.
+ChunkWriter: structure {
+    bytes: List[Byte]
+
+    new: function () ChunkWriter => ChunkWriter { bytes = List[Byte].new() }
+
+    u32: function (self, value: Uint32) nothing {
+        bits: Bits32 = value.to_bits()
+        self.bytes.add(bits.intersection(0xFF as Bits32).to_uint32().to_uint8_wrapping())
+        self.bytes.add(bits.shift_right(8).intersection(0xFF as Bits32).to_uint32().to_uint8_wrapping())
+        self.bytes.add(bits.shift_right(16).intersection(0xFF as Bits32).to_uint32().to_uint8_wrapping())
+        self.bytes.add(bits.shift_right(24).to_uint32().to_uint8_wrapping())
+    }
+
+    /// The count, then each item's bytes as they lie in memory.
+    items[T]: function (self, items: readonly List[T]) nothing {
+        self.u32(to_u32(items.get_count()))
+        size: Int = @size_of(T) * items.get_count()
+        if size > 0 {
+            start: ref Byte = ref items.read(0) as ref unknown as ref Byte
+            i: Int = 0
+            loop if i < size {
+                self.bytes.add(@ptr_add(ref start as ref unknown, i as @bit_native) as ref Byte)
+                i += 1
+            }
         }
-        i += 1
     }
 }
 
-read_items[T]: function (input: ref ByteReader) items: List[T] {
-    count: Int = (input.u32() as Uint).to_int_wrapping()
-    bytes: Uint = (@size_of(T) as Uint) * count.to_uint_wrapping()
-    input.check(bytes)
-    items = List[T].new()
-    items.reserve(count)
-    i: Int = 0
-    loop if i < count {
-        at: ref unknown = @ptr_add(input.base, (input.at + (@size_of(T) as Uint) * i.to_uint_wrapping()) as @bit_native)
-        value: T = zeroed[T]()
-        @memcpy(ref value as ref unknown, at, @size_of(T))
-        items.add(value)
-        i += 1
+/// A chunk file on its way in. Each read fails when the file ends first.
+ChunkReader: structure {
+    private {
+        bytes: List[Byte]
+        at: Int
     }
-    input.at += bytes
+
+    new: function (bytes: List[Byte]) ChunkReader => ChunkReader { bytes = bytes, at = 0 }
+
+    u32: function (self) value: Uint32 else nothing {
+        if self.at + 4 > self.bytes.get_count() {
+            fail
+        }
+        value = (self.bytes.read(self.at) as Uint32)
+            + (self.bytes.read(self.at + 1) as Uint32) * 256
+            + (self.bytes.read(self.at + 2) as Uint32) * 65536
+            + (self.bytes.read(self.at + 3) as Uint32) * 16777216
+        self.at += 4
+    }
+
+    /// What `ChunkWriter.items` wrote. The bytes go through memory aligned
+    /// for `T` before each item is read out of it.
+    items[T]: function (self) items: List[T] else nothing {
+        count32: Uint32 = self.u32() else {
+            fail
+        }
+        count: Int = count32.to_int_wrapping()
+        size: Int = @size_of(T) * count
+        if self.at + size > self.bytes.get_count() {
+            fail
+        }
+        items = List[T].new()
+        if count == 0 as Int {
+            return
+        }
+        memory: UnsafeSlice[T] = get_default_allocator().allocate[T](count)
+        @memcpy(ref memory.base() as ref unknown, ref self.bytes.get(self.at) as ref unknown, size as @bit_native)
+        i: Int = 0
+        loop if i < count {
+            items.add(@read(ref memory.get(i)))
+            i += 1
+        }
+        get_default_allocator().deallocate[T](memory)
+        self.at += size
+    }
 }
 
 /// A chunk as a file: plain arrays, in the order the structure lists them.
-chunk_to_bytes: function (chunk: readonly ChunkData) out: ByteWriter {
-    out = ByteWriter { bytes = List[Uint8].new() }
+chunk_to_bytes: function (chunk: readonly ChunkData) out: ChunkWriter {
+    out = ChunkWriter.new()
     out.u32(CHUNK_FILE_VERSION)
     out.u32(chunk.key.x.to_uint32_wrapping())
     out.u32(chunk.key.y.to_uint32_wrapping())
     out.u32(to_u32(chunk.occluder_count))
     out.u32(to_u32(chunk.book.atlas_w))
     out.u32(to_u32(chunk.book.atlas_h))
-    write_items[ShapeData](ref out, chunk.book.shapes)
-    write_items[BandData](ref out, chunk.book.bands)
-    write_items[Uint32](ref out, chunk.book.refs)
-    write_items[CurveData](ref out, chunk.book.curves)
-    write_items[BakeJob](ref out, chunk.book.jobs)
-    write_items[InstanceData](ref out, chunk.instances)
+    out.items[ShapeData](chunk.book.shapes)
+    out.items[BandData](chunk.book.bands)
+    out.items[Uint32](chunk.book.refs)
+    out.items[CurveData](chunk.book.curves)
+    out.items[BakeJob](chunk.book.jobs)
+    out.items[InstanceData](chunk.instances)
 }
 
-chunk_from_bytes: function (input: ref ByteReader) chunk: ChunkData {
-    if input.u32() != CHUNK_FILE_VERSION {
+/// Reads what `chunk_to_bytes` wrote; panics on a file cut short or from
+/// another version.
+chunk_from_bytes: function (input: ref ChunkReader) chunk: ChunkData {
+    version: Uint32 = input.u32() else {
+        @panic("a chunk file is empty")
+    }
+    if version != CHUNK_FILE_VERSION {
         @panic("a chunk file is from another version of the engine: cook the world again")
     }
-    x: Uint32 = input.u32()
-    y: Uint32 = input.u32()
-    occluders: Uint32 = input.u32()
-    atlas_w: Int = (input.u32() as Uint).to_int_wrapping()
-    atlas_h: Int = (input.u32() as Uint).to_int_wrapping()
-    book: ShapeBook = ShapeBook.in_atlas(atlas_w, atlas_h, 0, 0)
-    book.shapes = read_items[ShapeData](ref input)
-    book.bands = read_items[BandData](ref input)
-    book.refs = read_items[Uint32](ref input)
-    book.curves = read_items[CurveData](ref input)
-    book.jobs = read_items[BakeJob](ref input)
-    chunk = ChunkData {
-        key = ChunkKey { x = x.to_int32_wrapping(), y = y.to_int32_wrapping() }
-        book = book
-        instances = read_items[InstanceData](ref input)
-        occluder_count = (occluders as Uint).to_int_wrapping()
+    made: ChunkData = read_chunk(ref input) else {
+        @panic("a chunk file is cut short: cook the world again")
+    }
+    chunk = made
+}
+
+private {
+    read_chunk: function (input: ref ChunkReader) chunk: ChunkData else nothing {
+        x: Uint32 = input.u32() else {
+            fail
+        }
+        y: Uint32 = input.u32() else {
+            fail
+        }
+        occluders: Uint32 = input.u32() else {
+            fail
+        }
+        atlas_w: Uint32 = input.u32() else {
+            fail
+        }
+        atlas_h: Uint32 = input.u32() else {
+            fail
+        }
+        shapes: List[ShapeData] = input.items[ShapeData]() else {
+            fail
+        }
+        bands: List[BandData] = input.items[BandData]() else {
+            fail
+        }
+        refs: List[Uint32] = input.items[Uint32]() else {
+            fail
+        }
+        curves: List[CurveData] = input.items[CurveData]() else {
+            fail
+        }
+        jobs: List[BakeJob] = input.items[BakeJob]() else {
+            fail
+        }
+        instances: List[InstanceData] = input.items[InstanceData]() else {
+            fail
+        }
+        book: ShapeBook = ShapeBook.in_atlas(atlas_w.to_int_wrapping(), atlas_h.to_int_wrapping(), 0, 0)
+        book.shapes = shapes
+        book.bands = bands
+        book.refs = refs
+        book.curves = curves
+        book.jobs = jobs
+        chunk = ChunkData {
+            key = ChunkKey { x = x.to_int32_wrapping(), y = y.to_int32_wrapping() }
+            book = book
+            instances = instances
+            occluder_count = occluders.to_int_wrapping()
+        }
     }
 }
 ```
 
 ```lilac
-// file: src/World/chunk.lilac
+// file: src/Waffle/World/chunk.lilac
 /// A `ChunkSource` over the cooked files of one folder.
 ChunkFiles: structure {
     folder: String
 
-    path_of: function (self: readonly ChunkFiles, key: ChunkKey) path: List[CChar] {
-        path = c_text($"{self.folder}/{key.x}_{key.y}.chunk")
-    }
+    path_of: function (self: readonly ChunkFiles, key: ChunkKey) String => String.new($"{self.folder}/{key.x}_{key.y}.chunk")
 
     /// A chunk nobody cooked is empty: most of the sky is.
     load: function (self, key: ChunkKey) chunk: ChunkData {
-        path: List[CChar] = self.path_of(key)
-        size: Uint = 0
-        data: ref unknown = SDL_LoadFile(as_cstring(ref path), ref size)
-        if @ptr_to_address(data) == 0x0 {
+        bytes: List[Byte] = SDL.Filesystem.load_file(self.path_of(key)) else {
             chunk = ChunkData.empty(key, ShapeBook.in_atlas(1, 1, 0, 0))
             return
         }
-        input: ByteReader { base = data, size = size, at = 0 }
+        input: ChunkReader = ChunkReader.new(bytes)
         chunk = chunk_from_bytes(ref input)
-        SDL_free(data)
     }
 
     /// Writes `chunk` where `load` will find it.
     save: function (self: readonly ChunkFiles, chunk: readonly ChunkData) nothing {
-        folder: List[CChar] = c_text($"{self.folder}")
-        if not SDL_CreateDirectory(as_cstring(ref folder)) {
-            die("SDL_CreateDirectory")
+        SDL.Filesystem.create_directory(self.folder) else -> error: SDL.Error {
+            @panic($"making the folder {self.folder}: {error}")
         }
-        path: List[CChar] = self.path_of(chunk.key)
-        out: ByteWriter = chunk_to_bytes(chunk)
-        slice: UnsafeSlice[Uint8] = out.bytes.get_unsafe_slice()
-        if not SDL_SaveFile(as_cstring(ref path), ref slice.base() as ref unknown, out.bytes.get_count().to_uint_wrapping() as @bit_native) {
-            die("SDL_SaveFile")
+        out: ChunkWriter = chunk_to_bytes(chunk)
+        SDL.Filesystem.save_file(self.path_of(chunk.key), out.bytes) else -> error: SDL.Error {
+            @panic($"writing {self.path_of(chunk.key)}: {error}")
         }
     }
 }
 ```
 
 ```lilac
-// file: src/World/chunk.lilac
+// file: src/Waffle/World/chunk.lilac
 test "a chunk survives being written and read" {
     book: ShapeBook = ShapeBook.in_atlas(4096, 2048, 512, 512)
     first: Int = book.mark()
-    book.rectangle(Vec2.of(0.0, 0.0), Vec2.of(10.0, 20.0))
+    book.rectangle(Vector2.new(0.0, 0.0), Vector2.new(10.0, 20.0))
     style: NormalStyle { profile = .Bevel, radius = 2.0, strength = 0.5, noise_scale = 0.1, noise_strength = 0.25 }
     shape: Uint32 = book.finish(first, 4, 1.0, style)
     chunk: ChunkData = ChunkData.empty(ChunkKey { x = -3, y = 7 }, book)
-    chunk.instances.add(chunk.book.instance(shape, 2, 1, Vec4.of(0.1, 0.2, 0.3, 1.0)))
+    chunk.instances.add(chunk.book.instance(shape, 2, 1, Vector4.new(0.1, 0.2, 0.3, 1.0)))
     chunk.occluder_count = 1
 
-    out: ByteWriter = chunk_to_bytes(chunk)
-    slice: UnsafeSlice[Uint8] = out.bytes.get_unsafe_slice()
-    input: ByteReader { base = ref slice.base() as ref unknown, size = out.bytes.get_count().to_uint_wrapping(), at = 0 }
+    out: ChunkWriter = chunk_to_bytes(chunk)
+    input: ChunkReader = ChunkReader.new(out.bytes)
     back: ChunkData = chunk_from_bytes(ref input)
 
     expect_equal[Int32](back.key.x, -3)
@@ -593,7 +668,7 @@ test "a chunk survives being written and read" {
 test "a chunk survives a real file" {
     files: ChunkFiles = ChunkFiles { folder = String.new("build") }
     chunk: ChunkData = ChunkData.empty(ChunkKey { x = 8, y = -9 }, ShapeBook.in_atlas(64, 32, 0, 0))
-    chunk.book.line(Vec2.of(1.0, 2.0), Vec2.of(3.0, 4.0))
+    chunk.book.line(Vector2.new(1.0, 2.0), Vector2.new(3.0, 4.0))
     files.save(chunk)
     back: ChunkData = files.load(ChunkKey { x = 8, y = -9 })
     expect_equal[Int](back.book.curves.get_count(), 1)
@@ -603,9 +678,9 @@ test "a chunk survives a real file" {
 }
 
 test "world positions find their chunk" {
-    expect_equal[Int32](ChunkKey.at(Vec2.of(-1.0, 0.0)).x, -1)
-    expect_equal[Int32](ChunkKey.at(Vec2.of(479.0, 480.0)).x, 0)
-    expect_equal[Int32](ChunkKey.at(Vec2.of(479.0, 480.0)).y, 1)
+    expect_equal[Int32](ChunkKey.at(Vector2.new(-1.0, 0.0)).x, -1)
+    expect_equal[Int32](ChunkKey.at(Vector2.new(479.0, 480.0)).x, 0)
+    expect_equal[Int32](ChunkKey.at(Vector2.new(479.0, 480.0)).y, 1)
     box: Rect = ChunkKey { x = -1, y = 2 }.box()
     expect_equal[Float32](box.low.x, -480.0)
     expect_equal[Float32](box.high.y, 1440.0)
@@ -622,14 +697,15 @@ finished chunks waiting to be collected. Worker threads sleep on a condition var
 until there's work.
 
 ```lilac
-// file: src/World/streamer.lilac
+// file: src/Waffle/World/streamer.lilac
+using Waffle.Math
 using Standard
 using Standard.Collections
 using Standard.Heap
 using Standard.Testing
 using Standard.Os as Os
 using Standard.Sync as Sync
-using Curves
+using Waffle.Curves
 
 /// The queue of chunks asked for. `stopping` tells the workers to leave.
 Requests: structure {
@@ -646,7 +722,7 @@ StreamState: structure {
     source: ChunkSource
 
     /// Waits for work. False once the workers should leave.
-    next_request: function (self, key: ref ChunkKey) found: Bool {
+    next_request: function (self: ref StreamState, key: ref ChunkKey) found: Bool {
         guard: Sync.MutexGuard[Requests] = self.requests.lock()
         loop if guard.value().keys.get_count() == 0 as Int and not guard.value().stopping {
             guard = @move(guard).wait(ref self.wake)
@@ -662,7 +738,7 @@ StreamState: structure {
 ```
 
 ```lilac
-// file: src/World/streamer.lilac
+// file: src/Waffle/World/streamer.lilac
 worker_main: function (argument: ref unknown) nothing {
     state: ref StreamState = argument as ref StreamState
     key: ChunkKey = ChunkKey { x = 0, y = 0 }
@@ -680,7 +756,7 @@ key, releases the lock, does the slow part, and takes the other lock only long e
 add the result. The main thread can never be held up by disk I/O.
 
 ```lilac
-// file: src/World/streamer.lilac
+// file: src/Waffle/World/streamer.lilac
 /// Loads chunks on worker threads. Everything here is called from the main
 /// thread; only the two queues are shared.
 Streamer: structure {
@@ -694,7 +770,7 @@ Streamer: structure {
             state = ref get_default_allocator().create[StreamState](StreamState {
                 requests = Sync.Mutex[Requests].new(Requests { keys = List[ChunkKey].new(), stopping = false })
                 finished = Sync.Mutex[List[ChunkData]].new(List[ChunkData].new())
-                wake = Gpu.zeroed[Sync.Condvar]()
+                wake = Sync.Condvar.NEW
                 source = source
             })
             workers = List[Os.Thread].new()
@@ -735,7 +811,7 @@ Streamer: structure {
     }
 
     /// Moves what has finished into `into`.
-    collect: function (self, into: ref List[ChunkData]) nothing {
+    collect: function (self, into: lent List[ChunkData]) nothing {
         guard: Sync.MutexGuard[List[ChunkData]] = self.state.finished.lock()
         loop if guard.value().get_count() > 0 {
             match guard.value().pop() {
@@ -776,7 +852,7 @@ joins them all, and only then frees what the workers were reading.
 Since workers really do run concurrently, the tests use real threads.
 
 ```lilac
-// file: src/World/streamer.lilac
+// file: src/Waffle/World/streamer.lilac
 /// A source that counts its calls, and marks each chunk with its key.
 CountingSource: structure {
     loads: Sync.AtomicInt
@@ -847,14 +923,13 @@ Every chunk fits every slot. There's no allocator, no fragmentation, and evictin
 just means marking its slot as free.
 
 ```lilac
-// file: src/World/world.lilac
+// file: src/Waffle/World/world.lilac
+using Waffle.Math
 using Standard
 using Standard.Collections
-using SDL.C
-using Gpu
-using Shaders
-using Curves
-using Render
+using Waffle.Shaders
+using Waffle.Curves
+using Waffle.Render
 using Standard.Testing
 
 /// Chunks live in fixed slots of the GPU's buffers, one cell of the atlas
@@ -876,14 +951,14 @@ PROPS_ROOM_W: Int => WORLD_ATLAS_W
 PROPS_ROOM_H: Int => CELL_SIZE
 
 /// How much beyond the view is kept loaded, and when to let go of a chunk.
-LOAD_REACH: Vec2 => Vec2.of(520.0, 340.0)
-KEEP_REACH: Vec2 => Vec2.of(800.0, 620.0)
+LOAD_REACH: Vector2 => Vector2.new(520.0, 340.0)
+KEEP_REACH: Vector2 => Vector2.new(800.0, 620.0)
 /// How far ahead of the camera to load: seconds of its current speed.
 LEAD_SECONDS: Float32 => 1.5
 ```
 
 ```lilac
-// file: src/World/world.lilac
+// file: src/Waffle/World/world.lilac
 /// Where a slot's data starts in each buffer, and its atlas cell.
 SlotPlace: structure {
     curves: Uint32
@@ -899,7 +974,7 @@ A chunk's indices count from the start of its own book, because the worker doesn
 which slot it will land in. So once a slot is chosen, the main thread adds the offsets:
 
 ```lilac
-// file: src/World/world.lilac
+// file: src/Waffle/World/world.lilac
 /// Turns a chunk's indices, which count from its own book's start, into
 /// indices into the shared buffers.
 relocate: function (chunk: ref ChunkData, place: SlotPlace) nothing {
@@ -913,7 +988,7 @@ relocate: function (chunk: ref ChunkData, place: SlotPlace) nothing {
         chunk.book.bands.get(i).first = chunk.book.bands.read(i).first + place.refs
         i += 1
     }
-    offset: Vec2 = Vec2.of(to_f32(place.cell_x) / to_f32(WORLD_ATLAS_W), to_f32(place.cell_y) / to_f32(WORLD_ATLAS_H))
+    offset: Vector2 = Vector2.new(to_f32(place.cell_x) / to_f32(WORLD_ATLAS_W), to_f32(place.cell_y) / to_f32(WORLD_ATLAS_H))
     i = 0
     loop if i < chunk.book.shapes.get_count() {
         shape: ref ShapeData = ref chunk.book.shapes.get(i)
@@ -944,7 +1019,7 @@ relocate: function (chunk: ref ChunkData, place: SlotPlace) nothing {
 Chunks move through three stages:
 
 ```lilac
-// file: src/World/world.lilac
+// file: src/Waffle/World/world.lilac
 ChunkStage: either {
     /// A worker has it, or will.
     Requested
@@ -971,7 +1046,7 @@ Slot: structure {
 ## The world object
 
 ```lilac
-// file: src/World/world.lilac
+// file: src/Waffle/World/world.lilac
 /// The open world on the GPU: a permanent book of props, and the chunks
 /// around the camera, loaded on other threads and never waited for.
 World: structure {
@@ -1002,52 +1077,55 @@ World: structure {
 Creating a world allocates the slots and uploads the props book, which stays for good.
 
 ```lilac
-// file: src/World/world.lilac
+// file: src/Waffle/World/world.lilac
     create: function (tools: Tools, props: readonly ShapeBook, always: List[InstanceData], materials: readonly List[MaterialData], source: ChunkSource, workers: Int) world: World {
-        drawing: SDL_GPUBufferUsageFlags = SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ
+        drawing: SDL.GPU.BufferUsage = SDL.GPU.BufferUsage.GRAPHICS_READ
         slots: Uint32 = to_u32(SLOT_COUNT)
         props_curves: Uint32 = to_u32(props.curves.get_count())
         props_refs: Uint32 = to_u32(props.refs.get_count())
         props_bands: Uint32 = to_u32(props.bands.get_count())
         props_shapes: Uint32 = to_u32(props.shapes.get_count())
-        uploader: Uploader = Uploader.create(ref tools.device, 33554432)
+        uploader: Uploader = Uploader.new(tools.device, 33554432) else -> error: SDL.Error {
+            @panic($"making the world's uploader: {error}")
+        }
         scene: SceneBuffers {
-            instances = StorageBuffer[InstanceData].create(ref tools.device, to_u32(INSTANCE_CAPACITY), drawing)
+            instances = storage[InstanceData](tools, INSTANCE_CAPACITY, drawing)
             instance_count = 0
             occluder_count = 0
-            shapes = StorageBuffer[ShapeData].create(ref tools.device, props_shapes + slots * to_u32(SLOT_SHAPES), drawing)
-            bands = StorageBuffer[BandData].create(ref tools.device, props_bands + slots * to_u32(SLOT_BANDS), drawing)
-            refs = StorageBuffer[Uint32].create(ref tools.device, props_refs + slots * to_u32(SLOT_REFS), drawing)
-            curves = StorageBuffer[CurveData].create(ref tools.device, props_curves + slots * to_u32(SLOT_CURVES), drawing.union(SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_READ))
-            materials = StorageBuffer[MaterialData].create(ref tools.device, to_u32(materials.get_count()), drawing)
-            normals = tools.target(SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, WORLD_ATLAS_W, WORLD_ATLAS_H)
-            skin = StorageBuffer[SkinVertex].create(ref tools.device, 1, drawing)
-            bones = StorageBuffer[BonePose].create(ref tools.device, 1, drawing)
+            shapes = storage[ShapeData](tools, (props_shapes + slots * to_u32(SLOT_SHAPES)).to_int_wrapping(), drawing)
+            bands = storage[BandData](tools, (props_bands + slots * to_u32(SLOT_BANDS)).to_int_wrapping(), drawing)
+            refs = storage[Uint32](tools, (props_refs + slots * to_u32(SLOT_REFS)).to_int_wrapping(), drawing)
+            curves = storage[CurveData](tools, (props_curves + slots * to_u32(SLOT_CURVES)).to_int_wrapping(), drawing.compute_read())
+            materials = storage[MaterialData](tools, materials.get_count(), drawing.compute_read())
+            normals = tools.target(.Rgba8Unorm, WORLD_ATLAS_W, WORLD_ATLAS_H)
+            skin = storage[SkinVertex](tools, 1, drawing)
+            bones = storage[BonePose](tools, 1, drawing)
             characters = List[SkinnedDraw].new()
         }
 
-        setup: ref SDL_GPUCommandBuffer = ref SDL_AcquireGPUCommandBuffer(ref tools.device)
-        uploader.begin()
+        setup: Recorder = tools.record()
+        uploader.begin() else -> error: SDL.Error {
+            @panic($"mapping the world's uploader: {error}")
+        }
         curves_at: Uint32 = staged[CurveData](ref uploader, props.curves)
         refs_at: Uint32 = staged[Uint32](ref uploader, props.refs)
         bands_at: Uint32 = staged[BandData](ref uploader, props.bands)
         shapes_at: Uint32 = staged[ShapeData](ref uploader, props.shapes)
         materials_at: Uint32 = staged[MaterialData](ref uploader, materials)
         uploader.end()
-        copy: ref SDL_GPUCopyPass = ref SDL_BeginGPUCopyPass(ref setup)
-        uploader.to_buffer_at[CurveData](ref copy, curves_at, scene.curves, 0, props_curves)
-        uploader.to_buffer_at[Uint32](ref copy, refs_at, scene.refs, 0, props_refs)
-        uploader.to_buffer_at[BandData](ref copy, bands_at, scene.bands, 0, props_bands)
-        uploader.to_buffer_at[ShapeData](ref copy, shapes_at, scene.shapes, 0, props_shapes)
-        uploader.to_buffer_at[MaterialData](ref copy, materials_at, scene.materials, 0, to_u32(materials.get_count()))
-        SDL_EndGPUCopyPass(ref copy)
+        copy: ref SDL.GPU.CopyPass = ref setup.copy_pass()
+        uploader.to_buffer_range[CurveData](ref copy, curves_at.to_int_wrapping(), scene.curves, span(0, props_curves))
+        uploader.to_buffer_range[Uint32](ref copy, refs_at.to_int_wrapping(), scene.refs, span(0, props_refs))
+        uploader.to_buffer_range[BandData](ref copy, bands_at.to_int_wrapping(), scene.bands, span(0, props_bands))
+        uploader.to_buffer_range[ShapeData](ref copy, shapes_at.to_int_wrapping(), scene.shapes, span(0, props_shapes))
+        uploader.to_buffer_range[MaterialData](ref copy, materials_at.to_int_wrapping(), scene.materials, span(0, to_u32(materials.get_count())))
         bake_normals(tools, ref setup, props, scene)
-        tools.finish(ref setup)
+        @move(setup).finish()
 
         world = World {
             scene = scene
             tools = tools
-            uploader = uploader
+            uploader = @move(uploader)
             streamer = Streamer.start(source, workers)
             props_curves = props_curves
             props_refs = props_refs
@@ -1082,10 +1160,10 @@ And this is all that happens per frame. The sequence is the design:
 6. If anything changed, rebuild the instance list.
 
 ```lilac
-// file: src/World/world.lilac
+// file: src/Waffle/World/world.lilac
     /// Called once a frame, before the frame is rendered. `velocity` is the
     /// camera's, in world units a second: the world loads where it is going.
-    update: function (self, cmd: ref SDL_GPUCommandBuffer, camera: Vec2, velocity: Vec2) nothing {
+    update: function (self, frame: ref Frame, camera: Vector2, velocity: Vector2) nothing {
         self.choose_wanted(camera, velocity)
         self.forget_far_chunks(camera)
         self.request_new_chunks()
@@ -1095,10 +1173,12 @@ And this is all that happens per frame. The sequence is the design:
 
         // One chunk a frame at most: the rest wait in memory, so a burst of
         // finished chunks cannot make a hitch.
-        self.uploader.begin()
+        self.uploader.begin() else -> error: SDL.Error {
+            @panic($"mapping the world's uploader: {error}")
+        }
         upload: Optional[ChunkData] = self.next_upload(camera)
-        place: SlotPlace = zeroed[SlotPlace]()
-        chunk_offsets: ChunkOffsets = zeroed[ChunkOffsets]()
+        place: SlotPlace = SlotPlace { curves = 0, refs = 0, bands = 0, shapes = 0, cell_x = 0, cell_y = 0 }
+        chunk_offsets: ChunkOffsets = ChunkOffsets { curves = 0, refs = 0, bands = 0, shapes = 0 }
         has_chunk: Bool = false
         chunk: ChunkData = ChunkData.empty(ChunkKey { x = 0, y = 0 }, ShapeBook.in_atlas(1, 1, 0, 0))
         if upload.is_some() {
@@ -1118,17 +1198,16 @@ And this is all that happens per frame. The sequence is the design:
         self.uploader.end()
 
         if has_chunk or self.changed {
-            copy: ref SDL_GPUCopyPass = ref SDL_BeginGPUCopyPass(ref cmd)
+            copy: ref SDL.GPU.CopyPass = ref frame.recorder.copy_pass()
             if has_chunk {
                 self.copy_chunk(ref copy, chunk, chunk_offsets, place)
             }
             if self.changed {
-                self.uploader.to_buffer_at[InstanceData](ref copy, instances_at, self.scene.instances, 0, self.scene.instance_count)
+                self.uploader.to_buffer_range[InstanceData](ref copy, instances_at.to_int_wrapping(), self.scene.instances, span(0, self.scene.instance_count))
                 self.changed = false
             }
-            SDL_EndGPUCopyPass(ref copy)
             if has_chunk {
-                bake_normals(self.tools, ref cmd, chunk.book, self.scene)
+                bake_normals(self.tools, ref frame.recorder, chunk.book, self.scene)
             }
         }
     }
@@ -1140,9 +1219,9 @@ And this is all that happens per frame. The sequence is the design:
     }
 
     /// Chunks in the picture that are not ready: 0 is what the streaming is for.
-    holes_in_view: function (self: readonly World, camera: Vec2) holes: Int {
+    holes_in_view: function (self: readonly World, camera: Vector2) holes: Int {
         holes = 0
-        half: Vec2 = Vec2.of(to_f32(VIEW_W) * 0.5 + 8.0, to_f32(VIEW_H) * 0.5 + 8.0)
+        half: Vector2 = Vector2.new(to_f32(VIEW_W) * 0.5 + 8.0, to_f32(VIEW_H) * 0.5 + 8.0)
         low: ChunkKey = ChunkKey.at(camera - half)
         high: ChunkKey = ChunkKey.at(camera + half)
         y: Int = low.y as Int
@@ -1157,14 +1236,6 @@ And this is all that happens per frame. The sequence is the design:
             y += 1
         }
     }
-```
-
-```lilac
-// file: src/World/world.lilac
-    release: function (self) nothing {
-        self.scene.release(ref self.tools.device)
-        self.uploader.release()
-    }
 
     private {
 ```
@@ -1174,7 +1245,7 @@ inside `LOAD_REACH` and kept until outside the larger `KEEP_REACH`, which stops 
 standing at a boundary from loading and evicting the same chunk over and over.
 
 ```lilac
-// file: src/World/world.lilac
+// file: src/Waffle/World/world.lilac
         place_of: function (self: readonly World, slot: Int) SlotPlace => SlotPlace {
             curves = self.props_curves + to_u32(slot * SLOT_CURVES)
             refs = self.props_refs + to_u32(slot * SLOT_REFS)
@@ -1192,8 +1263,8 @@ standing at a boundary from loading and evicting the same chunk over and over.
 ```
 
 ```lilac
-// file: src/World/world.lilac
-        add_wanted_around: function (self, center: Vec2) nothing {
+// file: src/Waffle/World/world.lilac
+        add_wanted_around: function (self, center: Vector2) nothing {
             low: ChunkKey = ChunkKey.at(center - LOAD_REACH)
             high: ChunkKey = ChunkKey.at(center + LOAD_REACH)
             y: Int = low.y as Int
@@ -1212,7 +1283,7 @@ standing at a boundary from loading and evicting the same chunk over and over.
 
         /// What should be in memory: around the camera and where it is
         /// heading, nearest the camera first.
-        choose_wanted: function (self, camera: Vec2, velocity: Vec2) nothing {
+        choose_wanted: function (self, camera: Vector2, velocity: Vector2) nothing {
             self.wanted.remove_range(Range.of(0, self.wanted.get_count()))
             self.add_wanted_around(camera)
             self.add_wanted_around(camera + velocity * LEAD_SECONDS)
@@ -1231,10 +1302,10 @@ standing at a boundary from loading and evicting the same chunk over and over.
 ```
 
 ```lilac
-// file: src/World/world.lilac
+// file: src/Waffle/World/world.lilac
         /// Lets go of what is far behind. The margin past `LOAD_REACH` stops
         /// a player at a boundary loading and evicting the same chunk.
-        forget_far_chunks: function (self, camera: Vec2) nothing {
+        forget_far_chunks: function (self, camera: Vector2) nothing {
             low: ChunkKey = ChunkKey.at(camera - KEEP_REACH)
             high: ChunkKey = ChunkKey.at(camera + KEEP_REACH)
             i: Int = self.entries.get_count() - 1
@@ -1256,7 +1327,7 @@ standing at a boundary from loading and evicting the same chunk over and over.
 ```
 
 ```lilac
-// file: src/World/world.lilac
+// file: src/Waffle/World/world.lilac
         request_new_chunks: function (self) nothing {
             self.new_requests.remove_range(Range.of(0, self.new_requests.get_count()))
             i: Int = 0
@@ -1298,9 +1369,9 @@ standing at a boundary from loading and evicting the same chunk over and over.
 ```
 
 ```lilac
-// file: src/World/world.lilac
+// file: src/Waffle/World/world.lilac
         /// Takes the waiting chunk nearest the camera, if a slot is free.
-        next_upload: function (self, camera: Vec2) chunk: Optional[ChunkData] {
+        next_upload: function (self, camera: Vector2) chunk: Optional[ChunkData] {
             chunk = .None
             if self.waiting.get_count() == 0 as Int or self.free_slot() < 0 {
                 return
@@ -1350,7 +1421,7 @@ standing at a boundary from loading and evicting the same chunk over and over.
 ```
 
 ```lilac
-// file: src/World/world.lilac
+// file: src/Waffle/World/world.lilac
         stage_chunk: function (self, chunk: ref ChunkData) offsets: ChunkOffsets {
             offsets = ChunkOffsets {
                 curves = staged[CurveData](ref self.uploader, chunk.book.curves)
@@ -1360,11 +1431,11 @@ standing at a boundary from loading and evicting the same chunk over and over.
             }
         }
 
-        copy_chunk: function (self, copy: ref SDL_GPUCopyPass, chunk: readonly ChunkData, offsets: ChunkOffsets, place: SlotPlace) nothing {
-            self.uploader.to_buffer_at[CurveData](ref copy, offsets.curves, self.scene.curves, place.curves, to_u32(chunk.book.curves.get_count()))
-            self.uploader.to_buffer_at[Uint32](ref copy, offsets.refs, self.scene.refs, place.refs, to_u32(chunk.book.refs.get_count()))
-            self.uploader.to_buffer_at[BandData](ref copy, offsets.bands, self.scene.bands, place.bands, to_u32(chunk.book.bands.get_count()))
-            self.uploader.to_buffer_at[ShapeData](ref copy, offsets.shapes, self.scene.shapes, place.shapes, to_u32(chunk.book.shapes.get_count()))
+        copy_chunk: function (self, copy: ref SDL.GPU.CopyPass, chunk: readonly ChunkData, offsets: ChunkOffsets, place: SlotPlace) nothing {
+            self.uploader.to_buffer_range[CurveData](ref copy, offsets.curves.to_int_wrapping(), self.scene.curves, span(place.curves, to_u32(chunk.book.curves.get_count())))
+            self.uploader.to_buffer_range[Uint32](ref copy, offsets.refs.to_int_wrapping(), self.scene.refs, span(place.refs, to_u32(chunk.book.refs.get_count())))
+            self.uploader.to_buffer_range[BandData](ref copy, offsets.bands.to_int_wrapping(), self.scene.bands, span(place.bands, to_u32(chunk.book.bands.get_count())))
+            self.uploader.to_buffer_range[ShapeData](ref copy, offsets.shapes.to_int_wrapping(), self.scene.shapes, span(place.shapes, to_u32(chunk.book.shapes.get_count())))
         }
 ```
 
@@ -1372,7 +1443,7 @@ The instance list is rebuilt from what's resident, with the occluders from every
 first, since the light pass draws just the first `occluder_count` instances.
 
 ```lilac
-// file: src/World/world.lilac
+// file: src/Waffle/World/world.lilac
         /// Rewrites the instance list from what is resident: everything that
         /// stops light goes first, as the occluder draw expects.
         stage_instances: function (self) offset: Uint32 {
@@ -1412,7 +1483,7 @@ first, since the light pass draws just the first `occluder_count` instances.
 ```
 
 ```lilac
-// file: src/World/world.lilac
+// file: src/Waffle/World/world.lilac
         entry_of: function (self: readonly World, key: ChunkKey) index: Int {
             index = 0
             loop if index < self.entries.get_count() {
@@ -1444,7 +1515,7 @@ first, since the light pass draws just the first `occluder_count` instances.
 ```
 
 ```lilac
-// file: src/World/world.lilac
+// file: src/Waffle/World/world.lilac
 ChunkOffsets: structure {
     curves: Uint32
     refs: Uint32
@@ -1453,13 +1524,15 @@ ChunkOffsets: structure {
 }
 
 /// Copies `items` into the uploader; empty lists take no room.
-staged[T]: function (uploader: ref Uploader, items: readonly List[T]) offset: Uint32 {
+staged[T]: function (uploader: lent Uploader, items: readonly List[T]) offset: Uint32 {
     offset = 0
     if items.get_count() > 0 {
-        slice: UnsafeSlice[T] = items.get_unsafe_slice()
-        offset = uploader.add[T](ref slice.base(), to_u32(items.get_count()))
+        offset = to_u32(uploader.add[T](items.get_unsafe_slice()))
     }
 }
+
+/// `count` elements from `first`, as an uploader's range.
+span: function (first: Uint32, count: Uint32) Range => Range.of(first.to_int_wrapping(), (first + count).to_int_wrapping())
 
 same_key: function (a: ChunkKey, b: ChunkKey) Bool => a.x == b.x and a.y == b.y
 
@@ -1477,17 +1550,17 @@ has_key: function (keys: readonly List[ChunkKey], key: ChunkKey) found: Bool {
 ```
 
 ```lilac
-// file: src/World/world.lilac
+// file: src/Waffle/World/world.lilac
 test "relocating moves every index by its slot" {
     book: ShapeBook = ShapeBook.in_atlas(WORLD_ATLAS_W, WORLD_ATLAS_H, CELL_SIZE, CELL_SIZE)
     first: Int = book.mark()
-    book.rectangle(Vec2.of(0.0, 0.0), Vec2.of(10.0, 10.0))
+    book.rectangle(Vector2.new(0.0, 0.0), Vector2.new(10.0, 10.0))
     style: NormalStyle { profile = .Round, radius = 1.0, strength = 1.0, noise_scale = 1.0, noise_strength = 0.0 }
     shape: Uint32 = book.finish(first, 2, 1.0, style)
-    origin_before: Vec2 = book.shapes.read(0).atlas_origin
+    origin_before: Vector2 = book.shapes.read(0).atlas_origin
     ref_before: Uint32 = book.refs.read(0)
     chunk: ChunkData = ChunkData.empty(ChunkKey { x = 0, y = 0 }, book)
-    local: InstanceData = chunk.book.instance(shape, 0, 0, Vec4.of(1.0, 1.0, 1.0, 1.0))
+    local: InstanceData = chunk.book.instance(shape, 0, 0, Vector4.new(1.0, 1.0, 1.0, 1.0))
     local.shape = shape + LOCAL_SHAPE
     chunk.instances.add(local)
     shared: InstanceData = local

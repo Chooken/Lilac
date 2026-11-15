@@ -1,0 +1,23 @@
+using Standard
+
+/// Why Slang could not do what was asked: a compile's diagnostics, or what
+/// failed outside one.
+///
+/// ```
+/// request: CompileRequest = CompileRequest.compile(session, info) else -> error: CompileError {
+///     print_error($"{error}")
+///     return
+/// }
+/// ```
+CompileError: structure {
+    /// Slang's diagnostics, or a description of the failure.
+    message: String
+
+    new: function (message: Format) error: CompileError {
+        error = CompileError { message = String.new(message) }
+    }
+
+    @format: function (self: readonly CompileError, out: ref Formatter) nothing {
+        out.write($"{self.message}")
+    }
+}

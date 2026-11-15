@@ -131,7 +131,7 @@ Wyhash: structure {
     private {
 
         /// The buffer as a slice.
-        buffer_slice: function (self) UnsafeSlice[Byte] => UnsafeSlice[Byte].new(ref @array_at(ref self.buffer, 0x0), 48)
+        buffer_slice: function (self) UnsafeSlice[Byte] => UnsafeSlice[Byte].new(ref @array_at(ref self.buffer, 0x0) as ref unknown as ref Byte, 48)
 
         /// Byte `at` of `input`.
         read1: function (input: UnsafeSlice[Byte], at: Int) value: @bit64 {

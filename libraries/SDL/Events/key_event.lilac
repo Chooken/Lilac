@@ -1,0 +1,11 @@
+using Standard
+
+/// A key going down or up.
+KeyEvent: structure {
+    /// Which key, by its place on the keyboard.
+    scancode: Scancode
+    /// Whether this is the key repeating while held, not a new press.
+    is_repeat: Bool
+    /// The id of the window with keyboard focus.
+    window: Uint32
+}

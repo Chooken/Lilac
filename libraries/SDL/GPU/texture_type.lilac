@@ -1,0 +1,17 @@
+using Standard.C
+
+/// What shape a texture is (`SDL_GPUTextureType`).
+///
+/// `@tag` gives the C value; `@from_tag(TextureType, value)` reads one back.
+TextureType: either(CInt) {
+    /// One two-dimensional image.
+    Flat = 0
+    /// Two-dimensional layers of one size.
+    Layers = 1
+    /// A three-dimensional image.
+    Volume = 2
+    /// Six square faces.
+    Cube = 3
+    /// Cubes, six layers each.
+    CubeLayers = 4
+}

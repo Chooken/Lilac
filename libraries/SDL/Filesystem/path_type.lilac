@@ -1,0 +1,11 @@
+using Standard.C
+
+/// What is at a path (`SDL_PathType`).
+PathType: either(CInt) {
+    /// Nothing.
+    None = 0
+    File = 1
+    Directory = 2
+    /// Something else: a device or a pipe, say.
+    Other = 3
+}

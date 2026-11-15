@@ -1,0 +1,48 @@
+using Standard
+
+/// A rectangle of one layer of a `Texture` or a `SwapchainTexture`, as a
+/// blit names it (`SDL_GPUBlitRegion`). It borrows the texture it came
+/// from: `Texture.blit_region` and `SwapchainTexture.blit_region` make
+/// one.
+///
+/// ```
+/// source: BlitRegion = picture.blit_region()
+/// ```
+BlitRegion: scoped structure {
+    private {
+        handle: ref C.SDL_GPUTexture
+    }
+
+    /// The mipmap level.
+    level: Int
+    /// The layer, or the depth slice of a `.Volume`.
+    layer: Int
+    x: Int
+    y: Int
+    width: Int
+    height: Int
+
+    /// The same rectangle moved to `x`, `y` and sized `width` by `height`.
+    at: function (self: readonly BlitRegion, x: Int, y: Int, width: Int, height: Int) region: BlitRegion {
+        region = BlitRegion {
+            handle = ref self.handle as ref unknown as ref C.SDL_GPUTexture
+            level = self.level
+            layer = self.layer
+            x = x
+            y = y
+            width = width
+            height = height
+        }
+    }
+
+    /// The `SDL_GPUBlitRegion`.
+    to_c: function (self: readonly BlitRegion) C.SDL_GPUBlitRegion => C.SDL_GPUBlitRegion {
+        texture = ref self.handle as ref unknown as ref C.SDL_GPUTexture
+        mip_level = self.level.to_uint32_wrapping()
+        layer_or_depth_plane = self.layer.to_uint32_wrapping()
+        x = self.x.to_uint32_wrapping()
+        y = self.y.to_uint32_wrapping()
+        w = self.width.to_uint32_wrapping()
+        h = self.height.to_uint32_wrapping()
+    }
+}

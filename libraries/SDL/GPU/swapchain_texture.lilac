@@ -1,0 +1,50 @@
+using Standard
+using Standard.C
+
+/// This frame's texture of a window's swapchain, from
+/// `CommandBuffer.acquire_swapchain_texture`. SDL owns it: it is shown
+/// when the command buffer is submitted, and is not used after that, which
+/// the compiler checks, since it borrows the command buffer.
+///
+/// A window that cannot be shown (a minimized one) gives no texture:
+/// `is_available` is false, and there is nothing to draw to this frame.
+///
+/// ```
+/// screen: SwapchainTexture = cmd.acquire_swapchain_texture(claimed) else -> error: Error { ... }
+/// if screen.is_available() {
+///     cmd.blit(Blit.new(picture.blit_region(), screen.blit_region()))
+/// }
+/// ```
+SwapchainTexture: scoped structure {
+
+    private {
+        handle: CPointer[C.SDL_GPUTexture]
+        width: Int
+        height: Int
+    }
+
+    /// Whether there is a texture to draw to this frame.
+    is_available: function (self: readonly SwapchainTexture) Bool => not self.handle.is_null()
+
+    /// Its width in pixels; 0 when none is available.
+    get_width: function (self: readonly SwapchainTexture) Int => self.width
+
+    /// Its height in pixels; 0 when none is available.
+    get_height: function (self: readonly SwapchainTexture) Int => self.height
+
+    /// All of it, as a blit names it. Panics when none is available.
+    blit_region: function (self: readonly SwapchainTexture) region: BlitRegion {
+        if self.handle.is_null() {
+            @panic("the swapchain gave no texture this frame: check `is_available` first")
+        }
+        region = BlitRegion {
+            handle = ref self.handle.address as ref unknown as ref C.SDL_GPUTexture
+            level = 0
+            layer = 0
+            x = 0
+            y = 0
+            width = self.width
+            height = self.height
+        }
+    }
+}

@@ -107,7 +107,9 @@ File: structure {
 
     /// Writes all of `bytes`, as they are.
     write_bytes: function (self, bytes: UnsafeSlice[Byte]) nothing else error: Error {
-        self.writer().write_bytes(bytes) else -> write_error: Error {
+        // The writer lasts only for this statement, so it may point at
+        // the lent `self` (through `ref unknown`: `writer` keeps it).
+        Writer.from[File](ref self as ref unknown as ref File).write_bytes(bytes) else -> write_error: Error {
             error = write_error
             fail
         }
@@ -116,7 +118,9 @@ File: structure {
     /// Writes `text`'s text. Each piece of it is a system call: for many,
     /// write through a `BufferedWriter`.
     write: function (self, text: Format) nothing else error: Error {
-        self.writer().write(text) else -> write_error: Error {
+        // The writer lasts only for this statement, so it may point at
+        // the lent `self` (through `ref unknown`: `writer` keeps it).
+        Writer.from[File](ref self as ref unknown as ref File).write(text) else -> write_error: Error {
             error = write_error
             fail
         }
@@ -124,7 +128,9 @@ File: structure {
 
     /// Writes `text`'s text, then a newline.
     write_line: function (self, text: Format) nothing else error: Error {
-        self.writer().write_line(text) else -> write_error: Error {
+        // The writer lasts only for this statement, so it may point at
+        // the lent `self` (through `ref unknown`: `writer` keeps it).
+        Writer.from[File](ref self as ref unknown as ref File).write_line(text) else -> write_error: Error {
             error = write_error
             fail
         }
@@ -151,11 +157,11 @@ File: structure {
 
     /// A reader over this file, unbuffered. It holds the file's address,
     /// so keep the file where it lies while the reader is in use.
-    reader: function (self) Reader => Reader.from[File](ref self)
+    reader: function (self: ref File) Reader => Reader.from[File](ref self)
 
     /// A writer over this file, unbuffered. It holds the file's address,
     /// so keep the file where it lies while the writer is in use.
-    writer: function (self) Writer => Writer.from[File](ref self)
+    writer: function (self: ref File) Writer => Writer.from[File](ref self)
 
     is_terminal: function (self: readonly File) Bool => Os.is_terminal(self.handle)
 
@@ -246,7 +252,7 @@ private {
 
         /// Formats `path` into the buffer: `.InvalidInput` when it is too
         /// long, or holds a zero byte, where the system would end it.
-        format: function (self, path: Format) nothing else error: Error {
+        format: function (self: ref PathBuffer, path: Format) nothing else error: Error {
 
             out: Formatter = Formatter.over[PathBuffer](ref self, ref PathBuffer.push)
             out.write(path)
@@ -269,7 +275,7 @@ private {
         }
 
         /// The path formatted so far.
-        text: function (self) UnsafeSlice[Byte] => UnsafeSlice[Byte].new(ref @array_at(ref self.bytes, 0x0), self.used)
+        text: function (self) UnsafeSlice[Byte] => UnsafeSlice[Byte].new(ref @array_at(ref self.bytes, 0x0) as ref unknown as ref Byte, self.used)
 
         /// The formatter's sink: appends `bytes`, unless they do not fit.
         push: function (self, bytes: UnsafeSlice[Byte]) nothing {
@@ -283,7 +289,7 @@ private {
                 return
             }
 
-            whole: UnsafeSlice[Byte] = UnsafeSlice[Byte].new(ref @array_at(ref self.bytes, 0x0), @array_len(self.bytes))
+            whole: UnsafeSlice[Byte] = UnsafeSlice[Byte].new(ref @array_at(ref self.bytes, 0x0) as ref unknown as ref Byte, @array_len(self.bytes))
             bytes.copy_to(whole, self.used)
             self.used += bytes.get_count()
         }
@@ -337,7 +343,7 @@ private {
         }
 
         /// All the units, used or not.
-        whole: function (self) UnsafeSlice[@bit16] => UnsafeSlice[@bit16].new(ref @array_at(ref self.units, 0x0), @array_len(self.units))
+        whole: function (self) UnsafeSlice[@bit16] => UnsafeSlice[@bit16].new(ref @array_at(ref self.units, 0x0) as ref unknown as ref @bit16, @array_len(self.units))
 
         /// Adds the scalars of `bytes`; each bad sequence is one U+FFFD,
         /// as `String.add_bytes_lossy` repairs it.

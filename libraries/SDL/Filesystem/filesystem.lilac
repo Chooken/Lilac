@@ -1,0 +1,92 @@
+using Standard
+using Standard.C
+using Standard.Collections
+
+/// What is at `path` (`SDL_GetPathInfo`); fails when there is nothing
+/// there, or it cannot be read.
+///
+/// ```
+/// info: PathInfo = path_info("shaders/sky.slang") else -> error: Error { ... }
+/// print_line($"changed at {info.modify_time}")
+/// ```
+path_info: function (path: Format) info: PathInfo else error: Error {
+    text: String = String.new(path)
+    c_path: CString = text
+    raw: C.SDL_PathInfo = C.SDL_PathInfo { type = C.SDL_PATHTYPE_NONE, size = 0, create_time = 0, modify_time = 0, access_time = 0 }
+    if not C.SDL_GetPathInfo(c_path, ref raw) {
+        error = Error.current()
+        fail
+    }
+    info = PathInfo {
+        type = if @is_tag(PathType, raw.type) then @from_tag(PathType, raw.type) else PathType.Other
+        size = raw.size
+        create_time = raw.create_time
+        modify_time = raw.modify_time
+        access_time = raw.access_time
+    }
+}
+
+/// Whether anything is at `path`.
+exists: function (path: Format) found: Bool {
+    found = false
+    if path_info(path) -> info: PathInfo {
+        found = info.type != .None
+    }
+}
+
+/// Makes the directory `path`, and any it is in that are missing
+/// (`SDL_CreateDirectory`). A directory already there is fine.
+create_directory: function (path: Format) nothing else error: Error {
+    text: String = String.new(path)
+    c_path: CString = text
+    if not C.SDL_CreateDirectory(c_path) {
+        error = Error.current()
+        fail
+    }
+}
+
+/// Removes the file or empty directory at `path` (`SDL_RemovePath`).
+remove_path: function (path: Format) nothing else error: Error {
+    text: String = String.new(path)
+    c_path: CString = text
+    if not C.SDL_RemovePath(c_path) {
+        error = Error.current()
+        fail
+    }
+}
+
+/// The whole file at `path` (`SDL_LoadFile`).
+load_file: function (path: Format) bytes: List[Byte] else error: Error {
+    text: String = String.new(path)
+    c_path: CString = text
+    size: Uint = 0
+    data: ref unknown = C.SDL_LoadFile(c_path, ref size)
+    if @ptr_to_address(data) == 0x0 {
+        error = Error.current()
+        fail
+    }
+    count: Int = size.to_int_wrapping()
+    bytes = List[Byte].new()
+    bytes.reserve(count)
+    i: Int = 0
+    loop if i < count {
+        bytes.add(@ptr_add(data, i.to_uint_wrapping() as @bit_native) as ref Byte)
+        i += 1
+    }
+    C.SDL_free(data)
+}
+
+/// Writes `bytes` to the file at `path`, replacing what was there
+/// (`SDL_SaveFile`).
+save_file: function (path: Format, bytes: readonly List[Byte]) nothing else error: Error {
+    text: String = String.new(path)
+    c_path: CString = text
+    data: ref unknown = @address_to_ptr(0x0)
+    if bytes.get_count() > 0 {
+        data = ref bytes.read(0) as ref unknown
+    }
+    if not C.SDL_SaveFile(c_path, data, bytes.get_count().to_uint_wrapping()) {
+        error = Error.current()
+        fail
+    }
+}

@@ -1,0 +1,150 @@
+//# uses
+using Waffle.Math
+using Standard
+using Standard.Heap
+using Waffle.Shaders
+using Waffle.Render
+
+//# settings
+EngineSettings: structure {
+    title: String
+    /// Prefer the integrated GPU.
+    low_power: Bool
+    /// G-buffer pixels per final pixel: 2 smooths edges, 1 keeps them crisp.
+    scale: Int
+    /// False opens no window: for tests and tools.
+    windowed: Bool
+}
+
+//# engine
+/// The one object a game holds: the device, the shaders and the frame. The
+/// game calls it; it never calls the game.
+Engine: structure {
+    tools: Tools
+    renderer: Renderer
+
+    private {
+        /// Refilled each frame with what changes per frame.
+        uploader: Uploader
+        /// On the heap, so `Tools` and the passes can point at it.
+        library: ref ShaderLibrary
+        presenter: Optional[Presenter]
+        events: SDL.Events.EventPump
+        clock_start: Uint64
+        clock_frequency: Uint64
+        player_input: Input
+        /// Kept while the device lives, window or not.
+        video: SDL.VideoSystem
+        /// Last, so SDL quits after everything made from it.
+        sdl: SDL.Sdl
+    }
+
+    //# start
+    start: function (settings: EngineSettings) engine: Engine {
+        sdl: SDL.Sdl = SDL.Sdl.start() else -> error: SDL.Error {
+            @panic($"starting SDL: {error}")
+        }
+        video: SDL.VideoSystem = sdl.video() else -> error: SDL.Error {
+            @panic($"starting SDL's video: {error}")
+        }
+        events: SDL.EventSystem = sdl.events() else -> error: SDL.Error {
+            @panic($"starting SDL's events: {error}")
+        }
+        // A machine with no gamepad support still runs, without gamepads.
+        gamepads: Optional[SDL.GamepadSystem] = .None
+        if sdl.gamepads() -> started: SDL.GamepadSystem {
+            gamepads = .Some(started)
+        }
+        formats: SDL.GPU.ShaderFormat = SDL.GPU.ShaderFormat.SPIRV.msl()
+        device: SDL.GPU.Device = SDL.GPU.Device.new(SDL.GPU.DeviceCreateInfo.new(formats).with_low_power(settings.low_power)) else -> error: SDL.Error {
+            @panic($"making the GPU device: {error}")
+        }
+        made: ShaderLibrary = ShaderLibrary.new(GpuDevice { device = device }, ShaderSettings.default()) else -> error: String {
+            @panic($"starting the shader library: {error}")
+        }
+        library: ref ShaderLibrary = ref get_default_allocator().create[ShaderLibrary](@move(made))
+        tools: Tools = Tools.new(device, ref library, settings.scale)
+
+        presenter: Optional[Presenter] = .None
+        if settings.windowed {
+            window: SDL.Video.Window = SDL.Video.Window.new(video, SDL.Video.WindowSettings.new(settings.title, VIEW_W * 4, VIEW_H * 4).resizable()) else -> error: SDL.Error {
+                @panic($"opening the window: {error}")
+            }
+            presenter = .Some(Presenter.create(tools, window))
+        }
+
+        uploader: Uploader = Uploader.new(device, 1048576) else -> error: SDL.Error {
+            @panic($"making the frame's uploader: {error}")
+        }
+        engine = Engine {
+            tools = tools
+            renderer = Renderer.new()
+            uploader = @move(uploader)
+            library = ref library
+            presenter = @move(presenter)
+            events = SDL.Events.EventPump.new(events)
+            clock_start = SDL.Time.performance_counter()
+            clock_frequency = SDL.Time.performance_frequency()
+            player_input = Input.new(gamepads)
+            video = video
+            sdl = sdl
+        }
+        add_standard_passes(ref engine.renderer, tools)
+    }
+
+    //# frame
+    /// Handles the window's events and picks up edited shaders. False once
+    /// the player has closed the window.
+    next_frame: function (self) running: Bool {
+        self.player_input.start_frame()
+        loop if self.events.poll() -> event: SDL.Events.Event {
+            self.player_input.handle(event)
+        }
+        self.library.reload_changed()
+        running = not self.player_input.quit_requested()
+    }
+
+    /// What the player is doing this frame, as `next_frame` read it.
+    input: function (self: readonly Engine) readonly Input => ref self.player_input
+
+    /// Seconds since `start`.
+    seconds: function (self: readonly Engine) Float32 =>
+        ((SDL.Time.performance_counter() - self.clock_start).to_float64_rounded() / self.clock_frequency.to_float64_rounded()).to_float32_rounded()
+
+    /// This frame, drawing `scene`: write what changed into its buffers,
+    /// then `show` it.
+    begin: function (self: ref Engine, scene: ref SceneBuffers) frame: Frame {
+        frame = Frame.over(self.tools, ref scene, ref self.renderer.get_board(), ref self.uploader)
+    }
+
+    /// The driver the GPU runs on: "vulkan", "metal" or "direct3d12".
+    driver: function (self: readonly Engine) String => self.tools.driver()
+
+    /// Records the frame, puts it on the window and submits. `camera` may
+    /// be anywhere: the picture is drawn at a whole pixel, and the leftover
+    /// fraction is taken up when it is shown.
+    show: function (self, frame: Frame, camera: Vector2, time: Float32, lighting: Lighting, water: WaterBody) nothing {
+        recording: Frame = @move(frame)
+        snapped: Snapped = snap_camera(camera)
+        self.renderer.render(ref recording, View.at(snapped.camera, time), lighting, water)
+        if self.presenter.get_ref() -> presenter: ref Presenter {
+            presenter.present(ref recording.recorder.outside(), self.renderer.picture(), snapped.fraction)
+        }
+        @move(recording).submit()
+    }
+
+    //# drop
+    @on_drop: function (self) nothing {
+        self.wait_for_idle()
+        get_default_allocator().destroy[ShaderLibrary](ref self.library)
+    }
+
+    private {
+        wait_for_idle: function (self: readonly Engine) nothing {
+            self.tools.device.wait_for_idle() else -> error: SDL.Error {
+                Standard.Io.print_error_line($"waiting for the GPU at the end: {error}")
+                return
+            }
+        }
+    }
+}

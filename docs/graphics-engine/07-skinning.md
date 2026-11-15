@@ -36,47 +36,33 @@ smoothly, not to follow the outline. It just has to cover it in every pose.
 ## The data
 
 ```lilac
-// file: src/Curves/skin.lilac
+// file: src/Waffle/Curves/skin.lilac
+using Waffle.Math
 using Standard
 using Standard.Collections
-using Gpu
-using Shaders
+using Waffle.Shaders
 
 /// One corner of a proxy mesh. The shader's `SkinVertex`.
 SkinVertex: structure {
-    rest: Vec2
+    rest: Vector2
     bone_a: Uint32
     bone_b: Uint32
     weight_b: Float32
     z: Float32
-
-    describe: function (self, check: ref LayoutCheck) nothing {
-        check.field[Vec2]("rest", ref self.rest)
-        check.field[Uint32]("bone_a", ref self.bone_a)
-        check.field[Uint32]("bone_b", ref self.bone_b)
-        check.field[Float32]("weight_b", ref self.weight_b)
-        check.field[Float32]("z", ref self.z)
-    }
 }
 
 /// Where a bone has moved rest space to. The shader's `BonePose`.
 BonePose: structure {
-    axis_x: Vec2
-    axis_y: Vec2
-    translate: Vec2
-
-    describe: function (self, check: ref LayoutCheck) nothing {
-        check.field[Vec2]("axis_x", ref self.axis_x)
-        check.field[Vec2]("axis_y", ref self.axis_y)
-        check.field[Vec2]("translate", ref self.translate)
-    }
+    axis_x: Vector2
+    axis_y: Vector2
+    translate: Vector2
 
     /// Rest space turned by `angle` about `rest_joint`, which lands on `world_joint`.
-    about: function (rest_joint: Vec2, world_joint: Vec2, angle: Float32) pose: BonePose {
+    about: function (rest_joint: Vector2, world_joint: Vector2, angle: Float32) pose: BonePose {
         c: Float32 = angle.cos()
         s: Float32 = angle.sin()
-        axis_x: Vec2 = Vec2.of(c, s)
-        axis_y: Vec2 = Vec2.of(0.0 - s, c)
+        axis_x: Vector2 = Vector2.new(c, s)
+        axis_y: Vector2 = Vector2.new(0.0 - s, c)
         pose = BonePose {
             axis_x = axis_x
             axis_y = axis_y
@@ -85,7 +71,7 @@ BonePose: structure {
     }
 
     /// Where this pose puts a rest-space point.
-    apply: function (self: BonePose, point: Vec2) Vec2 => self.axis_x * point.x + self.axis_y * point.y + self.translate
+    apply: function (self: BonePose, point: Vector2) Vector2 => self.axis_x * point.x + self.axis_y * point.y + self.translate
 }
 
 /// One animated shape, and where its data is in the shared buffers.
@@ -97,7 +83,7 @@ SkinnedDraw: structure {
     material: Uint32
     flags: Uint32
     z0: Float32
-    color: Vec4
+    color: Vector4
 }
 
 smooth_step: function (low: Float32, high: Float32, x: Float32) value: Float32 {
@@ -113,8 +99,8 @@ just each child computing its joint's world position through its parent, as
 `pose_arm` does in the test scene:
 
 ```lilac
-upper: BonePose = BonePose.about(Vec2.of(0.0, 0.0), root, shoulder)
-joint: Vec2 = Vec2.of(30.0, 0.0)
+upper: BonePose = BonePose.about(Vector2.new(0.0, 0.0), root, shoulder)
+joint: Vector2 = Vector2.new(30.0, 0.0)
 lower: BonePose = BonePose.about(joint, upper.apply(joint), shoulder + elbow)
 ```
 
@@ -134,11 +120,11 @@ For a limb, a strip of quads with weights that blend across the joint is enough.
 A 16-column strip with an 8-unit blend bends smoothly:
 
 ```lilac
-// file: src/Curves/skin.lilac
+// file: src/Waffle/Curves/skin.lilac
 /// Appends a grid of triangles covering `low` to `high` to `out`, weighted
 /// for a two-bone chain whose joint is at `joint_x` along x. A character's
 /// mesh is this, or something an artist made in the rig tool.
-add_limb_mesh: function (out: ref List[SkinVertex], low: Vec2, high: Vec2, columns: Int, joint_x: Float32, blend: Float32) count: Uint32 {
+add_limb_mesh: function (out: ref List[SkinVertex], low: Vector2, high: Vector2, columns: Int, joint_x: Float32, blend: Float32) count: Uint32 {
     start: Int = out.get_count()
     width: Float32 = (high.x - low.x) / to_f32(columns)
     i: Int = 0
@@ -157,7 +143,7 @@ add_limb_mesh: function (out: ref List[SkinVertex], low: Vec2, high: Vec2, colum
 }
 
 skin_corner: function (x: Float32, y: Float32, joint_x: Float32, blend: Float32) SkinVertex => SkinVertex {
-    rest = Vec2.of(x, y)
+    rest = Vector2.new(x, y)
     bone_a = 0
     bone_b = 1
     weight_b = smooth_step(joint_x - blend, joint_x + blend, x)
@@ -171,7 +157,7 @@ The shared part blends the two poses. Note that it returns the blended *axes* as
 well as the position, since the normal has to be rotated with the bone.
 
 ```slang
-// file: shaders/skin_common.slang
+// file: shaders/skin.slang
 // Skeletal animation moves a small proxy mesh. The curves never move: each
 // fragment gets its rest-pose position by interpolation and tests that
 // against the unchanged outline, so a bent limb costs the same as a straight
@@ -221,96 +207,14 @@ The per-vertex `z` is the other tool for the 2.5D look. It adds to the character
 depth per vertex, so a nose can sit closer to the camera than an ear and shift
 differently as the character turns. Chapter 13 has more on this.
 
-The G-buffer vertex shader for characters feeds the same fragment shader as the
-static sprites. The fragment shader can't tell the difference, because a skinned
-character just supplies a different `local` coordinate.
-
-```slang
-// file: shaders/Skinned.vert.slang
-// One animated character into the G-buffer.
-#include "sprite_common.slang"
-
-struct SkinnedParams {
-    float2 camera;
-    float2 half_view;
-    float distance;
-    float z_near;
-    float z_far;
-    uint first_vertex;
-    uint first_bone;
-    uint shape;
-    uint material;
-    uint flags;
-    float z0;
-    float4 color;
-};
-
-ConstantBuffer<SkinnedParams> params;
-
-#include "skin_common.slang"
-
-[shader("vertex")]
-VsOut vs_main(uint vertex : SV_VertexID) {
-    Skinned s = skin_vertex(vertex, params.first_vertex, params.first_bone);
-    float z = params.z0 + s.z;
-
-    VsOut o;
-    o.clip = pinhole(s.world, z, params.camera, params.half_view, params.distance, params.z_near, params.z_far);
-    o.local = s.rest;
-    o.shape = params.shape;
-    o.material = params.material;
-    o.tangent = float3(normalize(s.axis_x), 0.0);
-    o.bitangent = float3(normalize(s.axis_y), 0.0);
-    o.flags = params.flags;
-    o.z = z;
-    o.color = params.color;
-    o.pixels_per_unit = length(s.axis_x) * params.distance / (params.distance + z);
-    return o;
-}
-```
-
-Characters should cast shadows and block light too, so a second vertex shader
-draws the same mesh into the light domain. It's the same skinning with a different
-projection, covered in chapter 10.
-
-```slang
-// file: shaders/SkinnedOccluder.vert.slang
-// One animated character into the light domain.
-#include "sprite_common.slang"
-
-struct SkinnedOccluderParams {
-    float2 domain_origin;
-    float2 domain_size;
-    uint first_vertex;
-    uint first_bone;
-    uint shape;
-    uint material;
-    float4 color;
-};
-
-ConstantBuffer<SkinnedOccluderParams> params;
-
-#include "skin_common.slang"
-
-[shader("vertex")]
-VsOut vs_main(uint vertex : SV_VertexID) {
-    Skinned s = skin_vertex(vertex, params.first_vertex, params.first_bone);
-    float2 uv = (s.world - params.domain_origin) / params.domain_size;
-
-    VsOut o;
-    o.clip = float4(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, 0.5, 1.0);
-    o.local = s.rest;
-    o.shape = params.shape;
-    o.material = params.material;
-    o.tangent = float3(1, 0, 0);
-    o.bitangent = float3(0, 1, 0);
-    o.flags = 1;
-    o.z = 0;
-    o.color = params.color;
-    o.pixels_per_unit = 1.0;
-    return o;
-}
-```
+A character is drawn by the shader `Skinned`, whose vertex entry point
+skins and whose fragment entry point is the static sprites' own: it imports
+the G-buffer's fragment code, so the fragment shader can't tell the
+difference, because a skinned character just supplies a different `local`
+coordinate. That file comes in chapter 9, with the G-buffer. Characters
+should cast shadows and block light too, so `SkinnedOccluder` draws the
+same mesh into the light domain, with the same skinning and a different
+projection; it comes in chapter 10.
 
 ## Things that will bite you
 

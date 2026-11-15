@@ -1,0 +1,42 @@
+using Standard
+using Standard.C
+
+private {
+    /// The one owner of a `MIX_Audio`, destroyed with the last `Sound` copy.
+    SoundContainer: structure {
+        handle: ref C.MIX_Audio
+        mixer: Mixer
+
+        @on_drop: function (self) nothing {
+            C.MIX_DestroyAudio(ref self.handle)
+        }
+    }
+}
+
+/// A loaded sound (`MIX_Audio`), played by setting it on a `Track`.
+/// Copying one shares it.
+Sound: structure {
+
+    private {
+        container: Shared[SoundContainer]
+    }
+
+    /// Loads and decodes the sound file at `path` (`MIX_LoadAudio`): WAV,
+    /// and whatever else SDL_mixer was built to read.
+    load: function (mixer: Mixer, path: Format) sound: Sound else error: Error {
+        text: String = String.new(path)
+        c_path: CString = text
+        handle: CPointer[C.MIX_Audio] = CPointer[C.MIX_Audio].new(ref C.MIX_LoadAudio(ref mixer.raw(), c_path, true))
+        if handle.is_null() {
+            error = Error.current()
+            fail
+        }
+        sound = Sound {
+            container = Shared[SoundContainer].new(SoundContainer { handle = ref handle.address, mixer = mixer })
+        }
+    }
+
+    /// The `MIX_Audio`, for a call to SDL_mixer itself: the escape hatch.
+    raw: function (self: readonly Sound) ref C.MIX_Audio =>
+        ref self.container.read().handle as ref unknown as ref C.MIX_Audio
+}

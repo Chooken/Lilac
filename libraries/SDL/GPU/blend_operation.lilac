@@ -1,0 +1,17 @@
+using Standard.C
+
+/// How a blend combines its two sides (`SDL_GPUBlendOp`).
+///
+/// `@tag` gives the C value; `@from_tag(BlendOperation, value)` reads one back.
+BlendOperation: either(CInt) {
+    /// The sum.
+    Add = 1
+    /// The shader's side minus the target's.
+    Subtract = 2
+    /// The target's side minus the shader's.
+    ReverseSubtract = 3
+    /// The smaller.
+    Min = 4
+    /// The larger.
+    Max = 5
+}

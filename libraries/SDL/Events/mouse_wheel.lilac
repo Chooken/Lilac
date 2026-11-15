@@ -1,0 +1,10 @@
+using Standard
+
+/// The mouse wheel turning: positive `y` is away from the player, and
+/// positive `x` to the right, whatever the system's "natural" setting.
+MouseWheel: structure {
+    x: Float32
+    y: Float32
+    /// The id of the window it is over.
+    window: Uint32
+}

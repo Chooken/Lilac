@@ -1,0 +1,199 @@
+using Standard
+using Standard.Collections
+
+// Slang writes every binding of an MSL entry point into the entry
+// function's signature, one parameter each:
+//
+//     [[kernel]] void fog(uint3 id_0 [[thread_position_in_grid]],
+//         texture2d<float, access::sample> cascade0_texture_1 [[texture(1)]],
+//         sampler cascade0_sampler_1 [[sampler(1)]], …)
+//
+// so binding a stage's resources where SDL expects them means renumbering
+// the `[[texture(n)]]`, `[[sampler(n)]]` and `[[buffer(n)]]` attributes of
+// that signature, all in one pass.
+
+/// The three kinds of MSL binding attribute, numbered apart.
+MslKind: either(Uint32) {
+    Texture
+    Sampler
+    Buffer
+
+    @format: function (self: readonly MslKind, out: ref Formatter) nothing {
+        match self {
+            .Texture => out.write("texture")
+            .Sampler => out.write("sampler")
+            .Buffer => out.write("buffer")
+        }
+    }
+}
+
+/// One binding attribute in the entry signature: its kind, Slang's number,
+/// and where the number's digits are.
+MslBinding: structure {
+    kind: MslKind
+    number: Int
+    start: Int
+    end: Int
+}
+
+/// An MSL entry function: its name and its signature's bindings.
+MslEntry: structure {
+    name: String
+    bindings: List[MslBinding]
+}
+
+/// Finds the entry function of `stage` in `code` (`[[kernel]]`,
+/// `[[vertex]]` or `[[fragment]]`) and reads its bindings.
+msl_entry: function (code: readonly List[Byte], stage: Stage) entry: MslEntry else problem: String {
+    marker: String = String.new(match_marker(stage))
+    at: Int = find_line_start(code, marker) else {
+        problem = String.new($"the MSL has no `{marker}` function")
+        fail
+    }
+    open: Int = at + marker.bytes().get_count()
+    loop if open < code.get_count() and code.read(open) != OPEN_PAREN {
+        open += 1
+    }
+    if open >= code.get_count() {
+        problem = String.new($"the `{marker}` function has no parameter list")
+        fail
+    }
+    // The name is the identifier just before the `(`.
+    name_end: Int = open
+    loop if name_end > at and is_space(code.read(name_end - 1)) {
+        name_end -= 1
+    }
+    name_start: Int = name_end
+    loop if name_start > at and is_identifier(code.read(name_start - 1)) {
+        name_start -= 1
+    }
+    name: String = text_of(code, name_start, name_end)
+    // The matching `)`: the attributes' own parentheses nest inside.
+    close: Int = open
+    depth: Int = 0
+    loop if close < code.get_count() {
+        byte: Byte = code.read(close)
+        if byte == OPEN_PAREN {
+            depth += 1
+        } else if byte == CLOSE_PAREN {
+            depth -= 1
+            if depth == 0 as Int {
+                break
+            }
+        }
+        close += 1
+    }
+    if close >= code.get_count() {
+        problem = String.new($"the `{marker}` function's parameter list never ends")
+        fail
+    }
+    bindings: List[MslBinding] = List[MslBinding].new()
+    texture: String = String.new("[[texture(")
+    sampler: String = String.new("[[sampler(")
+    buffer: String = String.new("[[buffer(")
+    i: Int = open
+    loop if i < close {
+        if matches_at(code, i, texture) {
+            read_number(code, i + texture.bytes().get_count(), .Texture, ref bindings)
+        } else if matches_at(code, i, sampler) {
+            read_number(code, i + sampler.bytes().get_count(), .Sampler, ref bindings)
+        } else if matches_at(code, i, buffer) {
+            read_number(code, i + buffer.bytes().get_count(), .Buffer, ref bindings)
+        }
+        i += 1
+    }
+    entry = MslEntry { name = name, bindings = bindings }
+}
+
+/// `code` with each binding's number replaced by `numbers`' entry of the
+/// same index, all at once, so no number is changed twice.
+renumber_msl: function (code: readonly List[Byte], bindings: readonly List[MslBinding], numbers: readonly List[Int]) result: List[Byte] {
+    result = List[Byte].new()
+    at: Int = 0
+    b: Int = 0
+    loop if b < bindings.get_count() {
+        one: readonly MslBinding = ref bindings.read(b)
+        loop if at < one.start {
+            result.add(code.read(at))
+            at += 1
+        }
+        digits: String = $"{numbers.read(b)}"
+        view: StringByteView = digits.bytes()
+        loop if view.next() -> byte: Byte {
+            result.add(byte)
+        }
+        at = one.end
+        b += 1
+    }
+    loop if at < code.get_count() {
+        result.add(code.read(at))
+        at += 1
+    }
+}
+
+private {
+    OPEN_PAREN: Byte => 40
+    CLOSE_PAREN: Byte => 41
+    NEWLINE: Byte => 10
+
+    match_marker: function (stage: Stage) marker: @byte_buffer {
+        marker = "[[kernel]]"
+        match stage {
+            .Compute => marker = "[[kernel]]"
+            .Vertex => marker = "[[vertex]]"
+            .Fragment => marker = "[[fragment]]"
+        }
+    }
+
+    /// Where `text` first starts a line of `code`.
+    find_line_start: function (code: readonly List[Byte], text: readonly String) at: Int else nothing {
+        at = 0
+        loop if at < code.get_count() {
+            if (at == 0 as Int or code.read(at - 1) == NEWLINE) and matches_at(code, at, text) {
+                return
+            }
+            at += 1
+        }
+        fail
+    }
+
+    matches_at: function (code: readonly List[Byte], at: Int, text: readonly String) found: Bool {
+        view: StringByteView = text.bytes()
+        found = at + view.get_count() <= code.get_count()
+        i: Int = 0
+        loop if found and i < view.get_count() {
+            found = code.read(at + i) == view.get(i)
+            i += 1
+        }
+    }
+
+    /// Reads the digits at `at`, up to the `)`, as one binding.
+    read_number: function (code: readonly List[Byte], at: Int, kind: MslKind, bindings: ref List[MslBinding]) nothing {
+        end: Int = at
+        number: Int = 0
+        loop if end < code.get_count() and is_digit(code.read(end)) {
+            number = number * 10 + (code.read(end) as Int) - 48
+            end += 1
+        }
+        if end > at {
+            bindings.add(MslBinding { kind = kind, number = number, start = at, end = end })
+        }
+    }
+
+    text_of: function (code: readonly List[Byte], start: Int, end: Int) text: String {
+        bytes: List[Byte] = List[Byte].new()
+        i: Int = start
+        loop if i < end {
+            bytes.add(code.read(i))
+            i += 1
+        }
+        text = String.from_bytes_lossy(bytes.get_unsafe_slice())
+    }
+
+    is_digit: function (byte: Byte) Bool => byte >= 48 and byte <= 57
+
+    is_space: function (byte: Byte) Bool => byte == 32 as Byte or byte == 9 as Byte or byte == 10 as Byte or byte == 13 as Byte
+
+    is_identifier: function (byte: Byte) Bool =>
+        is_digit(byte) or (byte >= 65 and byte <= 90) or (byte >= 97 and byte <= 122) or byte == 95 as Byte
+}

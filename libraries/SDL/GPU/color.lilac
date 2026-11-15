@@ -1,0 +1,38 @@
+using Standard
+
+/// A color of four floating-point channels, 0 to 1 in each (`SDL_FColor`):
+/// what a target is cleared to.
+///
+/// ```
+/// sky: Color = Color.new(0.35, 0.20, 0.55, 1.0)
+/// ```
+Color: structure {
+    red: Float32
+    green: Float32
+    blue: Float32
+    alpha: Float32
+
+    /// Opaque black.
+    BLACK: Color => Color { red = 0.0, green = 0.0, blue = 0.0, alpha = 1.0 }
+
+    /// Opaque white.
+    WHITE: Color => Color { red = 1.0, green = 1.0, blue = 1.0, alpha = 1.0 }
+
+    /// Every channel 0.
+    TRANSPARENT: Color => Color { red = 0.0, green = 0.0, blue = 0.0, alpha = 0.0 }
+
+    new: function (red: Float32, green: Float32, blue: Float32, alpha: Float32) Color => Color {
+        red = red
+        green = green
+        blue = blue
+        alpha = alpha
+    }
+
+    /// The `SDL_FColor`.
+    to_c: function (self: Color) C.SDL_FColor => C.SDL_FColor {
+        r = self.red
+        g = self.green
+        b = self.blue
+        a = self.alpha
+    }
+}

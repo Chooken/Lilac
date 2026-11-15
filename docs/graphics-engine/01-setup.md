@@ -1,21 +1,24 @@
 # 1. Setting up
 
-This chapter gets a window on the screen, cleared by the GPU, from a Lilac
+This chapter gets a window on the screen, filled by the GPU, from a Lilac
 project laid out the way the rest of the guide expects. Nothing here is
 graphics programming yet. It is the plumbing that decides whether the next
 chapters are a pleasure or a fight with the linker.
 
+The engine this guide builds is **Waffle**, and the guide's code is
+Waffle's: every line of it, in Waffle's files, under Waffle's names. Waffle
+is a library. A game mounts it and never sees SDL, Slang or a command
+buffer: chapter 22 builds the demo game that way.
+
 ## What you need
 
-- **Lilac**, from this repository. Either a packaged compiler
+- **Lilac**, from its repository. Either a packaged compiler
   (`scripts/package.sh`), or a development build with `LILAC_SYSROOT`
-  pointing at a package's `lib/lilac`.
-- **SDL 3.2 or later** as a shared library. The bindings in
-  `libraries/SDL` are SDL 3.4's, but the engine calls nothing newer than
-  3.2. The DLL that sits in `examples/sdl3` is 3.2.20 and works. If you add
-  a call to something only 3.4 has, such as `SDL_SavePNG` or
-  `SDL_GetGPUDeviceProperties`, the program will refuse to load against a
-  3.2 DLL, so upgrade the DLL first.
+  pointing at a package's `lib/lilac`. Waffle sits beside it, so its
+  manifests find Lilac's libraries at `../Lilac`.
+- **SDL 3.4**, built as a static library without the C library
+  (`SDL_LIBC=OFF`). Waffle links it into the executable, so there is no
+  `SDL3.dll` to ship.
 - **Slang 2026.21** (`slang-*-windows-x86_64.zip`), for `slang.lib` and its
   DLLs. Only Debug builds need Slang at run time. Release builds read
   shaders that Debug already compiled, as chapter 4 explains.
@@ -30,65 +33,82 @@ places that matters are noted.
 
 ## The project
 
-The guide puts the project at `examples/engine`, beside the other SDL and
-Slang examples. The library paths below are relative to that folder.
+Waffle is one folder with two projects in it. The engine's own project
+(`lilac.toml`, code in `src/`) holds the library, in `src/Waffle`, and runs
+its tests. The demo (`demo/`, from chapter 16) is a game over the library.
 
 ```toml
 # file: lilac.toml
-# The engine: curve rendering, radiance cascades, volumetrics, streaming.
+# Waffle: the engine's own project. `src/Waffle` is the library games
+# mount as `Waffle`, and `lilac test` here runs its tests.
 
 [project]
-name = "engine"
+name = "Waffle"
 root = "src"
+usings = [
+    "Standard"
+]
 
 [build]
+mode = "debug"
 target = "host"
+dir = "build"
 
 [libraries]
-Standard = "../../lib/Standard"
-Slang = "../../libraries/Slang"
-SDL = "../../libraries/SDL"
+Standard = "../Lilac/lib/Standard"
+SDL = "../Lilac/libraries/SDL"
+Slang = "../Lilac/libraries/Slang"
 
 [link]
-args = ["slang.lib", "SDL3.lib"]
+libc = false
+# SDL is linked in statically (SDL3-static.lib, built with SDL_LIBC=OFF),
+# so there is no SDL3.dll; the system libraries after it are what it
+# imports. Slang is a DLL through the import library its release ships,
+# and only Debug builds call it.
+args = [
+    "libs/slang.lib",
+    "libs/SDL3-static.lib",
+    "kernel32.lib", "user32.lib", "gdi32.lib", "winmm.lib", "imm32.lib",
+    "ole32.lib", "oleaut32.lib", "version.lib", "uuid.lib", "advapi32.lib",
+    "setupapi.lib", "shell32.lib",
+]
 ```
 
-Both `.lib` files sit next to `lilac.toml`, because a relative `link.args`
-entry is relative to the manifest.
+`usings` gives every file of the project `using Standard`. A library's
+files get none, because the project that mounts them has its own, so every
+file under `src/Waffle` starts with `using Standard` anyway.
+
+A relative `link.args` entry is relative to the manifest, so both `.lib`
+files go in `libs/`.
 
 On Linux, replace `link.args` with `["-lSDL3", "-lslang"]` and add
 `libc = true` under `[link]`. A program that links a shared C library like
 SDL has to go through the C runtime there. Linux has not been tried with
 this project: everything measured in this guide ran on Windows.
 
-## Import libraries
+## The libraries
 
-Windows links against a DLL through an import library. Slang ships
-`slang.lib`, so copy that from its release's `lib` folder. SDL's official
-release ships one too, but if all you have is a DLL, you can make one with
-the tools in the LLVM tree this compiler already needs:
+`slang.lib` comes from the Slang release's `lib` folder. SDL has to be
+built, with Clang and the Windows SDK, from an SDL3 source release. In a
+shell that leaves `-GS-` alone (Git Bash: set `MSYS_NO_PATHCONV=1`):
 
 ```bash
-llvm-readobj --coff-exports SDL3.dll | grep "Name: " | awk '{print $2}' > exports.txt
+cmake -S SDL3-3.4.18 -B sdl-build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=clang-cl -DCMAKE_CXX_COMPILER=clang-cl -DCMAKE_LINKER=lld-link -DCMAKE_AR=llvm-lib -DCMAKE_RC_COMPILER=llvm-rc -DCMAKE_MT=llvm-mt "-DCMAKE_C_FLAGS=-GS- -Gs1048576" "-DCMAKE_CXX_FLAGS=-GS- -Gs1048576 -EHsc" -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded -DSDL_STATIC=ON -DSDL_SHARED=OFF -DSDL_LIBC=OFF -DSDL_TESTS=OFF -DSDL_TEST_LIBRARY=OFF -DSDL_EXAMPLES=OFF
 ```
 
 ```bash
-(echo "LIBRARY SDL3.dll"; echo "EXPORTS"; cat exports.txt) > SDL3.def
+cmake --build sdl-build && cp sdl-build/SDL3-static.lib libs/
 ```
 
-```bash
-llvm-dlltool -m i386:x86-64 -d SDL3.def -l SDL3.lib
-```
+`-GS-` keeps the compiler from calling the C runtime's stack-cookie check.
+A native Lilac program has no C runtime: it defines `memcpy`, `memset` and
+the few other symbols SDL leaves to the program itself, weakly, so SDL's
+own win.
 
-This exports everything, so you never touch it again. The `examples/sdl3`
-project keeps a hand-written `.def` with only what it calls, which is fine
-for a demo and tedious for an engine.
-
-At run time, the executable needs these next to it in `build/debug/`:
+At run time, a Debug executable needs Slang's DLLs next to it:
 
 | File | Size | Needed |
 | --- | --- | --- |
-| `SDL3.dll` | | always |
 | `slang.dll` | 160 KB | Debug |
 | `slang-compiler.dll` | 26.7 MB | Debug |
 | `slang-glslang.dll` | 6.3 MB | Debug |
@@ -99,79 +119,100 @@ At run time, the executable needs these next to it in `build/debug/`:
 
 Copying the whole `bin` folder of the Slang release is the easy way, and
 nothing in that folder ever reaches a player. The Release executable is
-about 730 KB and imports only `SDL3.dll` and two Windows system libraries.
+one file that imports only Windows' own libraries.
 
 ## First light
 
 Before any engine exists, prove that the toolchain, the device and the
-window all work. This is the whole program, and later chapters replace it.
+window all work. This is the whole program, and chapter 22 replaces it.
+
+It is written over `SDL`'s wrappers, the Lilac-flavoured layer over SDL's
+C functions. An SDL object is a value that releases itself when its last
+copy is dropped, and a call that can fail fails with an `SDL.Error`, which
+prints as SDL's own message. The rest of the engine calls SDL only this
+way, and only inside Waffle.
 
 ```lilac
 // file: src/main.lilac
-using Standard
-using Standard.C
 using Standard.Io
-using SDL.C
 
-/// A window, cleared by the GPU to one colour, for two seconds.
+/// A window, filled by the GPU with one colour, for two seconds.
 main: function () nothing {
-    if not SDL_Init(SDL_INIT_VIDEO) {
-        print_error($"SDL_Init failed: {SDL_GetError()}\n")
+    sdl: SDL.Sdl = SDL.Sdl.start() else -> error: SDL.Error {
+        print_error_line($"starting SDL: {error}")
+        return
+    }
+    video: SDL.VideoSystem = sdl.video() else -> error: SDL.Error {
+        print_error_line($"starting SDL's video: {error}")
+        return
+    }
+    events: SDL.EventSystem = sdl.events() else -> error: SDL.Error {
+        print_error_line($"starting SDL's events: {error}")
         return
     }
 
     // Saying which shader formats we can supply is how a backend is chosen.
-    props: SDL_PropertiesID = SDL_CreateProperties()
-    SDL_SetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_SHADERS_SPIRV_BOOLEAN, true)
-    SDL_SetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_SHADERS_MSL_BOOLEAN, true)
-    device: ref SDL_GPUDevice = ref SDL_CreateGPUDeviceWithProperties(props)
-    if @ptr_to_address(ref device as ref unknown) == 0x0 {
-        print_error($"no GPU device: {SDL_GetError()}\n")
+    formats: SDL.GPU.ShaderFormat = SDL.GPU.ShaderFormat.SPIRV.msl()
+    device: SDL.GPU.Device = SDL.GPU.Device.new(SDL.GPU.DeviceCreateInfo.new(formats)) else -> error: SDL.Error {
+        print_error_line($"no GPU device: {error}")
         return
     }
-    print_line($"driver: {SDL_GetGPUDeviceDriver(ref device)}")
+    print_line($"driver: {device.driver()}")
 
-    window: ref SDL_Window = ref SDL_CreateWindow(CString.literal("First light\x00"), 1536, 864, SDL_WindowFlags.ZERO)
-    if not SDL_ClaimWindowForGPUDevice(ref device, ref window) {
-        print_error($"no window for this device: {SDL_GetError()}\n")
+    window: SDL.Video.Window = SDL.Video.Window.new(video, SDL.Video.WindowSettings.new("First light", 1536, 864)) else -> error: SDL.Error {
+        print_error_line($"opening the window: {error}")
+        return
+    }
+    claimed: SDL.GPU.ClaimedWindow = SDL.GPU.ClaimedWindow.new(device, window) else -> error: SDL.Error {
+        print_error_line($"no window for this device: {error}")
         return
     }
 
-    // `SDL_Event` is a `tagless either`, a C union: build it from any member.
-    event: SDL_Event = SDL_Event.common(SDL_CommonEvent { type = 0, reserved = 0, timestamp = 0 })
-    start: Uint64 = SDL_GetTicks()
+    // One texel, cleared to purple by a render pass, then stretched over
+    // the window.
+    info: SDL.GPU.TextureCreateInfo = SDL.GPU.TextureCreateInfo.new(.Rgba8Unorm, SDL.GPU.TextureUsage.SAMPLER.color_target(), 1, 1)
+    colour: SDL.GPU.Texture = SDL.GPU.Texture.new(device, info) else -> error: SDL.Error {
+        print_error_line($"making a texture: {error}")
+        return
+    }
+
+    pump: SDL.Events.EventPump = SDL.Events.EventPump.new(events)
+    start: Uint64 = SDL.Time.ticks()
     frames: Int = 0
-    loop if SDL_GetTicks() - start < 2000 {
-        loop if SDL_PollEvent(ref event) {}
+    loop if SDL.Time.ticks() - start < 2000 {
+        loop if pump.poll() -> event: SDL.Events.Event {}
 
-        cmd: ref SDL_GPUCommandBuffer = ref SDL_AcquireGPUCommandBuffer(ref device)
-        // An array of one is zeroed, which is what C's `= {0}` gives.
-        slots: @array(CPointer[SDL_GPUTexture], 1) = @array(CPointer[SDL_GPUTexture], 1) {}
-        width: Uint32 = 0
-        height: Uint32 = 0
-        if SDL_WaitAndAcquireGPUSwapchainTexture(ref cmd, ref window, ref @array_at(ref slots, 0x0), ref width, ref height) {
-            swapchain: ref SDL_GPUTexture = ref @array_at(ref slots, 0x0).address
-            if @ptr_to_address(ref swapchain as ref unknown) != 0x0 {
-                targets: @array(SDL_GPUColorTargetInfo, 1) = @array(SDL_GPUColorTargetInfo, 1) {}
-                target: ref SDL_GPUColorTargetInfo = ref @array_at(ref targets, 0x0)
-                target.texture = ref swapchain
-                target.clear_color = SDL_FColor { r = 0.35, g = 0.20, b = 0.55, a = 1.0 }
-                target.load_op = SDL_GPU_LOADOP_CLEAR
-                target.store_op = SDL_GPU_STOREOP_STORE
-                SDL_EndGPURenderPass(ref SDL_BeginGPURenderPass(ref cmd, ref target, 1, @address_to_ptr(0x0) as ref SDL_GPUDepthStencilTargetInfo))
+        cmd: SDL.GPU.CommandBuffer = device.acquire_command_buffer() else -> error: SDL.Error {
+            print_error_line($"no command buffer: {error}")
+            return
+        }
+        purple: SDL.GPU.ColorTarget = SDL.GPU.ColorTarget.new(colour).cleared(SDL.GPU.Color.new(0.35, 0.20, 0.55, 1.0))
+        pass: SDL.GPU.RenderPass = cmd.begin_render_pass(SDL.GPU.RenderTargets.new().with_color(purple))
+        cmd.end_render_pass(pass)
+        // A block, so the swapchain texture, which borrows `cmd`, is gone
+        // before `cmd` is submitted.
+        if true {
+            screen: SDL.GPU.SwapchainTexture = cmd.acquire_swapchain_texture(claimed) else -> error: SDL.Error {
+                print_error_line($"acquiring the swapchain: {error}")
+                return
+            }
+            if screen.is_available() {
+                cmd.blit(SDL.GPU.Blit.new(colour.blit_region(), screen.blit_region()))
             }
         }
-        SDL_SubmitGPUCommandBuffer(ref cmd)
+        @move(cmd).submit() else -> error: SDL.Error {
+            print_error_line($"submitting: {error}")
+            return
+        }
         frames += 1
     }
     print_line($"{frames} frames")
-
-    SDL_ReleaseWindowFromGPUDevice(ref device, ref window)
-    SDL_DestroyWindow(ref window)
-    SDL_DestroyGPUDevice(ref device)
-    SDL_Quit()
 }
 ```
+
+Nothing is released by hand. The device, the window and SDL itself go when
+`main` returns, in the reverse of the order they were made, so SDL quits
+last.
 
 Build it and run it:
 
@@ -180,36 +221,44 @@ lilac build
 ```
 
 ```bash
-cp SDL3.dll build/debug/ && build/debug/engine
+cp slang*.dll build/debug/ && build/debug/Waffle
 ```
 
 You should see a purple window for two seconds and two lines of output. The
-first names the driver, which should be `vulkan` on Windows. If
-`SDL_CreateGPUDeviceWithProperties` fails, SDL's error says why, and it is
-nearly always an out-of-date graphics driver.
+first names the driver, which should be `vulkan` on Windows. If the device
+cannot be made, SDL's error says why, and it is nearly always an
+out-of-date graphics driver.
 
 ## How the code is arranged
 
-In Lilac a folder is one namespace, and the files in it merge. The engine
-uses that directly. Each layer below is a folder, and each layer only uses
-those above it in this list:
+In Lilac a folder is one namespace, and the files in it merge. Waffle uses
+that directly. The library is the namespace `Waffle`, with a namespace
+below it for each layer:
 
 | Folder | What it holds |
 | --- | --- |
-| `src/Gpu` | Vectors, and thin typed wrappers over SDL_GPU |
-| `src/Shaders` | Slang compilation, reflection, the `Program` object, hot reload, cooked shaders |
-| `src/Curves` | The curve book, skinning, SVG import |
-| `src/Render` | The frame: one file per pass, plus the objects that hold them together |
-| `src/World` | Chunks, background loading, procedural clutter |
-| `src/Audio` | SDL_mixer voices, filtered by the same distance field as the light |
-| `src/Engine` | The one object a game holds |
-| `src/*.lilac` | The game: for this guide, a test scene and two demos |
+| `src/Waffle` | What a game uses: textures, buffers, the frame, input, the engine object |
+| `src/Waffle/Math` | Vectors |
+| `src/Waffle/Shaders` | Slang compilation, reflection, slot plans, `ShaderParameters`, hot reload, cooked shaders |
+| `src/Waffle/Curves` | The curve book, skinning, SVG import |
+| `src/Waffle/Render` | The passes, one file each, and what holds them together |
+| `src/Waffle/World` | Chunks, background loading, procedural clutter |
+| `src/Waffle/Audio` | Sound through SDL_mixer, filtered by the same distance field as the light |
+| `demo/src` | The game: for this guide, a test scene and two demos |
 | `shaders/` | Slang source |
 
 A game composes these. The game calls the engine and the engine never calls
 the game, so the only way code flows upward is through two small interfaces
 you will meet later: a type is a *pass* by having a `run`, and a type is a
 *chunk source* by having a `load`.
+
+Which names a game may use is decided by `private`. A member in a type's
+`private { … }` block is reached from the type's own namespace and the
+namespaces below it, and a top-level `private { … }` item likewise. So
+`Waffle`'s private code reaches into every layer, and a game, outside
+`Waffle`, reaches none of it. Every SDL and Slang type the engine holds is
+behind such a block, and `tools/check_public.py` fails if a public
+declaration names one.
 
 ## How the guide's code stays honest
 
@@ -219,16 +268,18 @@ every line of it, with nothing left for you to fill in. The script
 [`extract.py`](extract.py) writes them out:
 
 ```bash
-python docs/graphics-engine/extract.py examples/engine
+python docs/graphics-engine/extract.py ../Waffle
 ```
 
 Give it a chapter number as a second argument to stop at the end of that
-chapter. The guide was checked this way: the project as of the end of every
-chapter passes `lilac check`, and the finished one builds, passes its tests
-and renders the pictures shown here.
+chapter. The guide was checked this way: the projects as of the end of
+every chapter pass `lilac check`, and the finished ones build, pass their
+tests and render the pictures shown here.
 
-The blocks without a `// file:` line are illustrations and are not part of
-the project.
+A few files are shown twice: once early, smaller, so that a chapter
+compiles before what the full file needs exists, and once in full, marked
+"replaces the earlier file". The blocks without a `// file:` line are
+illustrations and are not part of the project.
 
 So you can read this guide two ways. You can type it in, chapter by chapter,
 compiling as you go. Or you can extract it, run it, and use the chapters to

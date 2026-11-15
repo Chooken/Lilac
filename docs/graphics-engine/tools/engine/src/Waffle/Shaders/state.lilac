@@ -1,0 +1,125 @@
+using Standard
+using Standard.Collections
+
+/// How a graphics shader's colors meet what its targets hold, from the
+/// fragment entry's `[Blend("…")]`.
+BlendMode: either(Uint32) {
+    /// Replaces it, as without the attribute.
+    Opaque
+    /// Over it, by the new color's alpha.
+    Alpha
+    /// Added to it.
+    Additive
+    /// Over it, with the new color already multiplied by its alpha.
+    Premultiplied
+
+    private {
+        /// SDL's blend state, `None` for opaque.
+        blend_state: function (self: BlendMode) state: Optional[SDL.GPU.BlendState] {
+            state = .None
+            match self {
+                .Opaque => {}
+                .Alpha => state = .Some(SDL.GPU.BlendState.ALPHA)
+                .Additive => state = .Some(SDL.GPU.BlendState.ADDITIVE)
+                .Premultiplied => state = .Some(SDL.GPU.BlendState.PREMULTIPLIED)
+            }
+        }
+    }
+}
+
+private {
+    /// A graphics shader's fixed state, from its entry points' attributes. A
+    /// draw into a depth target tests and writes depth unless the fragment
+    /// entry says otherwise.
+    GraphicsState: structure {
+        blend: BlendMode
+        depth_test: SDL.GPU.CompareOp
+        depth_write: Bool
+        cull: SDL.GPU.CullMode
+        topology: SDL.GPU.PrimitiveType
+
+        /// Without attributes: opaque, depth tested `less` and written,
+        /// nothing culled, triangle lists.
+        DEFAULT: GraphicsState => GraphicsState {
+            blend = .Opaque
+            depth_test = .Less
+            depth_write = true
+            cull = .None
+            topology = .TriangleList
+        }
+    }
+}
+
+/// The attributes a vertex or fragment entry may carry, read into `state`.
+/// `problems` hears about a value it does not know.
+read_state_attribute: function (state: ref GraphicsState, stage: Stage, name: readonly String, value: readonly String, problems: ref Problems, shader: readonly String) nothing {
+    if name == "Blend" {
+        expect_stage(stage, .Fragment, name, ref problems, shader)
+        if value == "opaque" {
+            state.blend = .Opaque
+        } else if value == "alpha" {
+            state.blend = .Alpha
+        } else if value == "additive" {
+            state.blend = .Additive
+        } else if value == "premultiplied" {
+            state.blend = .Premultiplied
+        } else {
+            problems.add($"{shader}: [Blend(\"{value}\")]: the modes are opaque, alpha, additive and premultiplied")
+        }
+    } else if name == "DepthTest" {
+        expect_stage(stage, .Fragment, name, ref problems, shader)
+        if value == "never" {
+            state.depth_test = .Never
+        } else if value == "less" {
+            state.depth_test = .Less
+        } else if value == "equal" {
+            state.depth_test = .Equal
+        } else if value == "less_equal" {
+            state.depth_test = .LessOrEqual
+        } else if value == "greater" {
+            state.depth_test = .Greater
+        } else if value == "not_equal" {
+            state.depth_test = .NotEqual
+        } else if value == "greater_equal" {
+            state.depth_test = .GreaterOrEqual
+        } else if value == "always" {
+            state.depth_test = .Always
+        } else {
+            problems.add($"{shader}: [DepthTest(\"{value}\")]: the tests are never, less, equal, less_equal, greater, not_equal, greater_equal and always")
+        }
+    } else if name == "Cull" {
+        expect_stage(stage, .Vertex, name, ref problems, shader)
+        if value == "none" {
+            state.cull = .None
+        } else if value == "back" {
+            state.cull = .Back
+        } else if value == "front" {
+            state.cull = .Front
+        } else {
+            problems.add($"{shader}: [Cull(\"{value}\")]: the modes are none, back and front")
+        }
+    } else if name == "Topology" {
+        expect_stage(stage, .Vertex, name, ref problems, shader)
+        if value == "triangle_list" {
+            state.topology = .TriangleList
+        } else if value == "triangle_strip" {
+            state.topology = .TriangleStrip
+        } else if value == "line_list" {
+            state.topology = .LineList
+        } else if value == "line_strip" {
+            state.topology = .LineStrip
+        } else if value == "point_list" {
+            state.topology = .PointList
+        } else {
+            problems.add($"{shader}: [Topology(\"{value}\")]: the topologies are triangle_list, triangle_strip, line_list, line_strip and point_list")
+        }
+    }
+}
+
+private {
+    expect_stage: function (stage: Stage, wanted: Stage, name: readonly String, problems: ref Problems, shader: readonly String) nothing {
+        if stage != wanted {
+            problems.add($"{shader}: [{name}] belongs on the {wanted} entry point, not the {stage} one")
+        }
+    }
+}

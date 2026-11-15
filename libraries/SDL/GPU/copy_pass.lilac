@@ -1,0 +1,95 @@
+using Standard
+
+/// An open copy pass (`SDL_GPUCopyPass`): uploads from transfer buffers
+/// and downloads into them. `CommandBuffer.begin_copy_pass` gives one and
+/// `end_copy_pass` takes it back. It cannot be copied, and dropping one
+/// without ending it panics.
+///
+/// Transfer offsets are in bytes; texture data is tightly packed.
+///
+/// ```
+/// copy: CopyPass = cmd.begin_copy_pass()
+/// copy.upload_to_texture(transfer, 0, texture.region(), false)
+/// cmd.end_copy_pass(copy)
+/// ```
+CopyPass: structure {
+
+    private {
+        handle: ref C.SDL_GPUCopyPass
+
+        over: function (handle: ref C.SDL_GPUCopyPass) CopyPass => CopyPass { handle = ref handle }
+
+        /// Ends the pass for `CommandBuffer`, giving back its handle.
+        finish: function (self: CopyPass) handle: ref C.SDL_GPUCopyPass {
+            handle = ref self.handle
+            @discard(self)
+        }
+    }
+
+    /// Queues a copy of `destination.size` bytes from `source`, starting
+    /// at byte `offset`, into `destination` (`SDL_UploadToGPUBuffer`).
+    /// With `cycle`, a buffer the GPU still reads hands back fresh memory.
+    upload_to_buffer: function (self, source: readonly TransferBuffer, offset: Int, destination: readonly BufferRegion, cycle: Bool) nothing {
+        location: C.SDL_GPUTransferBufferLocation = location_in(source, offset)
+        region: C.SDL_GPUBufferRegion = destination.to_c()
+        C.SDL_UploadToGPUBuffer(ref self.handle, ref location, ref region, cycle)
+    }
+
+    /// Queues a copy of tightly packed texels from `source`, starting at
+    /// byte `offset`, into `destination` (`SDL_UploadToGPUTexture`).
+    upload_to_texture: function (self, source: readonly TransferBuffer, offset: Int, destination: readonly TextureRegion, cycle: Bool) nothing {
+        info: C.SDL_GPUTextureTransferInfo = transfer_in(source, offset)
+        region: C.SDL_GPUTextureRegion = destination.to_c()
+        C.SDL_UploadToGPUTexture(ref self.handle, ref info, ref region, cycle)
+    }
+
+    /// Queues a copy of `source` into `destination` from byte `offset` on
+    /// (`SDL_DownloadFromGPUBuffer`). Read it once the submit's fence has
+    /// signalled.
+    download_from_buffer: function (self, source: readonly BufferRegion, destination: readonly TransferBuffer, offset: Int) nothing {
+        region: C.SDL_GPUBufferRegion = source.to_c()
+        location: C.SDL_GPUTransferBufferLocation = location_in(destination, offset)
+        C.SDL_DownloadFromGPUBuffer(ref self.handle, ref region, ref location)
+    }
+
+    /// Queues a copy of `source`'s texels, tightly packed, into
+    /// `destination` from byte `offset` on (`SDL_DownloadFromGPUTexture`).
+    download_from_texture: function (self, source: readonly TextureRegion, destination: readonly TransferBuffer, offset: Int) nothing {
+        region: C.SDL_GPUTextureRegion = source.to_c()
+        info: C.SDL_GPUTextureTransferInfo = transfer_in(destination, offset)
+        C.SDL_DownloadFromGPUTexture(ref self.handle, ref region, ref info)
+    }
+
+    /// The `SDL_GPUCopyPass`, for a call to SDL itself: the escape hatch to
+    /// SDL's own API. It stays valid until the pass ends.
+    raw: function (self: readonly CopyPass) ref C.SDL_GPUCopyPass =>
+        ref self.handle as ref unknown as ref C.SDL_GPUCopyPass
+
+    @on_drop: function (self) nothing {
+        @panic("a copy pass was dropped without `CommandBuffer.end_copy_pass`")
+    }
+}
+
+private {
+    /// Byte `offset` of `buffer`; panics past its end.
+    location_in: function (buffer: readonly TransferBuffer, offset: Int) location: C.SDL_GPUTransferBufferLocation {
+        if offset < 0 or offset > buffer.get_size() {
+            @panic($"byte {offset} is outside a transfer buffer of {buffer.get_size()}")
+        }
+        location = C.SDL_GPUTransferBufferLocation {
+            transfer_buffer = ref buffer.raw()
+            offset = offset.to_uint32_wrapping()
+        }
+    }
+
+    /// Tightly packed texels from byte `offset` of `buffer`.
+    transfer_in: function (buffer: readonly TransferBuffer, offset: Int) info: C.SDL_GPUTextureTransferInfo {
+        location: C.SDL_GPUTransferBufferLocation = location_in(buffer, offset)
+        info = C.SDL_GPUTextureTransferInfo {
+            transfer_buffer = ref location.transfer_buffer
+            offset = location.offset
+            pixels_per_row = 0
+            rows_per_layer = 0
+        }
+    }
+}

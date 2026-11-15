@@ -1,0 +1,31 @@
+using Standard.C
+
+/// The base shape of a reflected resource (`SlangResourceShape` within
+/// `SLANG_RESOURCE_BASE_SHAPE_MASK`). Whether it is an array or
+/// multisampled is `Type.is_array_resource` and `is_multisample`.
+///
+/// `@tag` gives the C value; `@from_tag(ResourceShape, value)` reads one back.
+ResourceShape: either(CInt) {
+    /// `SLANG_RESOURCE_NONE`.
+    None = 0
+    /// `SLANG_TEXTURE_1D`.
+    Texture1D = 1
+    /// `SLANG_TEXTURE_2D`.
+    Texture2D = 2
+    /// `SLANG_TEXTURE_3D`.
+    Texture3D = 3
+    /// `SLANG_TEXTURE_CUBE`.
+    TextureCube = 4
+    /// `SLANG_TEXTURE_BUFFER`.
+    TextureBuffer = 5
+    /// `SLANG_STRUCTURED_BUFFER`.
+    StructuredBuffer = 6
+    /// `SLANG_BYTE_ADDRESS_BUFFER`.
+    ByteAddressBuffer = 7
+    /// `SLANG_RESOURCE_UNKNOWN`.
+    Unknown = 8
+    /// `SLANG_ACCELERATION_STRUCTURE`.
+    AccelerationStructure = 9
+    /// `SLANG_TEXTURE_SUBPASS`.
+    TextureSubpass = 10
+}

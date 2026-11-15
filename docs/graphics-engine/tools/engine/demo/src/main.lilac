@@ -1,0 +1,175 @@
+//# uses
+using Waffle.Math
+using Standard
+using Standard.C
+using Standard.Collections
+using Standard.Io
+using Standard.Os as Os
+using Waffle
+using Waffle.Shaders
+using Waffle.Curves
+using Waffle.Render
+using Waffle.World
+
+//# demo
+/// A game, as far as the engine is concerned: an object that owns its scene
+/// and asks the engine to show it.
+Demo: structure {
+    scene: SceneBuffers
+    lighting: Lighting
+    water: WaterBody
+
+    new: function (engine: ref Engine, painted: Bool) demo: Demo {
+        test: TestScene = build_test_scene()
+        print_line($"{test.instances.get_count()} instances, {test.occluder_count} occluders, {test.book.curves.get_count()} curves")
+        demo = Demo {
+            scene = SceneBuffers.create(engine.tools, test.book, test.instances, test.occluder_count, material_table(painted), test.skin, 2, test.characters)
+            lighting = Lighting.daytime(if painted then Style.PAINTED else Style.REALISTIC)
+            water = pond(painted)
+        }
+    }
+
+    /// Writes this frame's bone poses.
+    upload_bones: function (self, frame: ref Frame, time: Float32) nothing {
+        self.scene.bones.write(ref frame, pose_arm(time))
+    }
+
+    /// One frame of play.
+    play: function (self: ref Demo, engine: ref Engine) nothing {
+        time: Float32 = engine.seconds()
+        camera: Vector2 = Vector2.new(120.0 + time * 13.3, 20.0 + 30.0 * (time * 0.7).sin())
+        frame: Frame = engine.begin(ref self.scene)
+        self.upload_bones(ref frame, time)
+        engine.show(@move(frame), camera, time, self.lighting, self.water)
+    }
+
+    //# capture
+    /// Renders a view until the bounced light has settled, and saves it.
+    capture: function (self: ref Demo, engine: ref Engine, camera: Vector2, name: readonly String) nothing {
+        profiler: Profiler = Profiler.new(ITERATIONS)
+        view: View = View.at(camera, 1.0)
+        frame: Frame = engine.begin(ref self.scene)
+        self.upload_bones(ref frame, view.time)
+        i: Int = 0
+        loop if i < ITERATIONS {
+            engine.renderer.render(ref frame, view, self.lighting, self.water)
+            i += 1
+        }
+        back: Readback = frame.read_back(engine.renderer.picture())
+        print_line($"{name}: {profiler.finish(@move(frame)).fixed(2)} ms per frame")
+        back.wait().save($"{name}.bmp") else -> error: String {
+            @panic(error)
+        }
+    }
+
+    measure: function (self: ref Demo, engine: ref Engine, camera: Vector2) nothing {
+        Profiler.new(ITERATIONS).measure_passes(ref engine, View.at(camera, 1.0), self.lighting, self.water, ref self.scene)
+    }
+}
+
+ITERATIONS: Int => 24
+
+//# pond
+pond: function (painted: Bool) WaterBody => WaterBody {
+    left = 29.0
+    right = 251.0
+    level = 78.0
+    z_near = -40.0
+    z_far = 200.0
+    extinction = Vector4.new(0.030, 0.011, 0.008, 0.0)
+    scatter = Vector4.new(0.05, 0.16, 0.18, 0.0)
+    line = if painted then Vector4.new(0.62, 0.92, 0.88, 1.0) else Vector4.new(0.72, 0.80, 0.82, 1.0)
+}
+
+//# custom-pass
+/// A pass the engine has never heard of: it reads `color`, darkens the
+/// corners, and publishes the result as `color`.
+VignettePass: structure {
+    strength: Float32
+
+    private {
+        program: ShaderParameters
+        output: Texture
+    }
+
+    new: function (tools: Tools, strength: Float32) VignettePass => VignettePass {
+        strength = strength
+        program = tools.shader("Vignette")
+        output = tools.target(.Rgba16Float, FINAL_W, FINAL_H)
+    }
+
+    run: function (self, frame: ref Frame) nothing {
+        self.program.set[Vector2]("half_view", half_view())
+        self.program.set[Float32]("strength", self.strength)
+        frame.read(ref self.program, "color")
+        self.program.image("output", self.output)
+        frame.dispatch(ref self.program, self.output.get_width(), self.output.get_height(), 1)
+        frame.board.publish("color", self.output)
+    }
+}
+
+//# runs
+/// The three test views, in one style, on a fresh engine.
+render_style: function (low_power: Bool, scale: Int, painted: Bool, prefix: readonly String) nothing {
+    engine: Engine = Engine.start(EngineSettings { title = String.new("Lilac engine"), low_power = low_power, scale = scale, windowed = false })
+    print_line($"driver: {engine.driver()}, low power requested: {low_power}")
+    demo: Demo = Demo.new(ref engine, painted)
+    demo.capture(ref engine, Vector2.new(140.0, 0.0), $"{prefix}above")
+    demo.capture(ref engine, Vector2.new(140.0, 78.0), $"{prefix}waterline")
+    demo.capture(ref engine, Vector2.new(140.0, 130.0), $"{prefix}below")
+    demo.measure(ref engine, Vector2.new(140.0, 0.0))
+}
+
+/// Proves the passes are independent: take some away, add one in.
+render_variations: function () nothing {
+    engine: Engine = Engine.start(EngineSettings { title = String.new("Lilac engine"), low_power = false, scale = 1, windowed = false })
+    demo: Demo = Demo.new(ref engine, true)
+    camera: Vector2 = Vector2.new(140.0, 0.0)
+    engine.renderer.set_enabled("clouds", false)
+    demo.capture(ref engine, camera, "without_clouds")
+    engine.renderer.set_enabled("clouds", true)
+    engine.renderer.set_enabled("fog", false)
+    engine.renderer.set_enabled("water", false)
+    demo.capture(ref engine, camera, "without_fog_or_water")
+    engine.renderer.set_enabled("fog", true)
+    engine.renderer.set_enabled("water", true)
+    vignette: ref VignettePass = ref engine.renderer.add_before[VignettePass]("post", "vignette", VignettePass.new(engine.tools, 0.9))
+    vignette.strength = 1.4
+    demo.capture(ref engine, camera, "with_vignette")
+}
+
+/// A window, the camera drifting, for `seconds`.
+run_window: function (seconds: Float32) nothing {
+    engine: Engine = Engine.start(EngineSettings { title = String.new("Lilac engine"), low_power = false, scale = 1, windowed = true })
+    demo: Demo = Demo.new(ref engine, true)
+    frames: Int = 0
+    loop if engine.next_frame() and engine.seconds() < seconds {
+        if engine.input().was_pressed(.Escape) {
+            break
+        }
+        demo.play(ref engine)
+        frames += 1
+    }
+    print_line($"{frames} frames in {seconds} seconds")
+}
+
+//# main
+/// Native Windows passes no arguments, so a mode is an environment variable.
+has_variable: function (name: @byte_buffer) found: Bool {
+    buffer: @array(@bit8, 8) = @array(@bit8, 8) {}
+    found = Os.environment_variable(name, ref @array_at(ref buffer, 0x0), 0x8).is_some()
+}
+
+main: function () nothing {
+    if has_variable("ENGINE_OPEN_WORLD") {
+        run_open_world(true, has_variable("ENGINE_LOW_POWER"))
+    } else if has_variable("ENGINE_WINDOW") {
+        run_window(5.0)
+    } else {
+        render_style(false, 2, false, "")
+        render_style(false, 1, true, "painted_")
+        render_style(true, 2, false, "low_")
+        render_style(true, 1, true, "low_painted_")
+        render_variations()
+    }
+}

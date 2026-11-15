@@ -1,0 +1,146 @@
+//# uses
+using Waffle.Math
+using Standard
+using Standard.Collections
+using Standard.Heap
+using Waffle.Shaders
+using Standard.Testing
+
+//# pass
+/// One step of the frame, whatever its type: the object's address and its
+/// `run`, as `Standard.Heap.Allocator` is an allocator's address and its
+/// functions. A type is a pass by having
+///
+///     run: function (self, frame: ref Frame) nothing
+Pass: structure {
+    name: @byte_buffer
+    enabled: Bool
+
+    private {
+        target: ref unknown
+        runner: ref function (target: ref unknown, frame: ref Frame) nothing
+        destroyer: ref function (target: ref unknown) nothing
+    }
+
+    of[T]: function (name: @byte_buffer, target: ref T) pass: Pass {
+        pass = Pass {
+            name = name
+            enabled = true
+            target = ref target as ref unknown
+            runner = ref T.run as ref unknown as ref function (target: ref unknown, frame: ref Frame) nothing
+            destroyer = ref destroy_object[T] as ref unknown as ref function (target: ref unknown) nothing
+        }
+    }
+
+    run: function (self, frame: ref Frame) nothing {
+        self.runner(self.target, ref frame)
+    }
+
+    destroy: function (self) nothing {
+        self.destroyer(self.target)
+    }
+}
+
+destroy_object[T]: function (target: ref T) nothing {
+    get_default_allocator().destroy[T](ref target)
+}
+
+//# board
+/// Named values that later ones replace: what `Board` keeps its textures in.
+Published[T]: structure {
+    private {
+        names: List[String]
+        values: List[T]
+    }
+
+    new: function () Published[T] => Published[T] { names = List[String].new(), values = List[T].new() }
+
+    clear: function (self) nothing {
+        self.names.remove_range(Range.of(0, self.names.get_count()))
+        self.values.remove_range(Range.of(0, self.values.get_count()))
+    }
+
+    /// `value` is now what `name` means.
+    publish: function (self, name: @byte_buffer, value: T) nothing {
+        i: Int = 0
+        loop if i < self.names.get_count() {
+            if self.names.read(i) == name {
+                self.values.get(i) = value
+                return
+            }
+            i += 1
+        }
+        self.names.add(name)
+        self.values.add(value)
+    }
+
+    /// What `name` means now.
+    find: function (self: readonly Published[T], name: @byte_buffer) value: Optional[T] {
+        value = .None
+        i: Int = 0
+        loop if i < self.names.get_count() {
+            if self.names.read(i) == name {
+                value = .Some(self.values.read(i))
+                return
+            }
+            i += 1
+        }
+    }
+
+    /// The names published so far, each after a space.
+    list: function (self: readonly Published[T]) known: String {
+        known = String.new("")
+        i: Int = 0
+        loop if i < self.names.get_count() {
+            known.add($" {self.names.read(i)}")
+            i += 1
+        }
+    }
+}
+
+/// What the frame's passes hand each other, by name. A pass reads what
+/// earlier passes published and publishes what it made, and never names
+/// another pass, so any of them can be left out, replaced or added to.
+Board: structure {
+    /// The pass now running, for the error when it asks for too much.
+    running: @byte_buffer
+
+    private {
+        textures: Published[Texture]
+    }
+
+    new: function () Board => Board { running = "", textures = Published[Texture].new() }
+
+    clear: function (self) nothing {
+        self.textures.clear()
+    }
+
+    /// `texture` is now what `name` means, for the rest of the frame.
+    publish: function (self, name: @byte_buffer, texture: Texture) nothing {
+        self.textures.publish(name, texture)
+    }
+
+    /// What `name` means now. Asking for what nothing has published is a
+    /// mistake in how the passes are put together, and stops the program.
+    texture: function (self: readonly Board, name: @byte_buffer) found: Texture {
+        published: Optional[Texture] = self.textures.find(name)
+        texture: Texture = published.get() else {
+            @panic($"the `{self.running}` pass needs `{name}`, which no earlier pass has published. So far:{self.textures.list()}")
+        }
+        found = texture
+    }
+}
+
+//# tests
+test "the board hands back what was published last" {
+    board: Published[Int] = Published[Int].new()
+    board.publish("color", 1)
+    board.publish("other", 2)
+    board.publish("color", 2)
+    expect_equal[Int](board.find("color").unwrap_or(0), 2)
+    expect_equal[Int](board.find("other").unwrap_or(0), 2)
+    board.clear()
+    board.publish("color", 1)
+    expect_equal[Int](board.find("color").unwrap_or(0), 1)
+    expect(board.find("other").is_none())
+}

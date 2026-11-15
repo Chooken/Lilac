@@ -1,0 +1,55 @@
+using Standard
+using Standard.C
+
+private {
+    /// The one owner of an `SDL_GPUFence`.
+    FenceContainer: structure {
+        handle: ref C.SDL_GPUFence
+        device: Device
+
+        @on_drop: function (self) nothing {
+            C.SDL_ReleaseGPUFence(ref self.device.raw(), ref self.handle)
+        }
+    }
+}
+
+/// Signalled when the GPU has finished a submitted command buffer
+/// (`SDL_GPUFence`): `CommandBuffer.submit_with_fence` gives one. Wait on
+/// it before reading what that work downloaded. Copying one shares it.
+///
+/// ```
+/// fence: Fence = cmd.submit_with_fence() else -> error: Error { ... }
+/// fence.wait() else -> error: Error { ... }
+/// ```
+Fence: structure {
+
+    private {
+        container: Shared[FenceContainer]
+
+        over: function (handle: ref C.SDL_GPUFence, device: Device) Fence => Fence {
+            container = Shared[FenceContainer].new(FenceContainer {
+                handle = ref handle
+                device = device
+            })
+        }
+    }
+
+    /// Waits until the GPU has finished the work (`SDL_WaitForGPUFences`).
+    wait: function (self: readonly Fence) nothing else error: Error {
+        // A list of one fence, as SDL takes them.
+        fence: CPointer[C.SDL_GPUFence] = CPointer[C.SDL_GPUFence].new(ref self.raw())
+        if not C.SDL_WaitForGPUFences(ref self.container.read().device.raw(), true, ref fence, 1) {
+            error = Error.current()
+            fail
+        }
+    }
+
+    /// Whether the GPU has finished the work, without waiting
+    /// (`SDL_QueryGPUFence`).
+    is_signaled: function (self: readonly Fence) Bool => C.SDL_QueryGPUFence(ref self.container.read().device.raw(), ref self.raw())
+
+    /// The `SDL_GPUFence`, for a call to SDL itself: the escape hatch to
+    /// SDL's own API. It stays valid while this `Fence` lives.
+    raw: function (self: readonly Fence) ref C.SDL_GPUFence =>
+        ref self.container.read().handle as ref unknown as ref C.SDL_GPUFence
+}

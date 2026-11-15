@@ -1,0 +1,13 @@
+using Standard
+using Standard.C
+
+/// A mouse button.
+MouseButton: either(Uint8) {
+    Left = 1
+    Middle = 2
+    Right = 3
+    /// The first side button, often "back".
+    X1 = 4
+    /// The second side button, often "forward".
+    X2 = 5
+}

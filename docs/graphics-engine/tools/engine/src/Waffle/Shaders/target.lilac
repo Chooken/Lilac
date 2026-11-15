@@ -1,0 +1,110 @@
+using Standard
+using Standard.Collections
+
+/// What a shader is compiled to: SPIR-V for Vulkan, Metal Shading
+/// Language for Apple's GPUs. Every shader is compiled for both, so the
+/// cooked files run on either.
+ShaderTarget: either(Uint32) {
+    Spirv
+    Metal
+
+    private {
+        /// The SDL shader format of this target's code.
+        format: function (self: ShaderTarget) SDL.GPU.ShaderFormat =>
+            if self == .Metal then SDL.GPU.ShaderFormat.MSL else SDL.GPU.ShaderFormat.SPIRV
+    }
+
+    private {
+        /// What Slang compiles to.
+        slang_target: function (self: ShaderTarget) Slang.CompileTarget =>
+            if self == .Metal then Slang.CompileTarget.Metal else Slang.CompileTarget.Spirv
+    }
+
+    /// Slang's profile. SPIR-V 1.4 and later list every global a stage
+    /// reads in its `OpEntryPoint`, which says what each stage binds.
+    profile: function (self: ShaderTarget) @byte_buffer => if self == .Metal then "metal" else "spirv_1_5"
+
+    private {
+        /// The target a device runs: Metal where it takes MSL, else SPIR-V.
+        of_device: function (device: readonly SDL.GPU.Device) ShaderTarget =>
+            if device.shader_formats().contains(SDL.GPU.ShaderFormat.MSL) then ShaderTarget.Metal else ShaderTarget.Spirv
+    }
+
+    @format: function (self: readonly ShaderTarget, out: ref Formatter) nothing {
+        match self {
+            .Spirv => out.write("SPIR-V")
+            .Metal => out.write("Metal")
+        }
+    }
+}
+
+/// One entry point's code for one target, and the counts SDL is told.
+StageCode: structure {
+    stage: Stage
+    /// The name SDL is given: SPIR-V's is always `main`.
+    entry: String
+    code: List[Byte]
+    /// Sampled textures.
+    samplers: Int
+    /// Read-only storage buffers.
+    storage_buffers: Int
+    /// A compute shader's written textures.
+    images: Int
+    /// A compute shader's written storage buffers.
+    writes: Int
+    uniform_buffers: Int
+    /// A compute shader's thread group size.
+    threads: ThreadCount
+}
+
+/// A compute shader's threads per group, per axis.
+ThreadCount: structure {
+    x: Int
+    y: Int
+    z: Int
+
+    /// The group of one thread, which a graphics stage has.
+    ONE: ThreadCount => ThreadCount { x = 1, y = 1, z = 1 }
+
+    /// The groups that cover `size` threads along each axis.
+    groups_for: function (self: readonly ThreadCount, width: Int, height: Int, depth: Int) groups: ThreadCount {
+        groups = ThreadCount {
+            x = (width + self.x - 1) / self.x
+            y = (height + self.y - 1) / self.y
+            z = (depth + self.z - 1) / self.z
+        }
+    }
+}
+
+/// A shader compiled for one target: its stages' code, its layout and its
+/// graphics state.
+TargetCode: structure {
+    target: ShaderTarget
+    stages: List[StageCode]
+    layout: ShaderLayout
+    state: GraphicsState
+
+    /// Whether it is a compute shader (one stage) or a graphics one (two).
+    is_compute: function (self: readonly TargetCode) Bool => self.stages.read(0).stage == .Compute
+}
+
+/// One file's compile: the shader for every target, and the files the
+/// compile read, which hot reload watches.
+CompiledShader: structure {
+    name: String
+    targets: List[TargetCode]
+    dependencies: List[String]
+
+    /// The code for `target`; panics when it was not compiled for it.
+    for_target: function (self: readonly CompiledShader, target: ShaderTarget) code: readonly TargetCode {
+        i: Int = 0
+        loop if i < self.targets.get_count() {
+            if self.targets.read(i).target == target {
+                code = ref self.targets.read(i)
+                return
+            }
+            i += 1
+        }
+        @panic($"{self.name} has no {target} code: cook the shaders again")
+    }
+}

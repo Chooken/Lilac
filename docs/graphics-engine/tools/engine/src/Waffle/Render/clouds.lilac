@@ -1,0 +1,86 @@
+//# uses
+using Waffle.Math
+using Standard
+using Waffle.Shaders
+
+//# settings
+/// One deck of cloud: a slab of noise, far behind the world.
+CloudSettings: structure {
+    z_near: Float32
+    z_far: Float32
+    /// World y of the deck's centre, and half its thickness.
+    deck_y: Float32
+    deck_half: Float32
+    /// 0: clear, 1: overcast.
+    coverage: Float32
+    /// Noise repeats per world pixel.
+    feature: Float32
+    /// Extinction per world pixel at full density.
+    sigma: Float32
+
+    DEFAULT: CloudSettings => CloudSettings {
+        z_near = 2200.0
+        z_far = 2900.0
+        deck_y = -380.0
+        deck_half = 300.0
+        coverage = 0.5
+        feature = 0.0013
+        sigma = 0.022
+    }
+}
+
+//# pass
+NOISE_SIZE: Int => 128
+
+/// A real volume of cloud over `background`, which it replaces. In a
+/// painted `Style` its light and its opacity come in steps.
+CloudsPass: structure {
+    settings: CloudSettings
+
+    private {
+        program: ShaderParameters
+        noise: Texture
+        output: Texture
+    }
+
+    new: function (tools: Tools, settings: CloudSettings) pass: CloudsPass {
+        pass = CloudsPass {
+            settings = settings
+            program = tools.shader("Clouds")
+            noise = tools.texture(.Volume, .Rgba8Unorm, SDL.GPU.TextureUsage.SAMPLER.compute_write(), NOISE_SIZE, NOISE_SIZE, NOISE_SIZE)
+            output = tools.target(.Rgba16Float, FINAL_W, FINAL_H)
+        }
+        setup: Recorder = tools.record()
+        bake: ShaderParameters = tools.shader("CloudNoise")
+        bake.set[Int32]("size", to_i32(NOISE_SIZE))
+        bake.image("output", pass.noise)
+        bake.record_dispatch(ref setup, NOISE_SIZE, NOISE_SIZE, NOISE_SIZE)
+        @move(setup).finish()
+    }
+
+    run: function (self, frame: ref Frame) nothing {
+        style: Style = frame.lighting.style
+        sky: Vector4 = frame.lighting.sky
+        frame.bind_camera(ref self.program)
+        self.program.set[Float32]("z_near", self.settings.z_near)
+        self.program.set[Float32]("z_far", self.settings.z_far)
+        self.program.set[Float32]("deck_y", self.settings.deck_y)
+        self.program.set[Float32]("deck_half", self.settings.deck_half)
+        self.program.set[Float32]("coverage", self.settings.coverage)
+        self.program.set[Float32]("feature", self.settings.feature)
+        self.program.set[Float32]("sigma", self.settings.sigma)
+        self.program.set[Float32]("time", frame.view.time)
+        self.program.set[Float32]("bands_per_stop", style.cloud_bands)
+        self.program.set[Float32]("layers", style.cloud_layers)
+        self.program.set[Vector4]("shadow_tint", style.cloud_shadow)
+        self.program.set[Vector4]("light_tint", style.cloud_light)
+        self.program.set[Vector4]("sun_direction", frame.lighting.sun_direction)
+        self.program.set[Vector4]("sun_color", frame.lighting.sun_color)
+        self.program.set[Vector4]("ambient", Vector4.new(sky.x * 0.4, sky.y * 0.4, sky.z * 0.4, 1.0))
+        frame.read(ref self.program, "background")
+        self.program.texture("noise", self.noise)
+        self.program.image("output", self.output)
+        frame.dispatch(ref self.program, self.output.get_width(), self.output.get_height(), 1)
+        frame.board.publish("background", self.output)
+    }
+}

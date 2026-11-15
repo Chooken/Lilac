@@ -1,0 +1,13 @@
+using Standard.C
+
+/// Which triangles a draw skips (`SDL_GPUCullMode`).
+///
+/// `@tag` gives the C value; `@from_tag(CullMode, value)` reads one back.
+CullMode: either(CInt) {
+    /// None.
+    None = 0
+    /// Those facing the camera.
+    Front = 1
+    /// Those facing away.
+    Back = 2
+}

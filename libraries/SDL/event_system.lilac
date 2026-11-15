@@ -1,0 +1,9 @@
+using Standard
+
+/// SDL's event subsystem, started by `Sdl.events`. `Events.EventPump`
+/// reads the queue through one.
+EventSystem: structure {
+    private {
+        container: Shared[SubsystemContainer]
+    }
+}

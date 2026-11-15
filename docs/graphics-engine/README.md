@@ -1,7 +1,8 @@
 # A realistic 2D engine in Lilac
 
-This guide builds a complete rendering engine for low-resolution (384×216) realistic
-sidescrollers, in Lilac, on SDL3. The aim is to take what 3D renderers have learned
+This guide builds Waffle, a complete rendering engine for low-resolution (384×216)
+realistic sidescrollers, in Lilac, on SDL3. Waffle is a library: a game mounts it and
+never sees SDL, Slang or a command buffer. The aim is to take what 3D renderers have learned
 about light and apply it to a 2D world drawn from curves.
 
 ![The realistic style](images/above.png)
@@ -45,7 +46,7 @@ A few of your ideas were better done another way, and I changed them:
 
 | You asked for | Status | Chapter |
 | --- | --- | --- |
-| Painless shaders from reflection | Done, with `glUniform`-style `set("name", value)`, hot reload, and Release builds without Slang | [3](03-painless-shaders.md), [4](04-shader-library.md) |
+| Painless shaders from reflection | Done: one file per shader, bindings worked out for every backend, `glUniform`-style `set_float("name", value)`, hot reload, and Release builds without Slang | [3](03-painless-shaders.md), [4](04-shader-library.md) |
 | Curve rendering (Slug) | Done | [5](05-curves.md) |
 | Customizable, baked normals | Done | [6](06-normals.md) |
 | Skeletal animation | Done | [7](07-skinning.md) |
@@ -69,17 +70,20 @@ special case for this.*
 
 ## How the engine is put together
 
-The engine is a stack of folders, and each uses only those above it.
+The library is the namespace `Waffle`, with a namespace below it for each layer.
 
 ```text
-Gpu       vectors, buffers, textures, uploads
-Shaders   Slang, reflection, Program, hot reload, cooked files
-Curves    the shape book, skinning, SVG
-Render    one file per pass, and the Renderer that lists them
-World     chunks, streaming, clutter
-Audio     voices, filtered by the world's distance field
-Engine    the one object a game holds
+Waffle           textures, buffers, the frame, input, the one object a game holds
+Waffle.Math      vectors
+Waffle.Shaders   Slang, reflection, slot plans, ShaderParameters, hot reload, cooked files
+Waffle.Curves    the shape book, skinning, SVG
+Waffle.Render    one file per pass, and the Renderer that lists them
+Waffle.World     chunks, streaming, clutter
+Waffle.Audio     voices, filtered by the world's distance field
 ```
+
+Every SDL and Slang type is behind a `private` block, so the game in chapter 22 names
+neither, and a script checks that the library's public declarations never do.
 
 The game calls the engine, and the engine never calls the game. Passes are independent
 objects, which talk through a board of named textures, so any of them can be removed,
@@ -92,7 +96,9 @@ g-buffer -> light field -> sky -> clouds -> shade -> fog -> water -> post -> win
 
 ## What it costs
 
-Release builds, whole frame:
+Release builds, whole frame, as measured on the guide's first version of the engine.
+Waffle renders the same pictures, byte for byte, with the same passes, and has not been
+timed on the integrated GPU itself:
 
 | | RTX 4070 SUPER | AMD integrated |
 | --- | --- | --- |
@@ -107,7 +113,8 @@ lists how to reduce it.
 I assumed a Steam Deck as the target. It should have around three times this GPU's
 compute, but that's an estimate, and nothing in this guide was measured on one.
 
-The 730 KB Release executable imports only `SDL3.dll` and two Windows system libraries.
+The Release executable is one file, with SDL linked in, that imports only Windows' own
+libraries.
 
 ## Decisions I made for you
 
@@ -138,8 +145,8 @@ Be aware of these before you rely on them:
   input.
 - **The open-world flight was headless and fed by a generator**, not cooked files from disk.
 - **There's no low-detail fallback** for a chunk that's late.
-- The windowed mode ran for 1,490 frames with no errors, but its output wasn't inspected
-  by eye. The pictures in this guide come from the headless path, which uses the same
+- The windowed mode ran for about 1,500 frames in five seconds in Release with no
+  errors, and Escape quits it, but its output wasn't inspected by eye. The pictures in this guide come from the headless path, which uses the same
   frame.
 - Holographic Radiance Cascades were considered from the paper's abstract only.
 
@@ -147,16 +154,16 @@ Be aware of these before you rely on them:
 
 All of the engine's code is here, every line, interleaved with the explanation of why it
 is that way. You can [extract](01-setup.md#how-the-guides-code-stays-honest) it instead
-of typing it. The project as of the end of every chapter passes `lilac check`, and the
-finished one builds, passes 23 tests and renders the pictures shown here, which is how
+of typing it. The projects as of the end of every chapter pass `lilac check`, and the
+finished one builds, passes 30 tests and renders the pictures shown here, which is how
 this guide was checked.
 
 **Foundations**
 
 1. [Setting up](01-setup.md)
-2. [A thin layer over SDL_GPU](02-gpu-layer.md)
+2. [The GPU layer](02-gpu-layer.md)
 3. [Painless shaders](03-painless-shaders.md)
-4. [Hot reload and shipping without a compiler](04-shader-library.md)
+4. [Loading, setting and running shaders](04-shader-library.md)
 
 **Shapes**
 
@@ -173,7 +180,7 @@ this guide was checked.
 12. [Sky, clouds and fog](12-sky-clouds-fog.md)
 13. [Parallax as a first-class citizen](13-parallax.md)
 14. [Water](14-water.md)
-15. [From light to pixels](15-post-and-present.md)
+15. [From light to pixels, and the engine object](15-post-and-present.md)
 16. [The look: from photograph to painting](16-the-look.md)
 
 **The world**
@@ -186,7 +193,7 @@ this guide was checked.
 **Bringing it together**
 
 21. [Measuring and debugging](21-debugging.md)
-22. [The engine object, and a game](22-engine-and-game.md)
+22. [A game](22-engine-and-game.md)
 23. [Where to go from here](23-roadmap.md)
 
 [Appendix: sources and credit](appendix-sources.md)

@@ -1,0 +1,73 @@
+using Standard
+using Standard.Collections
+/// `count` `T`s on the GPU, over `SDL.GPU.Buffer`. Copying one shares
+/// the GPU buffer.
+Buffer[T]: structure {
+
+    private {
+        buffer: SDL.GPU.Buffer
+        count: Int
+    }
+
+    private {
+        /// Room for `count` `T`s, used as `usage` says.
+        new: function (
+            device: SDL.GPU.Device,
+            count: Int,
+            usage: SDL.GPU.BufferUsage
+        ) buffer: Buffer[T] else error: SDL.Error {
+            info: SDL.GPU.BufferCreateInfo = SDL.GPU.BufferCreateInfo.new(usage, @size_of(T) * count)
+            made: SDL.GPU.Buffer = SDL.GPU.Buffer.new(device, info) else -> failed: SDL.Error {
+                error = failed
+                fail
+            }
+            buffer = Buffer[T] { buffer = made, count = count }
+        }
+    }
+
+    /// Replaces its first `values.get_count()` elements, as `frame`'s next
+    /// step: draws and dispatches recorded after it see the new values.
+    write: function (self: readonly Buffer[T], frame: ref Frame, values: readonly List[T]) nothing {
+        frame.write[T](self, 0, values.get_unsafe_slice())
+    }
+
+    /// How many `T`s it holds.
+    get_count: function (self: readonly Buffer[T]) Int => self.count
+
+    private {
+        /// The whole buffer, as a copy names it.
+        region: function (self: readonly Buffer[T]) region: SDL.GPU.BufferRegion {
+            region = self.buffer.region()
+        }
+    }
+
+    private {
+        /// The `T`s of `range` (element indices); panics outside the buffer.
+        region_range: function (self: readonly Buffer[T], range: Range) region: SDL.GPU.BufferRegion {
+            size: Int = @size_of(T)
+            region = self.buffer.region_of(Range.of(range.min() * size, range.max() * size))
+        }
+    }
+
+    private {
+        /// The `SDL.GPU.Buffer` under it.
+        gpu: function (self: readonly Buffer[T]) readonly SDL.GPU.Buffer => ref self.buffer
+    }
+}
+
+private {
+    /// A buffer of `count` `T`s; panics when the device cannot make it.
+    storage[T]: function (tools: readonly Tools, count: Int, usage: SDL.GPU.BufferUsage) buffer: Buffer[T] {
+        made: Buffer[T] = Buffer[T].new(tools.device, count, usage) else -> error: SDL.Error {
+            @panic($"making a buffer of {count} elements: {error}")
+        }
+        buffer = made
+    }
+
+    /// Uploads `items` to a new buffer.
+    upload[T]: function (tools: readonly Tools, copy: ref SDL.GPU.CopyPass, uploader: ref Uploader, items: readonly List[T], usage: SDL.GPU.BufferUsage) buffer: Buffer[T] {
+        buffer = storage[T](tools, items.get_count(), usage)
+        offset: Int = uploader.add[T](items.get_unsafe_slice())
+        uploader.to_buffer[T](ref copy, offset, buffer)
+    }
+}

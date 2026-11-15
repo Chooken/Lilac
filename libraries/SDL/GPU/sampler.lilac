@@ -1,0 +1,48 @@
+using Standard
+using Standard.C
+
+private {
+    /// The one owner of an `SDL_GPUSampler`.
+    SamplerContainer: structure {
+        handle: ref C.SDL_GPUSampler
+        device: Device
+
+        @on_drop: function (self) nothing {
+            C.SDL_ReleaseGPUSampler(ref self.device.raw(), ref self.handle)
+        }
+    }
+}
+
+/// How a shader reads a texture (`SDL_GPUSampler`): bound beside it.
+/// Copying one shares it; it keeps its `Device` alive.
+///
+/// ```
+/// sampler: Sampler = Sampler.new(device, SamplerCreateInfo.new().with_filter(.Linear)) else -> error: Error { ... }
+/// ```
+Sampler: structure {
+
+    private {
+        container: Shared[SamplerContainer]
+    }
+
+    /// A sampler made from `device` as `info` asks (`SDL_CreateGPUSampler`).
+    new: function (device: Device, info: SamplerCreateInfo) sampler: Sampler else error: Error {
+        c_info: C.SDL_GPUSamplerCreateInfo = info.to_c()
+        handle: CPointer[C.SDL_GPUSampler] = CPointer[C.SDL_GPUSampler].new(ref C.SDL_CreateGPUSampler(ref device.raw(), ref c_info))
+        if handle.is_null() {
+            error = Error.current()
+            fail
+        }
+        sampler = Sampler {
+            container = Shared[SamplerContainer].new(SamplerContainer {
+                handle = ref handle.address
+                device = device
+            })
+        }
+    }
+
+    /// The `SDL_GPUSampler`, for a call to SDL itself: the escape hatch to
+    /// SDL's own API. It stays valid while this `Sampler` lives.
+    raw: function (self: readonly Sampler) ref C.SDL_GPUSampler =>
+        ref self.container.read().handle as ref unknown as ref C.SDL_GPUSampler
+}

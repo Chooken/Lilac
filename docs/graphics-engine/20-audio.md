@@ -15,11 +15,13 @@ So the audio design is modest, and borrows that data:
 | Under the water, everything is muffled | Clamp every filter's cutoff |
 | Places have ambience | Looping beds, crossfaded when the region changes |
 
-Voices come from SDL_mixer 3, whose bindings are in `libraries/SDL/Mixer`, so there's no
-need for a mixer of our own.
+Voices come from SDL_mixer 3, through the `SDL.Mixer` wrappers in
+`libraries/SDL/Mixer` (`Mixer`, `Sound`, `Track`, `Group`), so there's no need
+for a mixer of our own. As everywhere in Waffle, a game never sees them: it
+names sounds by a string and positions by the world's coordinates.
 
 > **This module has been compiled and its logic unit-tested, but it hasn't yet been run
-> against SDL_mixer.** There was no `SDL3_mixer.dll` on the machine this was written on.
+> against SDL_mixer.** SDL_mixer was not built for the machine this was written on.
 > Expect to spend a little time here the first time you link it.
 
 ## The sound field
@@ -28,30 +30,28 @@ Sound reads a copy of the distance field in main memory. A few frames old is fin
 ears.
 
 ```lilac
-// file: src/Audio/audio.lilac
+// file: src/Waffle/Audio/audio.lilac
+using Waffle.Math
 using Standard
 using Standard.C
 using Standard.Collections
 using Standard.Testing
 using Standard.Sync as Sync
-using SDL.C
-using SDL.Mixer.C
-using Gpu
 
 /// How sound travels: a copy, in main memory, of the distance field the
 /// light already built. A few frames old is fine for ears.
 SoundField: structure {
     width: Int
     height: Int
-    origin: Vec2
+    origin: Vector2
     /// World units from each cell to the nearest solid; 0 inside one.
     distance: List[Float32]
 
-    empty: function () SoundField => SoundField { width = 0, height = 0, origin = Vec2.of(0.0, 0.0), distance = List[Float32].new() }
+    empty: function () SoundField => SoundField { width = 0, height = 0, origin = Vector2.new(0.0, 0.0), distance = List[Float32].new() }
 
     /// Takes a copy of the light's distance field: `width` by `height` values
     /// from `first`, read back from the texture the board calls `sdf`.
-    read_from: function (self, first: ref Float32, width: Int, height: Int, origin: Vec2) nothing {
+    read_from: function (self, first: ref Float32, width: Int, height: Int, origin: Vector2) nothing {
         self.width = width
         self.height = height
         self.origin = origin
@@ -65,7 +65,7 @@ SoundField: structure {
     }
 
     /// Whether a world position is inside something; off the field is open.
-    is_solid: function (self: readonly SoundField, p: Vec2) solid: Bool {
+    is_solid: function (self: readonly SoundField, p: Vector2) solid: Bool {
         solid = false
         x: Int = (p.x - self.origin.x).floor().to_int_truncated()
         y: Int = (p.y - self.origin.y).floor().to_int_truncated()
@@ -76,8 +76,8 @@ SoundField: structure {
 
     /// How muffled a sound at `b` is at `a`, 0 to 1: every 4 units of solid
     /// the straight line crosses takes away more.
-    occlusion: function (self: readonly SoundField, a: Vec2, b: Vec2) amount: Float32 {
-        delta: Vec2 = b - a
+    occlusion: function (self: readonly SoundField, a: Vector2, b: Vector2) amount: Float32 {
+        delta: Vector2 = b - a
         length: Float32 = delta.length()
         steps: Int = (length / 4.0).ceil().to_int_truncated().max(1)
         inside: Int = 0
@@ -93,14 +93,14 @@ SoundField: structure {
 
     /// How closed in `at` is, 0 to 1: the share of 16 directions that meet
     /// something within 200 units. A cave rings; a plain does not.
-    enclosure: function (self: readonly SoundField, at: Vec2) amount: Float32 {
+    enclosure: function (self: readonly SoundField, at: Vector2) amount: Float32 {
         hits: Int = 0
         d: Int = 0
         loop if d < 16 {
             angle: Float32 = to_f32(d) * 0.392699
             r: Float32 = 8.0
             loop if r < 200.0 {
-                if self.is_solid(at + Vec2.of(angle.cos() * r, angle.sin() * r)) {
+                if self.is_solid(at + Vector2.new(angle.cos() * r, angle.sin() * r)) {
                     hits += 1
                     break
                 }
@@ -122,11 +122,13 @@ The audio thread is a hard real-time context. The callback can't allocate, can't
 lock, and can't panic, or the sound will glitch. The game thread communicates with it
 through an atomic integer, the fraction times 65536, because atomics are integers.
 
-`filter_voice` is `export`ed, so its address is a C function pointer, the form SDL_mixer
-wants.
+`filter_voice` is an ordinary Lilac function. `SDL.Mixer`'s `set_filter` takes it as
+a function value (`ref filter_voice`) with a pointer to the voice's filter, and calls it
+from the audio thread through one `export`ed trampoline of its own, the C function
+pointer SDL_mixer wants.
 
 ```lilac
-// file: src/Audio/audio.lilac
+// file: src/Waffle/Audio/audio.lilac
 /// The share of the difference a one-pole low-pass closes each sample, as
 /// 1/65536ths, so that it crosses threads in an atomic.
 one_pole: function (cutoff_hz: Float32, rate: Float32) step: Int =>
@@ -142,15 +144,13 @@ VoiceFilter: structure {
 
 /// Runs on the audio thread: no allocating, no locks, nothing that can
 /// panic. SDL_mixer calls it with interleaved floats.
-filter_voice: export function (userdata: ref unknown, track: ref MIX_Track, spec: ref SDL_AudioSpec, pcm: ref CFloat, samples: CInt) nothing {
-    filter: ref VoiceFilter = userdata as ref VoiceFilter
-    channels: Int = (spec.channels as Int).max(1)
+filter_voice: function (state: ref unknown, samples: UnsafeSlice[Float32], channels: Int) nothing {
+    filter: ref VoiceFilter = state as ref VoiceFilter
     amount: Float32 = to_f32(filter.step.get()) / 65536.0
-    total: Int = samples as Int
+    total: Int = samples.get_count()
     i: Int = 0
     loop if i < total {
-        at: ref unknown = @ptr_add(ref pcm as ref unknown, (i * 4).to_uint_wrapping() as @bit_native)
-        sample: ref CFloat = at as ref CFloat
+        sample: ref Float32 = ref samples.get(i)
         if channels >= 2 and i % 2 == 1 as Int {
             filter.right += (sample - filter.right) * amount
             sample = filter.right
@@ -169,7 +169,7 @@ One feedback delay of about a quarter of a second is the cheapest reverb there i
 runs once, on the mix of all the sound effects.
 
 ```lilac
-// file: src/Audio/audio.lilac
+// file: src/Waffle/Audio/audio.lilac
 ECHO_FRAMES: Int => 11025
 
 /// One feedback delay on the sound-effects bus: the cheap reverb a cave
@@ -180,13 +180,22 @@ Echo: structure {
     left: @array(Float32, 11025)
     right: @array(Float32, 11025)
 
-    /// Mixes the delayed signal in and feeds the result back.
-    run: function (self, pcm: ref CFloat, samples: Int) nothing {
+    /// No echo yet: the delay lines hold silence, which is 0.0.
+    new: function () Echo => Echo {
+        level = Sync.AtomicInt.new(0)
+        write_at = 0
+        left = @array(Float32, 11025) {}
+        right = @array(Float32, 11025) {}
+    }
+
+    /// Mixes the delayed signal in and feeds the result back, over
+    /// interleaved stereo samples.
+    run: function (self, samples: UnsafeSlice[Float32]) nothing {
         amount: Float32 = to_f32(self.level.get()) / 65536.0
         i: Int = 0
-        loop if i + 1 < samples {
-            l: ref CFloat = @ptr_add(ref pcm as ref unknown, (i * 4).to_uint_wrapping() as @bit_native) as ref CFloat
-            r: ref CFloat = @ptr_add(ref pcm as ref unknown, ((i + 1) * 4).to_uint_wrapping() as @bit_native) as ref CFloat
+        loop if i + 1 < samples.get_count() {
+            l: ref Float32 = ref samples.get(i)
+            r: ref Float32 = ref samples.get(i + 1)
             at: @bit_native = self.write_at.to_uint_wrapping() as @bit_native
             old_l: Float32 = @array_at(ref self.left, at)
             old_r: Float32 = @array_at(ref self.right, at)
@@ -200,10 +209,10 @@ Echo: structure {
     }
 }
 
-echo_group: export function (userdata: ref unknown, group: ref MIX_Group, spec: ref SDL_AudioSpec, pcm: ref CFloat, samples: CInt) nothing {
-    if (spec.channels as Int) == 2 as Int {
-        echo: ref Echo = userdata as ref Echo
-        echo.run(ref pcm, samples as Int)
+echo_group: function (state: ref unknown, samples: UnsafeSlice[Float32], channels: Int) nothing {
+    if channels == 2 as Int {
+        echo: ref Echo = state as ref Echo
+        echo.run(samples)
     }
 }
 ```
@@ -215,89 +224,109 @@ audio thread holds pointers to their filters. That's why `reserve` is called bef
 loop that fills the list: a `List` that grew would move its elements.
 
 ```lilac
-// file: src/Audio/audio.lilac
+// file: src/Waffle/Audio/audio.lilac
 VOICES: Int => 32
 
-/// One sound playing in the world.
-Voice: structure {
-    track: ref MIX_Track
-    position: Vec2
-    gain: Float32
-    filter: VoiceFilter
+private {
+    /// One sound playing in the world.
+    Voice: structure {
+        track: SDL.Mixer.Track
+        position: Vector2
+        gain: Float32
+        filter: VoiceFilter
+    }
 }
 
-BankEntry: structure {
-    hash: Uint32
-    audio: ref MIX_Audio
+private {
+    BankEntry: structure {
+        name: String
+        sound: SDL.Mixer.Sound
+    }
 }
 
-/// A looping sound for a place: wind on the hills, drips in a cave.
-Bed: structure {
-    hash: Uint32
-    track: ref MIX_Track
-    gain: Float32
-    target: Float32
+private {
+    /// A looping sound for a place: wind on the hills, drips in a cave.
+    Bed: structure {
+        name: String
+        track: SDL.Mixer.Track
+        gain: Float32
+        target: Float32
+    }
 }
 ```
 
 ```lilac
-// file: src/Audio/audio.lilac
+// file: src/Waffle/Audio/audio.lilac
 /// Everything the game hears. Sounds are named, positions are world
 /// positions, and the world's own shape decides how they sound.
 AudioEngine: structure {
     private {
-        mixer: ref MIX_Mixer
-        effects: ref MIX_Group
+        mixer: SDL.Mixer.Mixer
+        effects: SDL.Mixer.Group
         voices: List[Voice]
         bank: List[BankEntry]
         beds: List[Bed]
         echo: ref Echo
         rate: Float32
         next_voice: Int
-        listener: Vec2
+        listener: Vector2
         underwater: Bool
     }
 ```
 
 ```lilac
-// file: src/Audio/audio.lilac
+// file: src/Waffle/Audio/audio.lilac
     /// Opens the default device. The voices never move again, because the
     /// audio thread holds their filters' addresses.
-    start: function () engine: AudioEngine {
-        if not SDL_InitSubSystem(SDL_INIT_AUDIO) or not MIX_Init() {
-            die("MIX_Init")
+    start: function (game: readonly Engine) engine: AudioEngine {
+        audio: SDL.AudioSystem = game.sdl.audio() else -> error: SDL.Error {
+            @panic($"starting SDL's audio: {error}")
         }
-        mixer: ref MIX_Mixer = ref MIX_CreateMixerDevice(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, ref null[SDL_AudioSpec]())
-        if is_null[MIX_Mixer](ref mixer) {
-            die("MIX_CreateMixerDevice")
+        mixer: SDL.Mixer.Mixer = SDL.Mixer.Mixer.open(audio) else -> error: SDL.Error {
+            @panic($"opening the audio device: {error}")
+        }
+        effects: SDL.Mixer.Group = SDL.Mixer.Group.new(mixer) else -> error: SDL.Error {
+            @panic($"making the effects bus: {error}")
         }
         engine = AudioEngine {
-            mixer = ref mixer
-            effects = ref MIX_CreateGroup(ref mixer)
+            mixer = mixer
+            effects = effects
             voices = List[Voice].new()
             bank = List[BankEntry].new()
             beds = List[Bed].new()
-            echo = ref Standard.Heap.get_default_allocator().create[Echo](zeroed[Echo]())
+            echo = ref Standard.Heap.get_default_allocator().create[Echo](Echo.new())
             rate = 48000.0
             next_voice = 0
-            listener = Vec2.of(0.0, 0.0)
+            listener = Vector2.new(0.0, 0.0)
             underwater = false
+        }
+        if mixer.sample_rate() -> rate: Int {
+            engine.rate = to_f32(rate)
         }
         engine.voices.reserve(VOICES)
         i: Int = 0
         loop if i < VOICES {
-            track: ref MIX_Track = ref MIX_CreateTrack(ref mixer)
-            MIX_SetTrackGroup(ref track, ref engine.effects)
+            track: SDL.Mixer.Track = SDL.Mixer.Track.new(mixer) else -> error: SDL.Error {
+                @panic($"making a voice: {error}")
+            }
+            track.set_group(engine.effects) else -> error: SDL.Error {
+                @panic($"putting a voice on the effects bus: {error}")
+            }
             engine.voices.add(Voice {
-                track = ref track
-                position = Vec2.of(0.0, 0.0)
+                track = track
+                position = Vector2.new(0.0, 0.0)
                 gain = 0.0
                 filter = VoiceFilter { step = Sync.AtomicInt.new(65536), left = 0.0, right = 0.0 }
             })
-            MIX_SetTrackCookedCallback(ref track, ref filter_voice, ref engine.voices.get(i).filter as ref unknown)
+            voice: ref Voice = ref engine.voices.get(i)
+            voice.track.set_filter(ref filter_voice, ref voice.filter as ref unknown) else -> error: SDL.Error {
+                @panic($"filtering a voice: {error}")
+            }
             i += 1
         }
-        MIX_SetGroupPostMixCallback(ref engine.effects, ref echo_group, ref engine.echo as ref unknown)
+        engine.effects.set_filter(ref echo_group, ref engine.echo as ref unknown) else -> error: SDL.Error {
+            @panic($"adding the echo: {error}")
+        }
     }
 ```
 
@@ -305,45 +334,50 @@ AudioEngine: structure {
 needs.
 
 ```lilac
-// file: src/Audio/audio.lilac
+// file: src/Waffle/Audio/audio.lilac
     /// Loads a sound under `name`.
-    load: function (self, name: @byte_buffer, path: CString) nothing {
-        audio: ref MIX_Audio = ref MIX_LoadAudio(ref self.mixer, path, true)
-        if is_null[MIX_Audio](ref audio) {
-            die("MIX_LoadAudio")
+    load: function (self, name: @byte_buffer, path: readonly String) nothing {
+        sound: SDL.Mixer.Sound = SDL.Mixer.Sound.load(self.mixer, path) else -> error: SDL.Error {
+            @panic($"loading the sound `{name}` from {path}: {error}")
         }
-        self.bank.add(BankEntry { hash = hash_name(name), audio = ref audio })
+        self.bank.add(BankEntry { name = String.new(name), sound = sound })
     }
 
     /// Plays a loaded sound once, at a world position.
-    play_at: function (self, name: @byte_buffer, position: Vec2, gain: Float32) nothing {
+    play_at: function (self, name: @byte_buffer, position: Vector2, gain: Float32) nothing {
         voice: ref Voice = ref self.voices.get(self.next_voice)
         self.next_voice = (self.next_voice + 1) % VOICES
-        MIX_SetTrackAudio(ref voice.track, ref self.audio_named(name))
+        voice.track.set_sound(self.sound_named(name)) else -> error: SDL.Error {
+            @panic($"setting the sound `{name}`: {error}")
+        }
         voice.position = position
         voice.gain = gain
         self.aim(ref voice, SoundField.empty())
-        MIX_PlayTrack(ref voice.track, 0)
+        voice.track.play(0) else -> error: SDL.Error {
+            @panic($"playing the sound `{name}`: {error}")
+        }
     }
 
     /// Starts a looping bed, silent until `set_bed` turns it up.
     add_bed: function (self, name: @byte_buffer) nothing {
-        track: ref MIX_Track = ref MIX_CreateTrack(ref self.mixer)
-        MIX_SetTrackAudio(ref track, ref self.audio_named(name))
-        MIX_SetTrackGain(ref track, 0.0)
-        options: SDL_PropertiesID = SDL_CreateProperties()
-        SDL_SetNumberProperty(options, MIX_PROP_PLAY_LOOPS_NUMBER, -1)
-        MIX_PlayTrack(ref track, options)
-        SDL_DestroyProperties(options)
-        self.beds.add(Bed { hash = hash_name(name), track = ref track, gain = 0.0, target = 0.0 })
+        track: SDL.Mixer.Track = SDL.Mixer.Track.new(self.mixer) else -> error: SDL.Error {
+            @panic($"making the bed `{name}`: {error}")
+        }
+        track.set_sound(self.sound_named(name)) else -> error: SDL.Error {
+            @panic($"setting the bed `{name}`: {error}")
+        }
+        set_gain(track, 0.0)
+        track.play(-1) else -> error: SDL.Error {
+            @panic($"playing the bed `{name}`: {error}")
+        }
+        self.beds.add(Bed { name = String.new(name), track = track, gain = 0.0, target = 0.0 })
     }
 
     /// Fades to the bed called `name`, and every other bed out.
     set_bed: function (self, name: @byte_buffer) nothing {
-        hash: Uint32 = hash_name(name)
         i: Int = 0
         loop if i < self.beds.get_count() {
-            self.beds.get(i).target = if self.beds.read(i).hash == hash then 1.0 else 0.0
+            self.beds.get(i).target = if self.beds.read(i).name == name then 1.0 else 0.0
             i += 1
         }
     }
@@ -353,15 +387,15 @@ Once a frame, every playing voice is re-aimed, so a sound changes as the player 
 behind something.
 
 ```lilac
-// file: src/Audio/audio.lilac
+// file: src/Waffle/Audio/audio.lilac
     /// Once a frame: moves the ears and re-aims every voice.
-    update: function (self, listener: Vec2, underwater: Bool, field: readonly SoundField, seconds: Float32) nothing {
+    update: function (self, listener: Vector2, underwater: Bool, field: readonly SoundField, seconds: Float32) nothing {
         self.listener = listener
         self.underwater = underwater
         i: Int = 0
         loop if i < self.voices.get_count() {
             voice: ref Voice = ref self.voices.get(i)
-            if MIX_TrackPlaying(ref voice.track) {
+            if voice.track.is_playing() {
                 self.aim(ref voice, field)
             }
             i += 1
@@ -371,24 +405,23 @@ behind something.
         loop if i < self.beds.get_count() {
             bed: ref Bed = ref self.beds.get(i)
             bed.gain += (bed.target - bed.gain) * (seconds * 1.5).min(1.0)
-            MIX_SetTrackGain(ref bed.track, bed.gain)
+            set_gain(bed.track, bed.gain)
             i += 1
         }
     }
 
     @on_drop: function (self) nothing {
-        MIX_DestroyMixer(ref self.mixer)
-        MIX_Quit()
+        // The bus stops reading the echo before it goes.
+        self.effects.clear_filter()
         Standard.Heap.get_default_allocator().destroy[Echo](ref self.echo)
     }
 
     private {
-        audio_named: function (self, name: @byte_buffer) audio: ref MIX_Audio {
-            hash: Uint32 = hash_name(name)
+        sound_named: function (self: readonly AudioEngine, name: @byte_buffer) sound: SDL.Mixer.Sound {
             i: Int = 0
             loop if i < self.bank.get_count() {
-                if self.bank.read(i).hash == hash {
-                    audio = ref self.bank.get(i).audio
+                if self.bank.read(i).name == name {
+                    sound = self.bank.read(i).sound
                     return
                 }
                 i += 1
@@ -398,26 +431,36 @@ behind something.
 ```
 
 ```lilac
-// file: src/Audio/audio.lilac
+// file: src/Waffle/Audio/audio.lilac
         /// Sets a voice's gain, pan and filter from where it is and what is
         /// in the way.
         aim: function (self: readonly AudioEngine, voice: ref Voice, field: readonly SoundField) nothing {
-            delta: Vec2 = voice.position - self.listener
+            delta: Vector2 = voice.position - self.listener
             falloff: Float32 = 1.0 / (1.0 + delta.length() / 120.0)
             occlusion: Float32 = field.occlusion(self.listener, voice.position)
             cutoff: Float32 = cutoff_for(occlusion, self.underwater)
             voice.filter.step.set(one_pole(cutoff, self.rate))
-            MIX_SetTrackGain(ref voice.track, voice.gain * falloff * (1.0 - occlusion * 0.6))
+            set_gain(voice.track, voice.gain * falloff * (1.0 - occlusion * 0.6))
             pan: Float32 = (delta.x / 300.0).clamp(-1.0, 1.0) * 0.5 + 0.5
-            gains: MIX_StereoGains { left = (pan * 1.5707963).cos(), right = (pan * 1.5707963).sin() }
-            MIX_SetTrackStereo(ref voice.track, ref gains)
+            voice.track.set_stereo((pan * 1.5707963).cos(), (pan * 1.5707963).sin()) else -> error: SDL.Error {
+                @panic($"panning a voice: {error}")
+            }
+        }
+    }
+}
+
+private {
+    /// Sets a track's gain; SDL_mixer refuses one only for a broken track.
+    set_gain: function (track: readonly SDL.Mixer.Track, gain: Float32) nothing {
+        track.set_gain(gain) else -> error: SDL.Error {
+            @panic($"setting a gain: {error}")
         }
     }
 }
 ```
 
 ```lilac
-// file: src/Audio/audio.lilac
+// file: src/Waffle/Audio/audio.lilac
 /// Walls close the filter down; so does being under water.
 cutoff_for: function (occlusion: Float32, underwater: Bool) cutoff: Float32 {
     cutoff = 18000.0 + (500.0 - 18000.0) * occlusion
@@ -433,7 +476,7 @@ The filter maths and the geometry can be tested without any audio device. These 
 what's most likely to go wrong silently.
 
 ```lilac
-// file: src/Audio/audio.lilac
+// file: src/Waffle/Audio/audio.lilac
 wall_field: function () field: SoundField {
     field = SoundField.empty()
     field.width = 100
@@ -451,8 +494,8 @@ wall_field: function () field: SoundField {
 
 test "a wall in the way muffles a sound and clear air does not" {
     field: SoundField = wall_field()
-    expect_equal[Float32](field.occlusion(Vec2.of(5.0, 5.0), Vec2.of(35.0, 5.0)), 0.0)
-    through: Float32 = field.occlusion(Vec2.of(5.0, 5.0), Vec2.of(95.0, 5.0))
+    expect_equal[Float32](field.occlusion(Vector2.new(5.0, 5.0), Vector2.new(35.0, 5.0)), 0.0)
+    through: Float32 = field.occlusion(Vector2.new(5.0, 5.0), Vector2.new(95.0, 5.0))
     expect(through > 0.3 and through < 1.0)
 }
 
@@ -463,10 +506,10 @@ test "a field read from memory knows where its solids are" {
     values.add(5.0)
     values.add(5.0)
     field: SoundField = SoundField.empty()
-    field.read_from(ref values.get(0), 2, 2, Vec2.of(100.0, 200.0))
-    expect(field.is_solid(Vec2.of(101.5, 200.5)))
-    expect(not field.is_solid(Vec2.of(100.5, 200.5)))
-    expect(not field.is_solid(Vec2.of(0.0, 0.0)))
+    field.read_from(ref values.get(0), 2, 2, Vector2.new(100.0, 200.0))
+    expect(field.is_solid(Vector2.new(101.5, 200.5)))
+    expect(not field.is_solid(Vector2.new(100.5, 200.5)))
+    expect(not field.is_solid(Vector2.new(0.0, 0.0)))
 }
 
 test "being under water closes the filter whatever the walls" {
@@ -482,7 +525,7 @@ test "the low-pass step shrinks as the cutoff falls" {
 }
 
 test "the echo comes back a delay later, quieter" {
-    echo: ref Echo = ref Standard.Heap.get_default_allocator().create[Echo](zeroed[Echo]())
+    echo: ref Echo = ref Standard.Heap.get_default_allocator().create[Echo](Echo.new())
     echo.level.set(32768)
     buffer: List[Float32] = List[Float32].new()
     i: Int = 0
@@ -490,7 +533,7 @@ test "the echo comes back a delay later, quieter" {
         buffer.add(if i < 2 then 1.0 else 0.0)
         i += 1
     }
-    echo.run(ref buffer.get(0), buffer.get_count())
+    echo.run(buffer.get_unsafe_slice())
     expect_equal[Float32](buffer.read(0), 1.0)
     expect_equal[Float32](buffer.read(2), 0.0)
     expect((buffer.read(2 * ECHO_FRAMES) - 0.5).abs() < 0.001)
@@ -500,33 +543,40 @@ test "the echo comes back a delay later, quieter" {
 
 ## Wiring it in
 
-Make an import library for `SDL3_mixer.dll` the way chapter 1 does for SDL, put the DLL
-beside the executable, and add the library to `lilac.toml`:
+Build SDL_mixer as a static library the way chapter 1 builds SDL, and add it
+to `link.args` after `SDL3-static.lib`. Nothing here is linked until the game
+calls it, because dead-code removal drops an unused `AudioEngine` and the SDL
+calls under it.
 
-```toml
-[link]
-args = ["slang.lib", "SDL3.lib", "SDL3_mixer.lib"]
-```
-
-Nothing here is linked until the game calls it, because dead-code removal drops an
-unused `AudioEngine` and its externs.
+`AudioEngine.start(engine)` opens the default device through the engine's
+SDL, so a game makes one after its `Engine`, and drops it before.
 
 The sound field is filled from the distance field the light pass publishes. Queue a
-readback every few frames, and when it's done, hand it over. Don't wait for it: keep a
-small ring of `Readback` objects, and read the oldest one once `SDL_QueryGPUFence` says
-its copy has finished.
+readback every few frames, and when it's done, hand it over. Don't wait for it: keep the
+`Readback` and read it once `is_ready` says its copy has finished. Early in a frame, before
+the passes run, the board still holds the last frame's field:
 
 ```lilac
-back: Readback[Float32] = Readback[Float32].create(ref device, to_u32(DOMAIN_W * DOMAIN_H))
+frame: Frame = engine.begin(ref scene)
+if pending.is_none() {
+    pending = .Some(frame.read_back(engine.renderer.published("sdf")))
+    pending_origin = last_view.domain_origin()
+}
+engine.show(@move(frame), camera, time, lighting, water)
 
-// After `show`, in a new command buffer and copy pass (`show` submits its own):
-back.from_texture(ref copy, engine.renderer.published("sdf"))
-
-// A few frames later:
-field.read_from(ref back.map(), DOMAIN_W, DOMAIN_H, view.domain_origin())
-back.unmap()
+// Frames later, without waiting:
+if pending.read() -> back: readonly Readback {
+    if back.is_ready() {
+        picture: Picture = back.wait()
+        field.read_from(ref picture.pixels.get(0) as ref unknown as ref Float32, picture.width, picture.height, pending_origin)
+        pending = .None
+    }
+}
 audio.update(listener, is_underwater, field, seconds)
 ```
+
+A `Picture`'s texels are 4 bytes each, and the field's are `Float32`s, so the cast
+through `ref unknown` reads them as what they are.
 
 Note that the `origin` passed has to be the domain origin of the frame the copy was made
 in, and not the current one.

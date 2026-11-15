@@ -1,0 +1,8 @@
+using Standard
+/// `value` as the 32-bit integers SDL and the shaders take, wrapping.
+to_u32: function (value: Int) Uint32 => value.to_uint32_wrapping()
+
+to_i32: function (value: Int) Int32 => value.to_int32_wrapping()
+
+/// `value` as the nearest `Float32`.
+to_f32: function (value: Int) Float32 => value.to_float32_rounded()

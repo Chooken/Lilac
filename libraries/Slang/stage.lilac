@@ -1,0 +1,41 @@
+using Standard.C
+
+/// The stage an entry point runs in (`SlangStage`).
+///
+/// `@tag` gives the C value; `@from_tag(Stage, value)` reads one back.
+Stage: either(CInt) {
+    /// `SLANG_STAGE_NONE`.
+    None = 0
+    /// `SLANG_STAGE_VERTEX`.
+    Vertex = 1
+    /// `SLANG_STAGE_HULL`.
+    Hull = 2
+    /// `SLANG_STAGE_DOMAIN`.
+    Domain = 3
+    /// `SLANG_STAGE_GEOMETRY`.
+    Geometry = 4
+    /// `SLANG_STAGE_FRAGMENT`.
+    Fragment = 5
+    /// `SLANG_STAGE_COMPUTE`.
+    Compute = 6
+    /// `SLANG_STAGE_RAY_GENERATION`.
+    RayGeneration = 7
+    /// `SLANG_STAGE_INTERSECTION`.
+    Intersection = 8
+    /// `SLANG_STAGE_ANY_HIT`.
+    AnyHit = 9
+    /// `SLANG_STAGE_CLOSEST_HIT`.
+    ClosestHit = 10
+    /// `SLANG_STAGE_MISS`.
+    Miss = 11
+    /// `SLANG_STAGE_CALLABLE`.
+    Callable = 12
+    /// `SLANG_STAGE_MESH`.
+    Mesh = 13
+    /// `SLANG_STAGE_AMPLIFICATION`.
+    Amplification = 14
+    /// `SLANG_STAGE_DISPATCH`.
+    Dispatch = 15
+    /// `SLANG_STAGE_NODE`.
+    Node = 16
+}

@@ -172,7 +172,7 @@ private {
             }
         }
 
-        reader: function (self) Reader => Reader.over[InputSource](ref self, ref input_source_table)
+        reader: function (self: ref InputSource) Reader => Reader.over[InputSource](ref self, ref input_source_table)
 
         /// The table's `read`: one system call, or converted console
         /// input.
@@ -209,7 +209,7 @@ private {
         }
 
         /// The whole pending buffer.
-        pending_view: function (self) UnsafeSlice[Byte] => UnsafeSlice[Byte].new(ref @array_at(ref self.pending, 0x0), @array_len(self.pending))
+        pending_view: function (self) UnsafeSlice[Byte] => UnsafeSlice[Byte].new(ref @array_at(ref self.pending, 0x0) as ref unknown as ref Byte, @array_len(self.pending))
 
         /// Reads units from the console and converts them into the
         /// pending bytes, which may come out empty (a read of only a high

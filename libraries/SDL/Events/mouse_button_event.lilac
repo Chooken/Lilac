@@ -1,0 +1,13 @@
+using Standard
+
+/// A mouse button going down or up.
+MouseButtonEvent: structure {
+    button: MouseButton
+    /// Where the mouse was, in the window's screen coordinates.
+    x: Float32
+    y: Float32
+    /// 1 for a single click, 2 for a double click, and so on.
+    clicks: Int
+    /// The id of the window it is over.
+    window: Uint32
+}

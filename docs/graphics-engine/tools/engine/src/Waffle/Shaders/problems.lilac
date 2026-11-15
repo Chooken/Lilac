@@ -1,0 +1,31 @@
+using Standard
+using Standard.Collections
+using Standard.Io
+
+/// What went wrong while compiling or loading a shader, all of it; then the
+/// caller decides.
+Problems: structure {
+    items: List[String]
+
+    new: function () Problems => Problems { items = List[String].new() }
+
+    add: function (self, text: Format) nothing {
+        self.items.add(String.new(text))
+    }
+
+    any: function (self: readonly Problems) Bool => self.items.get_count() > 0
+
+    /// Prints each one to standard error.
+    show: function (self: readonly Problems) nothing {
+        i: Int = 0
+        loop if i < self.items.get_count() {
+            print_error_line($"shader error: {self.items.read(i)}")
+            i += 1
+        }
+    }
+
+    /// Every one, a line each.
+    text: function (self: readonly Problems) text: String {
+        text = String.join(self.items, "\n")
+    }
+}

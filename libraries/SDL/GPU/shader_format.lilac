@@ -1,0 +1,65 @@
+using Standard
+
+/// Formats of shader code (`SDL_GPUShaderFormat`): the ones a program can
+/// give a device, or a device takes, or one shader's.
+///
+/// ```
+/// usage: ShaderFormat = ShaderFormat.SPIRV.msl()
+/// ```
+ShaderFormat: structure {
+
+    private {
+        flags: Bits32
+    }
+
+    /// None.
+    NONE: ShaderFormat => ShaderFormat { flags = 0x0 }
+
+    /// A console's own format.
+    PRIVATE: ShaderFormat => ShaderFormat { flags = C.SDL_GPU_SHADERFORMAT_PRIVATE.to_bits() }
+
+    /// SPIR-V, for Vulkan.
+    SPIRV: ShaderFormat => ShaderFormat { flags = C.SDL_GPU_SHADERFORMAT_SPIRV.to_bits() }
+
+    /// DXBC, for Direct3D 12 with shader model 5.1.
+    DXBC: ShaderFormat => ShaderFormat { flags = C.SDL_GPU_SHADERFORMAT_DXBC.to_bits() }
+
+    /// DXIL, for Direct3D 12 with shader model 6.0.
+    DXIL: ShaderFormat => ShaderFormat { flags = C.SDL_GPU_SHADERFORMAT_DXIL.to_bits() }
+
+    /// Metal Shading Language source.
+    MSL: ShaderFormat => ShaderFormat { flags = C.SDL_GPU_SHADERFORMAT_MSL.to_bits() }
+
+    /// A compiled Metal library.
+    METALLIB: ShaderFormat => ShaderFormat { flags = C.SDL_GPU_SHADERFORMAT_METALLIB.to_bits() }
+
+    /// Both sets together.
+    union: function (self: ShaderFormat, other: ShaderFormat) ShaderFormat => ShaderFormat { flags = self.flags.union(other.flags) }
+
+    /// Whether every one of `other` is in this set.
+    contains: function (self: ShaderFormat, other: ShaderFormat) Bool => self.flags.contains(other.flags)
+
+    /// This set and `PRIVATE`.
+    private_format: function (self: ShaderFormat) ShaderFormat => self.union(PRIVATE)
+
+    /// This set and `SPIRV`.
+    spirv: function (self: ShaderFormat) ShaderFormat => self.union(SPIRV)
+
+    /// This set and `DXBC`.
+    dxbc: function (self: ShaderFormat) ShaderFormat => self.union(DXBC)
+
+    /// This set and `DXIL`.
+    dxil: function (self: ShaderFormat) ShaderFormat => self.union(DXIL)
+
+    /// This set and `MSL`.
+    msl: function (self: ShaderFormat) ShaderFormat => self.union(MSL)
+
+    /// This set and `METALLIB`.
+    metallib: function (self: ShaderFormat) ShaderFormat => self.union(METALLIB)
+
+    /// The C flags, for a call to SDL itself.
+    raw: function (self: ShaderFormat) C.SDL_GPUShaderFormat => self.flags.to_uint32()
+
+    /// The set in SDL's C flags.
+    from_raw: function (flags: C.SDL_GPUShaderFormat) ShaderFormat => ShaderFormat { flags = flags.to_bits() }
+}

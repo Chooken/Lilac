@@ -2,7 +2,7 @@
 
 ## A credit to copy
 
-The curve-rendering code in `shaders/curves_common.slang` follows Eric Lengyel's Slug
+The curve-rendering code in `shaders/curves.slang` follows Eric Lengyel's Slug
 reference shaders, which are permissively licensed (see the repository for the exact
 terms). The reference README asks for credit in software that uses them. Something like
 this will do in your game's credits or about screen:

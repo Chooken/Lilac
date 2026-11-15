@@ -46,9 +46,9 @@ x direction runs into the screen, and no longer across it:
 
 ```lilac
 side: InstanceData = book.instance(wall_side, MATERIAL_STONE, 0, rgb(0.42, 0.40, 0.38))
-side.axis_x = Vec2.of(0.0, 0.0)    // local x doesn't move across the world...
+side.axis_x = Vector2.new(0.0, 0.0)    // local x doesn't move across the world...
 side.z_per_x = 1.0                 // ...it goes into it
-side.translate = Vec2.of(10.0, 0.0)
+side.translate = Vector2.new(10.0, 0.0)
 ```
 
 This puts a 120-unit-long rectangle at world x = 10, running from z = 0 to z = 120.
@@ -81,7 +81,7 @@ two that reads as "this isn't a flat sprite".
 The light field solves the plane z = 0. Two things follow:
 
 - Only things at z of about 0 should be in the occluder list, the first `occluder_count`
-  instances. `Occluder.vert` ignores depth altogether. A tree at z = -2 can be drawn flat
+  instances. `Occluder`'s vertex stage ignores depth altogether. A tree at z = -2 can be drawn flat
   and still count as the same plane.
 - Things far from the plane get less and less of the cascades as `gi` fades out, between
   80 and 260 units from the plane, by default. They're lit by the sun, ambient light

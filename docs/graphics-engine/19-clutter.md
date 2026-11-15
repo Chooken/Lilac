@@ -15,13 +15,13 @@ it would change when you walked away and came back.
 A rule says what grows, how much, and where it's allowed.
 
 ```lilac
-// file: src/World/clutter.lilac
+// file: src/Waffle/World/clutter.lilac
+using Waffle.Math
 using Standard
 using Standard.Collections
 using Standard.Hash
 using Standard.Testing
-using Gpu
-using Curves
+using Waffle.Curves
 
 /// One kind of thing that grows on the ground.
 ScatterRule: structure {
@@ -41,8 +41,8 @@ ScatterRule: structure {
     z_high: Float32
     /// How far it starts inside the ground.
     sink: Float32
-    color_low: Vec4
-    color_high: Vec4
+    color_low: Vector4
+    color_high: Vector4
 }
 ```
 
@@ -54,7 +54,7 @@ is a good, fast hash in the standard library. Hashing a five-field structure tak
 nanoseconds.
 
 ```lilac
-// file: src/World/clutter.lilac
+// file: src/Waffle/World/clutter.lilac
 /// Every random choice is a function of where it is, so a chunk comes out
 /// the same whatever order chunks load in, on any machine.
 CellSeed: structure {
@@ -81,7 +81,7 @@ The scatter walks each curve of the ground's outline, and for each rule, each ce
 it:
 
 ```lilac
-// file: src/World/clutter.lilac
+// file: src/Waffle/World/clutter.lilac
 /// Fills ground with its undergrowth, from rules.
 Clutter: structure {
     seed: @bit64
@@ -121,7 +121,7 @@ accumulated lengths converts between them. The candidate's place within its cell
 random, and that's what stops the result from looking like a row.
 
 ```lilac
-// file: src/World/clutter.lilac
+// file: src/Waffle/World/clutter.lilac
         along_curve: function (self: readonly Clutter, props: readonly ShapeBook, key: ChunkKey, box: Rect, curve: CurveData, curve_index: Int, rule_index: Int, out: ref List[InstanceData]) nothing {
             rule: readonly ScatterRule = ref self.rules.read(rule_index)
             table: ArcTable = ArcTable.of(curve)
@@ -151,10 +151,10 @@ The instance is rotated to follow the ground's slope, and sunk slightly into it 
 it doesn't float on an uneven surface.
 
 ```lilac
-// file: src/World/clutter.lilac
+// file: src/Waffle/World/clutter.lilac
         place: function (self: readonly Clutter, props: readonly ShapeBook, box: Rect, curve: CurveData, t: Float32, rule: readonly ScatterRule, random: ref Random, out: ref List[InstanceData]) nothing {
-            position: Vec2 = point_at(curve, t)
-            direction: Vec2 = tangent_at(curve, t)
+            position: Vector2 = point_at(curve, t)
+            direction: Vector2 = tangent_at(curve, t)
             if not box.contains(position) or self.is_kept_clear(position) or direction.x.abs() < 0.0001 {
                 return
             }
@@ -166,14 +166,14 @@ it doesn't float on an uneven surface.
             angle: Float32 = slope.atan() + random.between(0.0 - rule.lean, rule.lean)
             mix: Float32 = random.next()
             item: InstanceData = props.instance(rule.shape, rule.material, 0, lerp4(rule.color_low, rule.color_high, mix))
-            item.axis_x = Vec2.of(angle.cos() * size, angle.sin() * size)
-            item.axis_y = Vec2.of(0.0 - angle.sin() * size, angle.cos() * size)
-            item.translate = Vec2.of(position.x, position.y + rule.sink)
+            item.axis_x = Vector2.new(angle.cos() * size, angle.sin() * size)
+            item.axis_y = Vector2.new(0.0 - angle.sin() * size, angle.cos() * size)
+            item.translate = Vector2.new(position.x, position.y + rule.sink)
             item.z0 = random.between(rule.z_low, rule.z_high)
             out.add(item)
         }
 
-        is_kept_clear: function (self: readonly Clutter, p: Vec2) clear: Bool {
+        is_kept_clear: function (self: readonly Clutter, p: Vector2) clear: Bool {
             clear = false
             i: Int = 0
             loop if i < self.keep_clear.get_count() {
@@ -197,22 +197,22 @@ directly, using the CPU winding test from chapter 5. Is there air just above thi
 and solid just below?
 
 ```lilac
-// file: src/World/clutter.lilac
-lerp4: function (a: Vec4, b: Vec4, t: Float32) Vec4 =>
-    Vec4.of(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t, a.w + (b.w - a.w) * t)
+// file: src/Waffle/World/clutter.lilac
+lerp4: function (a: Vector4, b: Vector4, t: Float32) Vector4 =>
+    Vector4.new(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t, a.w + (b.w - a.w) * t)
 
-tangent_at: function (c: CurveData, t: Float32) Vec2 => (c.p1 - c.p0) * (2.0 * (1.0 - t)) + (c.p2 - c.p1) * (2.0 * t)
+tangent_at: function (c: CurveData, t: Float32) Vector2 => (c.p1 - c.p0) * (2.0 * (1.0 - t)) + (c.p2 - c.p1) * (2.0 * t)
 
 /// Air just above the curve's middle, and solid just below it: ground.
 is_surface: function (curves: readonly List[CurveData], first: Int, count: Int, curve: CurveData) surface: Bool {
-    middle: Vec2 = point_at(curve, 0.5)
-    surface = winding_at(curves, first, count, middle - Vec2.of(0.0, 1.5)) == 0 as Int
-        and winding_at(curves, first, count, middle + Vec2.of(0.0, 1.5)) != 0 as Int
+    middle: Vector2 = point_at(curve, 0.5)
+    surface = winding_at(curves, first, count, middle - Vector2.new(0.0, 1.5)) == 0 as Int
+        and winding_at(curves, first, count, middle + Vector2.new(0.0, 1.5)) != 0 as Int
 }
 ```
 
 ```lilac
-// file: src/World/clutter.lilac
+// file: src/Waffle/World/clutter.lilac
 ARC_SAMPLES: Int => 8
 
 /// Distance along a curve, so that spacing means world units.
@@ -222,10 +222,10 @@ ArcTable: structure {
 
     of: function (c: CurveData) table: ArcTable {
         table = ArcTable { lengths = @array(Float32, 9) {}, total = 0.0 }
-        previous: Vec2 = c.p0
+        previous: Vector2 = c.p0
         i: Int = 1
         loop if i <= ARC_SAMPLES {
-            here: Vec2 = point_at(c, to_f32(i) / to_f32(ARC_SAMPLES))
+            here: Vector2 = point_at(c, to_f32(i) / to_f32(ARC_SAMPLES))
             table.total += (here - previous).length()
             @array_at(ref table.lengths, i.to_uint_wrapping() as @bit_native) = table.total
             previous = here
@@ -254,7 +254,7 @@ actually being on the ground, and the keep-clear zones and the undersides being
 respected.
 
 ```lilac
-// file: src/World/clutter.lilac
+// file: src/Waffle/World/clutter.lilac
 flat_ground: function (x: Float32) Float32 => 100.0
 
 test_rule: function (shape: Uint32) ScatterRule => ScatterRule {
@@ -269,15 +269,15 @@ test_rule: function (shape: Uint32) ScatterRule => ScatterRule {
     z_low = -5.0
     z_high = 5.0
     sink = 1.0
-    color_low = Vec4.of(0.0, 0.0, 0.0, 1.0)
-    color_high = Vec4.of(1.0, 1.0, 1.0, 1.0)
+    color_low = Vector4.new(0.0, 0.0, 0.0, 1.0)
+    color_high = Vector4.new(1.0, 1.0, 1.0, 1.0)
 }
 
 /// A book with one prop in it, for the rules to name.
 prop_book: function () book: ShapeBook {
     book = ShapeBook.new()
     first: Int = book.mark()
-    book.rectangle(Vec2.of(0.0, 0.0), Vec2.of(1.0, 1.0))
+    book.rectangle(Vector2.new(0.0, 0.0), Vector2.new(1.0, 1.0))
     book.finish(first, 4, 1.0, NormalStyle { profile = .Round, radius = 1.0, strength = 1.0, noise_scale = 1.0, noise_strength = 0.0 })
 }
 
@@ -318,7 +318,7 @@ test "clutter stays in its box, on the ground, out of cleared places" {
     count: Int = ground.mark()
     clutter: Clutter = Clutter.new(0x99)
     clutter.rules.add(test_rule(0))
-    clutter.keep_clear.add(Rect { low = Vec2.of(100.0, 0.0), high = Vec2.of(200.0, 200.0) })
+    clutter.keep_clear.add(Rect { low = Vector2.new(100.0, 0.0), high = Vector2.new(200.0, 200.0) })
     key: ChunkKey = ChunkKey { x = 0, y = 0 }
     out: List[InstanceData] = List[InstanceData].new()
     clutter.scatter(props, key, key.box(), ground.curves, 0, count, ref out)
@@ -335,7 +335,7 @@ test "clutter stays in its box, on the ground, out of cleared places" {
 test "the sides and underside of the ground grow nothing" {
     props: ShapeBook = prop_book()
     ground: ShapeBook = ShapeBook.new()
-    ground.rectangle(Vec2.of(10.0, 100.0), Vec2.of(100.0, 400.0))
+    ground.rectangle(Vector2.new(10.0, 100.0), Vector2.new(100.0, 400.0))
     count: Int = ground.mark()
     clutter: Clutter = Clutter.new(0x77)
     clutter.rules.add(test_rule(0))

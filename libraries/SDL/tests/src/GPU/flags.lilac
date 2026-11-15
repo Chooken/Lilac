@@ -1,0 +1,65 @@
+// The flag types' constants against SDL's C values, and their union and
+// contains.
+
+using Standard
+using Standard.Testing
+using SDL.GPU
+
+test "BufferUsage constants" {
+    expect(BufferUsage.VERTEX.raw() == SDL.C.SDL_GPU_BUFFERUSAGE_VERTEX)
+    expect(BufferUsage.INDEX.raw() == SDL.C.SDL_GPU_BUFFERUSAGE_INDEX)
+    expect(BufferUsage.INDIRECT.raw() == SDL.C.SDL_GPU_BUFFERUSAGE_INDIRECT)
+    expect(BufferUsage.GRAPHICS_READ.raw() == SDL.C.SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ)
+    expect(BufferUsage.COMPUTE_READ.raw() == SDL.C.SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_READ)
+    expect(BufferUsage.COMPUTE_WRITE.raw() == SDL.C.SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_WRITE)
+    expect(BufferUsage.NONE.raw() == Bits32.ZERO)
+    both: BufferUsage = BufferUsage.VERTEX.index()
+    expect(both.contains(BufferUsage.VERTEX))
+    expect(both.contains(BufferUsage.INDEX))
+    expect(not both.contains(BufferUsage.INDIRECT))
+    expect(both.contains(BufferUsage.NONE))
+}
+
+test "TextureUsage constants" {
+    expect(TextureUsage.SAMPLER.raw() == SDL.C.SDL_GPU_TEXTUREUSAGE_SAMPLER)
+    expect(TextureUsage.COLOR_TARGET.raw() == SDL.C.SDL_GPU_TEXTUREUSAGE_COLOR_TARGET)
+    expect(TextureUsage.DEPTH_STENCIL_TARGET.raw() == SDL.C.SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET)
+    expect(TextureUsage.GRAPHICS_READ.raw() == SDL.C.SDL_GPU_TEXTUREUSAGE_GRAPHICS_STORAGE_READ)
+    expect(TextureUsage.COMPUTE_READ.raw() == SDL.C.SDL_GPU_TEXTUREUSAGE_COMPUTE_STORAGE_READ)
+    expect(TextureUsage.COMPUTE_WRITE.raw() == SDL.C.SDL_GPU_TEXTUREUSAGE_COMPUTE_STORAGE_WRITE)
+    expect(TextureUsage.COMPUTE_READ_WRITE.raw() == SDL.C.SDL_GPU_TEXTUREUSAGE_COMPUTE_STORAGE_SIMULTANEOUS_READ_WRITE)
+    expect(TextureUsage.NONE.raw() == Bits32.ZERO)
+    both: TextureUsage = TextureUsage.SAMPLER.color_target()
+    expect(both.contains(TextureUsage.SAMPLER))
+    expect(both.contains(TextureUsage.COLOR_TARGET))
+    expect(not both.contains(TextureUsage.DEPTH_STENCIL_TARGET))
+    expect(both.contains(TextureUsage.NONE))
+}
+
+test "ShaderFormat constants" {
+    expect(ShaderFormat.PRIVATE.raw() == SDL.C.SDL_GPU_SHADERFORMAT_PRIVATE)
+    expect(ShaderFormat.SPIRV.raw() == SDL.C.SDL_GPU_SHADERFORMAT_SPIRV)
+    expect(ShaderFormat.DXBC.raw() == SDL.C.SDL_GPU_SHADERFORMAT_DXBC)
+    expect(ShaderFormat.DXIL.raw() == SDL.C.SDL_GPU_SHADERFORMAT_DXIL)
+    expect(ShaderFormat.MSL.raw() == SDL.C.SDL_GPU_SHADERFORMAT_MSL)
+    expect(ShaderFormat.METALLIB.raw() == SDL.C.SDL_GPU_SHADERFORMAT_METALLIB)
+    expect(ShaderFormat.NONE.raw() == 0 as Uint32)
+    both: ShaderFormat = ShaderFormat.PRIVATE.spirv()
+    expect(both.contains(ShaderFormat.PRIVATE))
+    expect(both.contains(ShaderFormat.SPIRV))
+    expect(not both.contains(ShaderFormat.DXBC))
+    expect(both.contains(ShaderFormat.NONE))
+}
+
+test "ColorWrite constants" {
+    expect(ColorWrite.RED.raw() == SDL.C.SDL_GPU_COLORCOMPONENT_R)
+    expect(ColorWrite.GREEN.raw() == SDL.C.SDL_GPU_COLORCOMPONENT_G)
+    expect(ColorWrite.BLUE.raw() == SDL.C.SDL_GPU_COLORCOMPONENT_B)
+    expect(ColorWrite.ALPHA.raw() == SDL.C.SDL_GPU_COLORCOMPONENT_A)
+    expect(ColorWrite.NONE.raw() == Bits8.ZERO)
+    both: ColorWrite = ColorWrite.RED.green()
+    expect(both.contains(ColorWrite.RED))
+    expect(both.contains(ColorWrite.GREEN))
+    expect(not both.contains(ColorWrite.BLUE))
+    expect(both.contains(ColorWrite.NONE))
+}

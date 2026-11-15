@@ -1,0 +1,65 @@
+using Standard
+
+/// A render pass's depth target (`SDL_GPUDepthStencilTargetInfo`). `new`
+/// clears it to 1, the farthest depth, and throws it away at the end;
+/// the stencil is neither kept nor read. It borrows the texture.
+///
+/// ```
+/// targets: RenderTargets = RenderTargets.new().with_color(ColorTarget.new(albedo)).with_depth(DepthTarget.new(depth))
+/// ```
+DepthTarget: scoped structure {
+    texture: readonly Texture
+    /// What happens to the depths at the start.
+    load: LoadOp
+    /// What happens to them at the end.
+    store: StoreOp
+    /// What `.Clear` clears to.
+    clear_depth: Float32
+    /// Whether a texture the GPU still reads hands back fresh memory.
+    cycle: Bool
+
+    new: function (texture: readonly Texture) target: DepthTarget {
+        target = DepthTarget {
+            texture = ref texture
+            load = .Clear
+            store = .DontCare
+            clear_depth = 1.0
+            cycle = false
+        }
+    }
+
+    /// The same, with `load` at the start.
+    with_load: function (self: DepthTarget, load: LoadOp) target: DepthTarget {
+        target = self
+        target.load = load
+    }
+
+    /// The same, with `store` at the end.
+    with_store: function (self: DepthTarget, store: StoreOp) target: DepthTarget {
+        target = self
+        target.store = store
+    }
+
+    /// The same, cleared to `depth`.
+    cleared: function (self: DepthTarget, depth: Float32) target: DepthTarget {
+        target = self
+        target.load = .Clear
+        target.clear_depth = depth
+    }
+
+    /// The `SDL_GPUDepthStencilTargetInfo`.
+    to_c: function (self: readonly DepthTarget) info: C.SDL_GPUDepthStencilTargetInfo {
+        info = C.SDL_GPUDepthStencilTargetInfo {
+            texture = ref self.texture.raw()
+            clear_depth = self.clear_depth
+            load_op = @tag(self.load)
+            store_op = @tag(self.store)
+            stencil_load_op = @tag(LoadOp.DontCare)
+            stencil_store_op = @tag(StoreOp.DontCare)
+            cycle = self.cycle
+            clear_stencil = 0
+            mip_level = 0
+            layer = 0
+        }
+    }
+}

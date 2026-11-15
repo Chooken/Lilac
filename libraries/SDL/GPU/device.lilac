@@ -1,0 +1,99 @@
+using Standard
+using Standard.C
+
+private {
+    /// The one owner of an `SDL_GPUDevice`, destroyed with the last
+    /// `Device` copy. Every resource holds a `Device`, so this drops only
+    /// after the last of them.
+    DeviceContainer: structure {
+        handle: ref C.SDL_GPUDevice
+
+        @on_drop: function (self) nothing {
+            C.SDL_DestroyGPUDevice(ref self.handle)
+        }
+    }
+}
+
+/// A GPU, through SDL_GPU: what every buffer, texture, shader and command
+/// buffer is made from.
+///
+/// Copying a `Device` shares it, and the GPU device is destroyed when the
+/// last copy, and the last resource made from it, is gone. Make SDL calls
+/// on the thread that created the device.
+///
+/// ```
+/// device: Device = Device.new(DeviceCreateInfo.new(ShaderFormat.SPIRV.msl())) else -> error: Error {
+///     print_line($"no GPU: {error}")
+///     return
+/// }
+/// print_line($"running on {device.driver()}")
+/// ```
+Device: structure {
+
+    private {
+        container: Shared[DeviceContainer]
+    }
+
+    /// A device as `info` asks (`SDL_CreateGPUDeviceWithProperties`).
+    /// Fails when no GPU takes any of the formats.
+    new: function (info: DeviceCreateInfo) device: Device else error: Error {
+        properties: Properties = info.to_properties() else -> failed: Error {
+            error = failed
+            fail
+        }
+        handle: CPointer[C.SDL_GPUDevice] = CPointer[C.SDL_GPUDevice].new(ref C.SDL_CreateGPUDeviceWithProperties(properties.raw()))
+        if handle.is_null() {
+            error = Error.current()
+            fail
+        }
+        device = Device {
+            container = Shared[DeviceContainer].new(DeviceContainer { handle = ref handle.address })
+        }
+    }
+
+    /// The driver SDL picked: "vulkan", "metal" or "direct3d12".
+    driver: function (self: readonly Device) name: String {
+        name = String.new($"{C.SDL_GetGPUDeviceDriver(ref self.raw())}")
+    }
+
+    /// The shader formats this device takes.
+    shader_formats: function (self: readonly Device) ShaderFormat => ShaderFormat.from_raw(C.SDL_GetGPUShaderFormats(ref self.raw()))
+
+    /// Whether a texture of `format` and `type` can be made for `usage`.
+    supports_texture_format: function (
+        self: readonly Device,
+        format: TextureFormat,
+        type: TextureType,
+        usage: TextureUsage
+    ) Bool => C.SDL_GPUTextureSupportsFormat(ref self.raw(), @tag(format), @tag(type), usage.raw())
+
+    /// Whether a texture of `format` can have `count` samples per texel.
+    supports_sample_count: function (self: readonly Device, format: TextureFormat, count: SampleCount) Bool =>
+        C.SDL_GPUTextureSupportsSampleCount(ref self.raw(), @tag(format), @tag(count))
+
+    /// Waits until the GPU has finished all its work.
+    wait_for_idle: function (self: readonly Device) nothing else error: Error {
+        if not C.SDL_WaitForGPUIdle(ref self.raw()) {
+            error = Error.current()
+            fail
+        }
+    }
+
+    /// A command buffer to record this frame's work in
+    /// (`SDL_AcquireGPUCommandBuffer`).
+    acquire_command_buffer: function (self: readonly Device) buffer: CommandBuffer else error: Error {
+        handle: CPointer[C.SDL_GPUCommandBuffer] = CPointer[C.SDL_GPUCommandBuffer].new(ref C.SDL_AcquireGPUCommandBuffer(ref self.raw()))
+        if handle.is_null() {
+            error = Error.current()
+            fail
+        }
+        buffer = CommandBuffer.over(ref handle.address, self)
+    }
+
+    /// The `SDL_GPUDevice`, for a call to SDL itself: the escape hatch to
+    /// SDL's own API. It stays valid while this `Device` (or anything made
+    /// from it) lives. SDL's objects change inside however they are held,
+    /// so a `readonly Device` gives it too.
+    raw: function (self: readonly Device) ref C.SDL_GPUDevice =>
+        ref self.container.read().handle as ref unknown as ref C.SDL_GPUDevice
+}

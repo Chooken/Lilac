@@ -1,0 +1,36 @@
+//# uses
+using Waffle.Math
+using Standard
+
+//# sizes
+/// What the player sees, in final pixels.
+VIEW_W: Int => 384
+VIEW_H: Int => 216
+/// One extra pixel each side, so the picture can shift by a fraction of one.
+MARGIN: Int => 1
+/// The picture's size. Everything else follows from these.
+FINAL_W: Int => VIEW_W + MARGIN * 2
+FINAL_H: Int => VIEW_H + MARGIN * 2
+
+/// The light domain: what the cascades know about, in world pixels.
+DOMAIN_W: Int => 512
+DOMAIN_H: Int => 320
+CASCADES: Int => 5
+/// Pixels between cascade 0's probes.
+SPACING0: Int => 2
+/// The domain moves in steps of the top cascade's spacing, so probes never swim.
+DOMAIN_SNAP: Float32 => 32.0
+
+half_view: function () Vector2 => Vector2.new(to_f32(FINAL_W) * 0.5, to_f32(FINAL_H) * 0.5)
+probes0: function () Vector2 => Vector2.new(to_f32(DOMAIN_W / SPACING0), to_f32(DOMAIN_H / SPACING0))
+domain_size: function () Vector2 => Vector2.new(to_f32(DOMAIN_W), to_f32(DOMAIN_H))
+
+/// `2^n`.
+pow2: function (n: Int) value: Int {
+    value = 1
+    i: Int = 0
+    loop if i < n {
+        value *= 2
+        i += 1
+    }
+}

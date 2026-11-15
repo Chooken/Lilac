@@ -1,0 +1,61 @@
+using Standard
+
+/// What a buffer may be used for (`SDL_GPUBufferUsageFlags`).
+///
+/// ```
+/// usage: BufferUsage = BufferUsage.VERTEX.compute_read()
+/// ```
+BufferUsage: structure {
+
+    private {
+        flags: Bits32
+    }
+
+    /// None.
+    NONE: BufferUsage => BufferUsage { flags = 0x0 }
+
+    /// Vertex data, bound with `bind_vertex_buffers`.
+    VERTEX: BufferUsage => BufferUsage { flags = C.SDL_GPU_BUFFERUSAGE_VERTEX }
+
+    /// Indices, bound with `bind_index_buffer`.
+    INDEX: BufferUsage => BufferUsage { flags = C.SDL_GPU_BUFFERUSAGE_INDEX }
+
+    /// Arguments of indirect draws and dispatches.
+    INDIRECT: BufferUsage => BufferUsage { flags = C.SDL_GPU_BUFFERUSAGE_INDIRECT }
+
+    /// A storage buffer the vertex and fragment stages read.
+    GRAPHICS_READ: BufferUsage => BufferUsage { flags = C.SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ }
+
+    /// A storage buffer compute shaders read.
+    COMPUTE_READ: BufferUsage => BufferUsage { flags = C.SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_READ }
+
+    /// A storage buffer compute shaders write.
+    COMPUTE_WRITE: BufferUsage => BufferUsage { flags = C.SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_WRITE }
+
+    /// Both sets together.
+    union: function (self: BufferUsage, other: BufferUsage) BufferUsage => BufferUsage { flags = self.flags.union(other.flags) }
+
+    /// Whether every one of `other` is in this set.
+    contains: function (self: BufferUsage, other: BufferUsage) Bool => self.flags.contains(other.flags)
+
+    /// This set and `VERTEX`.
+    vertex: function (self: BufferUsage) BufferUsage => self.union(VERTEX)
+
+    /// This set and `INDEX`.
+    index: function (self: BufferUsage) BufferUsage => self.union(INDEX)
+
+    /// This set and `INDIRECT`.
+    indirect: function (self: BufferUsage) BufferUsage => self.union(INDIRECT)
+
+    /// This set and `GRAPHICS_READ`.
+    graphics_read: function (self: BufferUsage) BufferUsage => self.union(GRAPHICS_READ)
+
+    /// This set and `COMPUTE_READ`.
+    compute_read: function (self: BufferUsage) BufferUsage => self.union(COMPUTE_READ)
+
+    /// This set and `COMPUTE_WRITE`.
+    compute_write: function (self: BufferUsage) BufferUsage => self.union(COMPUTE_WRITE)
+
+    /// The C flags, for a call to SDL itself.
+    raw: function (self: BufferUsage) C.SDL_GPUBufferUsageFlags => self.flags
+}

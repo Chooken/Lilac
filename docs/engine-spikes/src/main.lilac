@@ -1,0 +1,267 @@
+// Spikes S1 to S7 of docs/engine-plan.md: compile each shader file with no
+// entry point named, once per target, and print what Slang gives back.
+
+using Standard
+using Standard.C
+using Standard.Io
+using Slang.C
+
+is_null: function (pointer: ref unknown) Bool => @ptr_to_address(pointer) == 0x0
+
+print_bytes: function (pointer: ref unknown, size: Uint) nothing {
+    if is_null(pointer) {
+        print("<null>")
+        return
+    }
+    text: String = String.from_bytes_lossy(UnsafeSlice[Byte].new(pointer as ref Byte, size.to_int_wrapping()))
+    print($"{text}")
+}
+
+category_name: function (category: SlangParameterCategory) text: @byte_buffer {
+    text = "other"
+    if category == SLANG_PARAMETER_CATEGORY_CONSTANT_BUFFER {
+        text = "constant buffer"
+    } else if category == SLANG_PARAMETER_CATEGORY_SHADER_RESOURCE {
+        text = "shader resource"
+    } else if category == SLANG_PARAMETER_CATEGORY_UNORDERED_ACCESS {
+        text = "unordered access"
+    } else if category == SLANG_PARAMETER_CATEGORY_SAMPLER_STATE {
+        text = "sampler"
+    } else if category == SLANG_PARAMETER_CATEGORY_UNIFORM {
+        text = "uniform"
+    } else if category == SLANG_PARAMETER_CATEGORY_DESCRIPTOR_TABLE_SLOT {
+        text = "descriptor slot"
+    } else if category == SLANG_PARAMETER_CATEGORY_PUSH_CONSTANT_BUFFER {
+        text = "push constants"
+    } else if category == SLANG_PARAMETER_CATEGORY_REGISTER_SPACE {
+        text = "register space"
+    } else if category == SLANG_PARAMETER_CATEGORY_SUB_ELEMENT_REGISTER_SPACE {
+        text = "sub-element register space"
+    } else if category == SLANG_PARAMETER_CATEGORY_METAL_ARGUMENT_BUFFER_ELEMENT {
+        text = "metal argument buffer element"
+    } else if category == SLANG_PARAMETER_CATEGORY_MIXED {
+        text = "mixed"
+    }
+}
+
+print_attribute: function (attribute: ref SlangReflectionUserAttribute) nothing {
+    print($"[{spReflectionUserAttribute_GetName(ref attribute)}(")
+    count: CUint = spReflectionUserAttribute_GetArgumentCount(ref attribute)
+    i: CUint = 0
+    loop if i < count {
+        if i > 0 {
+            print(", ")
+        }
+        size: Uint = 0
+        text: CString = spReflectionUserAttribute_GetArgumentValueString(ref attribute, i, ref size)
+        number: CInt = 0
+        real: CFloat = 0.0
+        if not text.is_null() {
+            print("string ")
+            print_bytes(ref text.data as ref unknown, size)
+        } else if spReflectionUserAttribute_GetArgumentValueFloat(ref attribute, i, ref real) >= 0 {
+            print($"float {real}")
+        } else if spReflectionUserAttribute_GetArgumentValueInt(ref attribute, i, ref number) >= 0 {
+            print($"int {number}")
+        } else {
+            print("?")
+        }
+        i += 1
+    }
+    print(")]")
+}
+
+print_variable_attributes: function (variable: ref SlangReflectionVariable, session: ref SlangSession) nothing {
+    count: CUint = spReflectionVariable_GetUserAttributeCount(ref variable)
+    i: CUint = 0
+    loop if i < count {
+        print(" ")
+        print_attribute(ref spReflectionVariable_GetUserAttribute(ref variable, i))
+        i += 1
+    }
+    found: ref SlangReflectionUserAttribute = ref spReflectionVariable_FindUserAttributeByName(ref variable, ref session, CString.literal("Linear\x00"))
+    if not is_null(ref found as ref unknown) {
+        print(" (FindUserAttributeByName Linear: found)")
+    }
+}
+
+print_categories: function (parameter: ref SlangReflectionVariableLayout) nothing {
+    layout: ref SlangReflectionTypeLayout = ref spReflectionVariableLayout_GetTypeLayout(ref parameter)
+    count: CUint = spReflectionTypeLayout_GetCategoryCount(ref layout)
+    c: CUint = 0
+    loop if c < count {
+        category: SlangParameterCategory = spReflectionTypeLayout_GetCategoryByIndex(ref layout, c)
+        print_line($"      {category_name(category)}: offset {spReflectionVariableLayout_GetOffset(ref parameter, category)}, space {spReflectionVariableLayout_GetSpace(ref parameter, category)}, size {spReflectionTypeLayout_GetSize(ref layout, category)}")
+        c += 1
+    }
+}
+
+print_parameters: function (reflection: ref SlangReflection, session: ref SlangSession) nothing {
+    count: CUint = spReflection_GetParameterCount(ref reflection)
+    print_line($"  {count} global parameters:")
+    index: CUint = 0
+    loop if index < count {
+        parameter: ref SlangReflectionParameter = ref spReflection_GetParameterByIndex(ref reflection, index)
+        variable: ref SlangReflectionVariable = ref spReflectionVariableLayout_GetVariable(ref parameter)
+        layout: ref SlangReflectionTypeLayout = ref spReflectionVariableLayout_GetTypeLayout(ref parameter)
+        type: ref SlangReflectionType = ref spReflectionTypeLayout_GetType(ref layout)
+        print($"    {spReflectionVariable_GetName(ref variable)}: kind {spReflectionTypeLayout_getKind(ref layout)}, shape {spReflectionType_GetResourceShape(ref type)}, access {spReflectionType_GetResourceAccess(ref type)}, binding {spReflectionParameter_GetBindingIndex(ref parameter)}, space {spReflectionParameter_GetBindingSpace(ref parameter)}")
+        print_variable_attributes(ref variable, ref session)
+        if spReflectionVariable_HasDefaultValue(ref variable) {
+            value: CFloat = 0.0
+            result: SlangResult = spReflectionVariable_GetDefaultValueFloat(ref variable, ref value)
+            print($" default {value} (result {result})")
+        }
+        print_line("")
+        print_categories(ref parameter)
+        index += 1
+    }
+}
+
+stage_name: function (stage: SlangStage) text: @byte_buffer {
+    text = "other"
+    if stage == SLANG_STAGE_VERTEX {
+        text = "vertex"
+    } else if stage == SLANG_STAGE_FRAGMENT {
+        text = "fragment"
+    } else if stage == SLANG_STAGE_COMPUTE {
+        text = "compute"
+    }
+}
+
+print_entry_points: function (request: ref SlangCompileRequest, session: ref SlangSession, binary: Bool) nothing {
+    reflection: ref SlangReflection = ref spGetReflection(ref request)
+    count: SlangUInt = spReflection_getEntryPointCount(ref reflection)
+    print_line($"  {count} entry points:")
+    index: SlangUInt = 0
+    loop if index < count {
+        entry: ref SlangReflectionEntryPoint = ref spReflection_getEntryPointByIndex(ref reflection, index)
+        sizes: @array(SlangUInt, 3) = @array(SlangUInt, 3) { }
+        spReflectionEntryPoint_getComputeThreadGroupSize(ref entry, 3, ref @array_at(ref sizes, 0x0))
+        print($"  -- entry {index}: {spReflectionEntryPoint_getName(ref entry)}, stage {stage_name(spReflectionEntryPoint_getStage(ref entry))}, threads {@array_at(ref sizes, 0x0)} x {@array_at(ref sizes, 0x1)} x {@array_at(ref sizes, 0x2)}")
+        entry_function: ref SlangReflectionFunction = ref spReflectionEntryPoint_getFunction(ref entry)
+        if is_null(ref entry_function as ref unknown) {
+            print(" (no function)")
+        } else {
+            attributes: CUint = spReflectionFunction_GetUserAttributeCount(ref entry_function)
+            a: CUint = 0
+            loop if a < attributes {
+                print(" ")
+                print_attribute(ref spReflectionFunction_GetUserAttribute(ref entry_function, a))
+                a += 1
+            }
+            found: ref SlangReflectionUserAttribute = ref spReflectionFunction_FindUserAttributeByName(ref entry_function, ref session, CString.literal("Blend\x00"))
+            if not is_null(ref found as ref unknown) {
+                print(" (FindUserAttributeByName Blend: found)")
+            }
+        }
+        print_line("")
+        parameters: CUint = spReflectionEntryPoint_getParameterCount(ref entry)
+        p: CUint = 0
+        loop if p < parameters {
+            parameter: ref SlangReflectionVariableLayout = ref spReflectionEntryPoint_getParameterByIndex(ref entry, p)
+            print_line($"     parameter {spReflectionVariable_GetName(ref spReflectionVariableLayout_GetVariable(ref parameter))}")
+            print_categories(ref parameter)
+            p += 1
+        }
+        size: Uint = 0
+        code: ref unknown = spGetEntryPointCode(ref request, index.to_int32_wrapping(), ref size)
+        print_line($"  code: {size} bytes")
+        if binary {
+            print_spirv_bindings(code, size)
+        } else {
+            print_bytes(code, size)
+            print_line("")
+        }
+        index += 1
+    }
+}
+
+/// Each Binding and DescriptorSet decoration and each OpName in a SPIR-V
+/// module, so the globals a stage kept can be read off.
+print_spirv_bindings: function (code: ref unknown, size: Uint) nothing {
+    words: Uint = size / 4
+    i: Uint = 5
+    loop if i < words {
+        first: Uint32 = @ptr_add(code, (i * 4) as @bit_native) as ref Uint32
+        opcode: Uint32 = first.to_bits().intersection(0xFFFF as Bits32).to_uint32()
+        count: Uint32 = first.to_bits().shift_right(16).to_uint32()
+        if opcode == 5 as Uint32 {
+            target: Uint32 = @ptr_add(code, ((i + 1) * 4) as @bit_native) as ref Uint32
+            print("    OpName %")
+            print($"{target} ")
+            print_bytes(@ptr_add(code, ((i + 2) * 4) as @bit_native), ((count as Uint) - 2) * 4)
+            print_line("")
+        } else if opcode == 71 as Uint32 {
+            target: Uint32 = @ptr_add(code, ((i + 1) * 4) as @bit_native) as ref Uint32
+            decoration: Uint32 = @ptr_add(code, ((i + 2) * 4) as @bit_native) as ref Uint32
+            if decoration == 33 as Uint32 or decoration == 34 as Uint32 {
+                value: Uint32 = @ptr_add(code, ((i + 3) * 4) as @bit_native) as ref Uint32
+                if decoration == 33 as Uint32 {
+                    print_line($"    %{target}: Binding {value}")
+                } else {
+                    print_line($"    %{target}: DescriptorSet {value}")
+                }
+            } else if decoration == 24 as Uint32 {
+                print_line($"    %{target}: NonWritable")
+            } else if decoration == 25 as Uint32 {
+                print_line($"    %{target}: NonReadable")
+            }
+        } else if opcode == 59 as Uint32 {
+            type: Uint32 = @ptr_add(code, ((i + 1) * 4) as @bit_native) as ref Uint32
+            result: Uint32 = @ptr_add(code, ((i + 2) * 4) as @bit_native) as ref Uint32
+            storage: Uint32 = @ptr_add(code, ((i + 3) * 4) as @bit_native) as ref Uint32
+            print_line($"    OpVariable %{result} type %{type} storage class {storage}")
+        } else if opcode == 25 as Uint32 {
+            result: Uint32 = @ptr_add(code, ((i + 1) * 4) as @bit_native) as ref Uint32
+            sampled: Uint32 = @ptr_add(code, ((i + 7) * 4) as @bit_native) as ref Uint32
+            print_line($"    OpTypeImage %{result} sampled {sampled}")
+        }
+        if count == 0 as Uint32 {
+            break
+        }
+        i += count as Uint
+    }
+}
+
+compile: function (session: ref SlangSession, file: @byte_buffer, target_kind: SlangCompileTarget, profile: @byte_buffer) nothing {
+    print_line($"=== {file} for {profile} ===")
+    request: ref SlangCompileRequest = ref spCreateCompileRequest(ref session)
+    target: CInt = spAddCodeGenTarget(ref request, target_kind)
+    spSetTargetProfile(ref request, target, spFindProfile(ref session, CString.literal(profile)))
+    spAddSearchPath(ref request, CString.literal("shaders\x00"))
+    unit: CInt = spAddTranslationUnit(ref request, SLANG_SOURCE_LANGUAGE_SLANG, CString.literal("unit\x00"))
+    spAddTranslationUnitSourceFile(ref request, unit, CString.literal(file))
+    result: SlangResult = spCompile(ref request)
+    diagnostics: CString = spGetDiagnosticOutput(ref request)
+    if not diagnostics.is_null() {
+        print_line($"{diagnostics}")
+    }
+    if result < 0 {
+        print_line($"compile failed: {result}")
+        spDestroyCompileRequest(ref request)
+        return
+    }
+    reflection: ref SlangReflection = ref spGetReflection(ref request)
+    print_parameters(ref reflection, ref session)
+    print_entry_points(ref request, ref session, target_kind == SLANG_SPIRV)
+    dependencies: CInt = spGetDependencyFileCount(ref request)
+    d: CInt = 0
+    loop if d < dependencies {
+        print_line($"  depends on {spGetDependencyFilePath(ref request, d)}")
+        d += 1
+    }
+    spDestroyCompileRequest(ref request)
+}
+
+main: function () nothing {
+    session: ref SlangSession = ref spCreateSession(CString { data = @address_to_ptr(0x0) as ref CChar })
+    compile(ref session, "shaders/Fog.slang\x00", SLANG_SPIRV, "spirv_1_5\x00")
+    compile(ref session, "shaders/Fog.slang\x00", SLANG_SPIRV_ASM, "spirv_1_5\x00")
+    compile(ref session, "shaders/Fog.slang\x00", SLANG_METAL, "metal\x00")
+    compile(ref session, "shaders/Sprite.slang\x00", SLANG_SPIRV_ASM,"spirv_1_5\x00")
+    compile(ref session, "shaders/Sprite.slang\x00", SLANG_METAL, "metal\x00")
+    compile(ref session, "shaders/EntryUniform.slang\x00", SLANG_SPIRV_ASM, "spirv_1_5\x00")
+    compile(ref session, "shaders/EntryUniform.slang\x00", SLANG_METAL, "metal\x00")
+    spDestroySession(ref session)
+}

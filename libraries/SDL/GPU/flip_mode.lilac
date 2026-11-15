@@ -1,0 +1,15 @@
+using Standard.C
+
+/// How a blit mirrors its source (`SDL_FlipMode`).
+///
+/// `@tag` gives the C value; `@from_tag(FlipMode, value)` reads one back.
+FlipMode: either(CInt) {
+    /// Not at all.
+    None = 0
+    /// Left to right.
+    Horizontal = 1
+    /// Top to bottom.
+    Vertical = 2
+    /// Both ways.
+    Both = 3
+}

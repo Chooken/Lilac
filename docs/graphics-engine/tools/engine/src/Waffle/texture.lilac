@@ -1,0 +1,60 @@
+using Standard
+
+/// An image on the GPU: flat, layered or a volume. Copying one shares the
+/// GPU texture, which is released with the last copy. `Tools` makes them.
+Texture: structure {
+
+    private {
+        texture: SDL.GPU.Texture
+        kind: TextureKind
+
+        /// A `width` by `height` texture; `depth` is its layers (`.Layers`)
+        /// or depth (`.Volume`), and 1 for `.Flat`.
+        new: function (
+            device: SDL.GPU.Device,
+            kind: TextureKind,
+            format: TextureFormat,
+            usage: SDL.GPU.TextureUsage,
+            width: Int,
+            height: Int,
+            depth: Int
+        ) texture: Texture else error: SDL.Error {
+            flat: SDL.GPU.TextureCreateInfo = SDL.GPU.TextureCreateInfo.new(gpu_format(format), usage, width, height)
+            info: SDL.GPU.TextureCreateInfo = flat.with_type(kind.texture_type()).with_layers(depth)
+            made: SDL.GPU.Texture = SDL.GPU.Texture.new(device, info) else -> failed: SDL.Error {
+                error = failed
+                fail
+            }
+            texture = Texture { texture = made, kind = kind }
+        }
+
+        /// The whole texture, as a copy names it.
+        region: function (self: readonly Texture) region: SDL.GPU.TextureRegion {
+            region = self.texture.region()
+        }
+
+        /// One layer of a `.Layers` texture.
+        region_of_layer: function (self: readonly Texture, layer: Int) region: SDL.GPU.TextureRegion {
+            region = self.texture.layer_region(layer)
+        }
+
+        /// The `SDL.GPU.Texture` under it.
+        gpu: function (self: readonly Texture) readonly SDL.GPU.Texture => ref self.texture
+
+        /// Its identity: the same for every copy.
+        address: function (self: readonly Texture) @bit_native => @ptr_to_address(ref self.texture.raw() as ref unknown)
+    }
+
+    /// Its shape.
+    get_kind: function (self: readonly Texture) TextureKind => self.kind
+
+    /// How its texels are stored.
+    get_format: function (self: readonly Texture) TextureFormat => engine_format(self.texture.get_format())
+
+    get_width: function (self: readonly Texture) Int => self.texture.get_width()
+
+    get_height: function (self: readonly Texture) Int => self.texture.get_height()
+
+    /// Its layers or depth; 1 when flat.
+    get_depth: function (self: readonly Texture) Int => self.texture.get_layers()
+}

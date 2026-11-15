@@ -1,0 +1,86 @@
+using Standard
+using Standard.C
+
+/// How to create a `Shader`: its code, entry point, format and stage, and
+/// how many resources of each class it binds. SDL numbers each class's
+/// bindings from 0 in its own order (`SDL_CreateGPUShader` documents it).
+///
+/// The code is only borrowed: keep it alive until `Shader.new` returns.
+///
+/// ```
+/// info: ShaderCreateInfo = ShaderCreateInfo.new(code, "main", ShaderFormat.SPIRV, .Fragment).with_samplers(2).with_uniform_buffers(1)
+/// ```
+ShaderCreateInfo: structure {
+    /// The compiled code.
+    code: UnsafeSlice[Byte]
+    /// The entry point's name in the code.
+    entry_point: String
+    /// The code's format: one of the device's.
+    format: ShaderFormat
+    /// The stage it runs in.
+    stage: ShaderStage
+    /// Sampled textures.
+    samplers: Int
+    /// Storage textures.
+    storage_textures: Int
+    /// Storage buffers.
+    storage_buffers: Int
+    /// Uniform buffers.
+    uniform_buffers: Int
+
+    new: function (code: UnsafeSlice[Byte], entry_point: Format, format: ShaderFormat, stage: ShaderStage) info: ShaderCreateInfo {
+        info = ShaderCreateInfo {
+            code = code
+            entry_point = String.new(entry_point)
+            format = format
+            stage = stage
+            samplers = 0
+            storage_textures = 0
+            storage_buffers = 0
+            uniform_buffers = 0
+        }
+    }
+
+    /// The same, binding `count` sampled textures.
+    with_samplers: function (self: ShaderCreateInfo, count: Int) info: ShaderCreateInfo {
+        info = self
+        info.samplers = count
+    }
+
+    /// The same, binding `count` storage textures.
+    with_storage_textures: function (self: ShaderCreateInfo, count: Int) info: ShaderCreateInfo {
+        info = self
+        info.storage_textures = count
+    }
+
+    /// The same, binding `count` storage buffers.
+    with_storage_buffers: function (self: ShaderCreateInfo, count: Int) info: ShaderCreateInfo {
+        info = self
+        info.storage_buffers = count
+    }
+
+    /// The same, binding `count` uniform buffers.
+    with_uniform_buffers: function (self: ShaderCreateInfo, count: Int) info: ShaderCreateInfo {
+        info = self
+        info.uniform_buffers = count
+    }
+
+    /// The `SDL_GPUShaderCreateInfo`, pointing into these settings' code
+    /// and entry point: use it while they live.
+    to_c: function (self: readonly ShaderCreateInfo) info: C.SDL_GPUShaderCreateInfo {
+        entry: CString = self.entry_point
+        code: UnsafeSlice[Byte] = self.code
+        info = C.SDL_GPUShaderCreateInfo {
+            code_size = code.get_count().to_uint_wrapping()
+            code = ref code.base()
+            entrypoint = entry
+            format = self.format.raw()
+            stage = @tag(self.stage)
+            num_samplers = self.samplers.to_uint32_wrapping()
+            num_storage_textures = self.storage_textures.to_uint32_wrapping()
+            num_storage_buffers = self.storage_buffers.to_uint32_wrapping()
+            num_uniform_buffers = self.uniform_buffers.to_uint32_wrapping()
+            props = 0
+        }
+    }
+}

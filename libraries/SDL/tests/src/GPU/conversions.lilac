@@ -1,0 +1,104 @@
+// The creation infos and target types against the C structures SDL reads,
+// built without a GPU.
+
+using Standard
+using Standard.Testing
+using SDL.GPU
+
+test "BufferCreateInfo to C" {
+    info: BufferCreateInfo = BufferCreateInfo.new(BufferUsage.VERTEX.compute_read(), 4096)
+    c: SDL.C.SDL_GPUBufferCreateInfo = info.to_c() else {
+        expect_with(false, "a 4096-byte buffer converts")
+        return
+    }
+    expect(c.size == 4096 as Uint32)
+    expect(c.usage == BufferUsage.VERTEX.compute_read().raw())
+    expect(c.props == 0 as Uint32)
+}
+
+test "BufferCreateInfo refuses sizes SDL cannot hold" {
+    too_big: BufferCreateInfo = BufferCreateInfo.new(BufferUsage.VERTEX, 4294967296)
+    too_big.to_c() else -> error: SDL.Error {
+        expect_text($"{error}", "a buffer of 4294967296 bytes is outside what SDL can make (0 to 4294967295)")
+        negative: BufferCreateInfo = BufferCreateInfo.new(BufferUsage.VERTEX, -1)
+        negative.to_c() else {
+            return
+        }
+        expect_with(false, "a negative size converts")
+        return
+    }
+    expect_with(false, "a 4 GB size converts")
+}
+
+test "TextureCreateInfo to C" {
+    flat: TextureCreateInfo = TextureCreateInfo.new(.Rgba16Float, TextureUsage.SAMPLER.color_target(), 384, 216)
+    info: TextureCreateInfo = flat.with_type(.Layers).with_layers(4).with_levels(3)
+    c: SDL.C.SDL_GPUTextureCreateInfo = info.to_c() else {
+        expect_with(false, "the texture converts")
+        return
+    }
+    expect(c.format == SDL.C.SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT)
+    expect(c.type == SDL.C.SDL_GPU_TEXTURETYPE_2D_ARRAY)
+    expect(c.usage == TextureUsage.SAMPLER.color_target().raw())
+    expect(c.width == 384 as Uint32)
+    expect(c.height == 216 as Uint32)
+    expect(c.layer_count_or_depth == 4 as Uint32)
+    expect(c.num_levels == 3 as Uint32)
+    expect(c.sample_count == SDL.C.SDL_GPU_SAMPLECOUNT_1)
+}
+
+test "a cube has six layers" {
+    cube: TextureCreateInfo = TextureCreateInfo.new(.Rgba8Unorm, TextureUsage.SAMPLER, 64, 64).with_type(.Cube)
+    expect_equal[Int](cube.layers, 6)
+}
+
+test "TextureCreateInfo refuses a negative width" {
+    info: TextureCreateInfo = TextureCreateInfo.new(.Rgba8Unorm, TextureUsage.SAMPLER, -2, 8)
+    info.to_c() else -> error: SDL.Error {
+        expect_text($"{error}", "a texture width of -2 is outside what SDL can make")
+        return
+    }
+    expect_with(false, "a negative width converts")
+}
+
+test "SamplerCreateInfo to C" {
+    c: SDL.C.SDL_GPUSamplerCreateInfo = SamplerCreateInfo.new().with_filter(.Linear).with_address_mode(.Repeat).to_c()
+    expect(c.min_filter == SDL.C.SDL_GPU_FILTER_LINEAR)
+    expect(c.mag_filter == SDL.C.SDL_GPU_FILTER_LINEAR)
+    expect(c.mipmap_mode == SDL.C.SDL_GPU_SAMPLERMIPMAPMODE_NEAREST)
+    expect(c.address_mode_u == SDL.C.SDL_GPU_SAMPLERADDRESSMODE_REPEAT)
+    expect(c.address_mode_w == SDL.C.SDL_GPU_SAMPLERADDRESSMODE_REPEAT)
+    expect(not c.enable_anisotropy)
+    expect(SamplerCreateInfo.new().with_anisotropy(4.0).to_c().enable_anisotropy)
+}
+
+test "ColorTargetDescription to C" {
+    plain: SDL.C.SDL_GPUColorTargetDescription = ColorTargetDescription.new(.Rgba8Unorm).to_c()
+    expect(plain.format == SDL.C.SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM)
+    expect(not plain.blend_state.enable_blend)
+    expect(plain.blend_state.color_write_mask == ColorWrite.ALL.raw())
+
+    description: ColorTargetDescription = ColorTargetDescription.new(.Rgba16Float).with_blend(BlendState.ALPHA)
+    blended: SDL.C.SDL_GPUColorTargetDescription = description.with_write(ColorWrite.RED.green()).to_c()
+    expect(blended.blend_state.enable_blend)
+    expect(blended.blend_state.src_color_blendfactor == SDL.C.SDL_GPU_BLENDFACTOR_SRC_ALPHA)
+    expect(blended.blend_state.dst_color_blendfactor == SDL.C.SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA)
+    expect(blended.blend_state.color_blend_op == SDL.C.SDL_GPU_BLENDOP_ADD)
+    expect(blended.blend_state.color_write_mask == ColorWrite.RED.green().raw())
+    expect(blended.blend_state.enable_color_write_mask)
+}
+
+test "ShaderFormat from C" {
+    formats: ShaderFormat = ShaderFormat.from_raw(SDL.C.SDL_GPU_SHADERFORMAT_SPIRV.to_bits().union(SDL.C.SDL_GPU_SHADERFORMAT_MSL.to_bits()).to_uint32())
+    expect(formats.contains(ShaderFormat.SPIRV))
+    expect(formats.contains(ShaderFormat.MSL))
+    expect(not formats.contains(ShaderFormat.DXIL))
+}
+
+test "Color to C" {
+    c: SDL.C.SDL_FColor = Color.new(0.25, 0.5, 0.75, 1.0).to_c()
+    expect_equal[Float32](c.r, 0.25)
+    expect_equal[Float32](c.g, 0.5)
+    expect_equal[Float32](c.b, 0.75)
+    expect_equal[Float32](c.a, 1.0)
+}

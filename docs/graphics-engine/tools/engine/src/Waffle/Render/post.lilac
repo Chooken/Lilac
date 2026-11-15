@@ -1,0 +1,81 @@
+//# uses
+using Waffle.Math
+using Standard
+using Standard.Collections
+using Waffle.Shaders
+
+//# pass
+BLOOM_LEVELS: Int => 4
+
+size_of_texture: function (texture: readonly Texture) Vector2 =>
+    Vector2.new(to_f32(texture.get_width()), to_f32(texture.get_height()))
+
+/// Bloom, tone curve, dither: `color` to `final`.
+PostPass: structure {
+    private {
+        down: ShaderParameters
+        up: ShaderParameters
+        tonemap: ShaderParameters
+        chain_down: List[Texture]
+        chain_up: List[Texture]
+        final: Texture
+    }
+
+    new: function (tools: Tools) pass: PostPass {
+        hdr: TextureFormat = .Rgba16Float
+        pass = PostPass {
+            down = tools.shader("BloomDown")
+            up = tools.shader("BloomUp")
+            tonemap = tools.shader("Tonemap")
+            chain_down = List[Texture].new()
+            chain_up = List[Texture].new()
+            final = tools.target(.Rgba8Unorm, FINAL_W, FINAL_H)
+        }
+        width: Int = FINAL_W / 2
+        height: Int = FINAL_H / 2
+        i: Int = 0
+        loop if i < BLOOM_LEVELS {
+            pass.chain_down.add(tools.target(hdr, width, height))
+            pass.chain_up.add(tools.target(hdr, width, height))
+            width /= 2
+            height /= 2
+            i += 1
+        }
+    }
+
+    run: function (self, frame: ref Frame) nothing {
+        tools: Tools = frame.tools
+        style: Style = frame.lighting.style
+        color: Texture = frame.board.texture("color")
+        i: Int = 0
+        loop if i < BLOOM_LEVELS {
+            source: Texture = if i == 0 as Int then color else self.chain_down.read(i - 1)
+            self.down.set[Vector2]("source_size", size_of_texture(source))
+            self.down.texture("source", source)
+            self.down.image("output", self.chain_down.read(i))
+            frame.dispatch(ref self.down, self.chain_down.read(i).get_width(), self.chain_down.read(i).get_height(), 1)
+            i += 1
+        }
+        i = BLOOM_LEVELS - 2
+        loop if i >= 0 {
+            target: Texture = self.chain_up.read(i)
+            smaller: Texture = if i == BLOOM_LEVELS - 2 then self.chain_down.read(i + 1) else self.chain_up.read(i + 1)
+            self.up.set[Vector2]("size", size_of_texture(target))
+            self.up.set[Float32]("radius", 1.0)
+            self.up.texture("current", self.chain_down.read(i))
+            self.up.texture("smaller", smaller)
+            self.up.image("output", target)
+            frame.dispatch(ref self.up, target.get_width(), target.get_height(), 1)
+            i -= 1
+        }
+        self.tonemap.set[Vector2]("size", size_of_texture(self.final))
+        self.tonemap.set[Float32]("exposure", style.exposure)
+        self.tonemap.set[Float32]("bloom_amount", style.bloom)
+        self.tonemap.set[Float32]("saturation", style.saturation)
+        self.tonemap.texture("color", color)
+        self.tonemap.texture("bloom", self.chain_up.read(0))
+        self.tonemap.image("output", self.final)
+        frame.dispatch(ref self.tonemap, self.final.get_width(), self.final.get_height(), 1)
+        frame.board.publish("final", self.final)
+    }
+}

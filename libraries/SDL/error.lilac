@@ -1,0 +1,31 @@
+using Standard
+
+/// What went wrong in an SDL call: the text `SDL_GetError` gave right
+/// after it failed. Every wrapper that can fail fails with one.
+///
+/// ```
+/// device: GPU.Device = GPU.Device.new(GPU.DeviceCreateInfo.new()) else -> error: Error {
+///     print_line($"no GPU: {error}")
+///     return
+/// }
+/// ```
+Error: structure {
+    /// SDL's description of the failure.
+    message: String
+
+    /// The calling thread's last SDL error, read now. Call it straight
+    /// after the call that failed: the next failing call replaces it.
+    current: function () error: Error {
+        error = Error { message = String.new($"{C.SDL_GetError()}") }
+    }
+
+    /// An error with a message of the wrapper's own, for a mistake SDL
+    /// would not report (a size past what SDL can hold, say).
+    new: function (message: Format) error: Error {
+        error = Error { message = String.new(message) }
+    }
+
+    @format: function (self: readonly Error, out: ref Formatter) nothing {
+        out.write($"{self.message}")
+    }
+}

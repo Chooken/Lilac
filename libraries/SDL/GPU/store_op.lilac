@@ -1,0 +1,15 @@
+using Standard.C
+
+/// What a pass does with a target's texels when it ends (`SDL_GPUStoreOp`).
+///
+/// `@tag` gives the C value; `@from_tag(StoreOp, value)` reads one back.
+StoreOp: either(CInt) {
+    /// Keep them.
+    Store = 0
+    /// Throw them away.
+    DontCare = 1
+    /// Resolve the samples into the resolve texture and throw them away.
+    Resolve = 2
+    /// Resolve the samples and keep them too.
+    ResolveAndStore = 3
+}

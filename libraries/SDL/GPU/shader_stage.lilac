@@ -1,0 +1,11 @@
+using Standard.C
+
+/// The stage a graphics shader runs in (`SDL_GPUShaderStage`).
+///
+/// `@tag` gives the C value; `@from_tag(ShaderStage, value)` reads one back.
+ShaderStage: either(CInt) {
+    /// Once per vertex.
+    Vertex = 0
+    /// Once per covered pixel.
+    Fragment = 1
+}

@@ -1,0 +1,94 @@
+using Standard.C
+
+/// The texel format a storage texture declares (`SlangImageFormat`), as Slang
+/// names it (`rgba16f` is `Rgba16f`).
+///
+/// `@tag` gives the C value; `@from_tag(ImageFormat, value)` reads one back.
+ImageFormat: either(CInt) {
+    /// `SLANG_IMAGE_FORMAT_unknown`.
+    Unknown = 0
+    /// `SLANG_IMAGE_FORMAT_rgba32f`.
+    Rgba32f = 1
+    /// `SLANG_IMAGE_FORMAT_rgba16f`.
+    Rgba16f = 2
+    /// `SLANG_IMAGE_FORMAT_rg32f`.
+    Rg32f = 3
+    /// `SLANG_IMAGE_FORMAT_rg16f`.
+    Rg16f = 4
+    /// `SLANG_IMAGE_FORMAT_r11f_g11f_b10f`.
+    R11fG11fB10f = 5
+    /// `SLANG_IMAGE_FORMAT_r32f`.
+    R32f = 6
+    /// `SLANG_IMAGE_FORMAT_r16f`.
+    R16f = 7
+    /// `SLANG_IMAGE_FORMAT_rgba16`.
+    Rgba16 = 8
+    /// `SLANG_IMAGE_FORMAT_rgb10_a2`.
+    Rgb10A2 = 9
+    /// `SLANG_IMAGE_FORMAT_rgba8`.
+    Rgba8 = 10
+    /// `SLANG_IMAGE_FORMAT_rg16`.
+    Rg16 = 11
+    /// `SLANG_IMAGE_FORMAT_rg8`.
+    Rg8 = 12
+    /// `SLANG_IMAGE_FORMAT_r16`.
+    R16 = 13
+    /// `SLANG_IMAGE_FORMAT_r8`.
+    R8 = 14
+    /// `SLANG_IMAGE_FORMAT_rgba16_snorm`.
+    Rgba16Snorm = 15
+    /// `SLANG_IMAGE_FORMAT_rgba8_snorm`.
+    Rgba8Snorm = 16
+    /// `SLANG_IMAGE_FORMAT_rg16_snorm`.
+    Rg16Snorm = 17
+    /// `SLANG_IMAGE_FORMAT_rg8_snorm`.
+    Rg8Snorm = 18
+    /// `SLANG_IMAGE_FORMAT_r16_snorm`.
+    R16Snorm = 19
+    /// `SLANG_IMAGE_FORMAT_r8_snorm`.
+    R8Snorm = 20
+    /// `SLANG_IMAGE_FORMAT_rgba32i`.
+    Rgba32i = 21
+    /// `SLANG_IMAGE_FORMAT_rgba16i`.
+    Rgba16i = 22
+    /// `SLANG_IMAGE_FORMAT_rgba8i`.
+    Rgba8i = 23
+    /// `SLANG_IMAGE_FORMAT_rg32i`.
+    Rg32i = 24
+    /// `SLANG_IMAGE_FORMAT_rg16i`.
+    Rg16i = 25
+    /// `SLANG_IMAGE_FORMAT_rg8i`.
+    Rg8i = 26
+    /// `SLANG_IMAGE_FORMAT_r32i`.
+    R32i = 27
+    /// `SLANG_IMAGE_FORMAT_r16i`.
+    R16i = 28
+    /// `SLANG_IMAGE_FORMAT_r8i`.
+    R8i = 29
+    /// `SLANG_IMAGE_FORMAT_rgba32ui`.
+    Rgba32ui = 30
+    /// `SLANG_IMAGE_FORMAT_rgba16ui`.
+    Rgba16ui = 31
+    /// `SLANG_IMAGE_FORMAT_rgb10_a2ui`.
+    Rgb10A2ui = 32
+    /// `SLANG_IMAGE_FORMAT_rgba8ui`.
+    Rgba8ui = 33
+    /// `SLANG_IMAGE_FORMAT_rg32ui`.
+    Rg32ui = 34
+    /// `SLANG_IMAGE_FORMAT_rg16ui`.
+    Rg16ui = 35
+    /// `SLANG_IMAGE_FORMAT_rg8ui`.
+    Rg8ui = 36
+    /// `SLANG_IMAGE_FORMAT_r32ui`.
+    R32ui = 37
+    /// `SLANG_IMAGE_FORMAT_r16ui`.
+    R16ui = 38
+    /// `SLANG_IMAGE_FORMAT_r8ui`.
+    R8ui = 39
+    /// `SLANG_IMAGE_FORMAT_r64ui`.
+    R64ui = 40
+    /// `SLANG_IMAGE_FORMAT_r64i`.
+    R64i = 41
+    /// `SLANG_IMAGE_FORMAT_bgra8`.
+    Bgra8 = 42
+}

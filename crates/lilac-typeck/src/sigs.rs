@@ -83,30 +83,29 @@ impl Checker<'_> {
         let env = self.env_of(def, Vec::new(), None);
         self.with_env(env, |c| {
             let mut ok = true;
-            let mut slot = |c: &mut Self, param: &lilac_ast::Param| -> TypeRef {
+            // `is_param`: a parameter, which may be `lent`; an out may not.
+            let mut slot = |c: &mut Self, param: &lilac_ast::Param, is_param: bool| -> TypeRef {
                 if !param.name.is_empty() {
                     c.record_semantic(leading(param.span, &param.name), SemanticKind::Param);
                 }
                 let is_self = param.name.is_empty() && param.ty.is_self();
                 let ty = match (is_self, parent) {
-                    (true, Some(owner)) => {
-                        let mut ty = c.template_of(owner);
-                        ty.is_ref = true;
-                        ty
-                    }
+                    // The bare `self` is lent: the method never keeps it.
+                    (true, Some(owner)) => TypeRef::lent(c.template_of(owner).id),
+                    _ if is_param => c.resolve_param_syntax(&param.ty),
                     _ => c.resolve_slot_syntax(&param.ty),
                 };
                 ok &= !ty.is_error();
                 ty
             };
-            let params = decl.params.iter().map(|p| slot(c, p)).collect();
+            let params = decl.params.iter().map(|p| slot(c, p, true)).collect();
             // A function that can fail: the success outs, the failure outs,
             // then its `@bit8` flag (`HirFunc::failure`).
             let mut returns: Vec<TypeRef> = decl
                 .returns
                 .iter()
                 .chain(decl.failures.iter().flatten())
-                .map(|p| slot(c, p))
+                .map(|p| slot(c, p, false))
                 .collect();
             for (out, ty) in decl
                 .returns

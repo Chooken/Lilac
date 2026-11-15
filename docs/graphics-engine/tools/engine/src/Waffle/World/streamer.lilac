@@ -1,0 +1,195 @@
+//# uses
+using Waffle.Math
+using Standard
+using Standard.Collections
+using Standard.Heap
+using Standard.Testing
+using Standard.Os as Os
+using Standard.Sync as Sync
+using Waffle.Curves
+
+//# shared
+/// The queue of chunks asked for. `stopping` tells the workers to leave.
+Requests: structure {
+    keys: List[ChunkKey]
+    stopping: Bool
+}
+
+/// What the main thread and the workers share. It lives on the heap and
+/// never moves: the workers hold its address.
+StreamState: structure {
+    requests: Sync.Mutex[Requests]
+    finished: Sync.Mutex[List[ChunkData]]
+    wake: Sync.Condvar
+    source: ChunkSource
+
+    /// Waits for work. False once the workers should leave.
+    next_request: function (self: ref StreamState, key: ref ChunkKey) found: Bool {
+        guard: Sync.MutexGuard[Requests] = self.requests.lock()
+        loop if guard.value().keys.get_count() == 0 as Int and not guard.value().stopping {
+            guard = @move(guard).wait(ref self.wake)
+        }
+        found = false
+        if not guard.value().stopping {
+            key = guard.value().keys.read(0)
+            guard.value().keys.remove(0)
+            found = true
+        }
+    }
+}
+
+//# worker
+worker_main: function (argument: ref unknown) nothing {
+    state: ref StreamState = argument as ref StreamState
+    key: ChunkKey = ChunkKey { x = 0, y = 0 }
+    loop if state.next_request(ref key) {
+        // No lock is held while loading: that is the point of the workers.
+        data: ChunkData = state.source.load(key)
+        guard: Sync.MutexGuard[List[ChunkData]] = state.finished.lock()
+        guard.value().add(data)
+    }
+}
+
+//# streamer
+/// Loads chunks on worker threads. Everything here is called from the main
+/// thread; only the two queues are shared.
+Streamer: structure {
+    private {
+        state: ref StreamState
+        workers: List[Os.Thread]
+    }
+
+    start: function (source: ChunkSource, worker_count: Int) streamer: Streamer {
+        streamer = Streamer {
+            state = ref get_default_allocator().create[StreamState](StreamState {
+                requests = Sync.Mutex[Requests].new(Requests { keys = List[ChunkKey].new(), stopping = false })
+                finished = Sync.Mutex[List[ChunkData]].new(List[ChunkData].new())
+                wake = Sync.Condvar.NEW
+                source = source
+            })
+            workers = List[Os.Thread].new()
+        }
+        entry: ref Os.ThreadEntry = ref worker_main
+        i: Int = 0
+        loop if i < worker_count {
+            thread: Os.Thread = Os.spawn(entry, ref streamer.state as ref unknown).get() else {
+                @panic("could not start a loading thread")
+            }
+            streamer.workers.add(thread)
+            i += 1
+        }
+    }
+
+    /// Replaces what is waiting to be loaded, most urgent first. Anything
+    /// already being loaded finishes regardless.
+    request: function (self, keys: readonly List[ChunkKey]) nothing {
+        guard: Sync.MutexGuard[Requests] = self.state.requests.lock()
+        guard.value().keys.remove_range(Range.of(0, guard.value().keys.get_count()))
+        i: Int = 0
+        loop if i < keys.get_count() {
+            guard.value().keys.add(keys.read(i))
+            i += 1
+        }
+        self.state.wake.notify_all()
+    }
+
+    /// Adds to what is waiting to be loaded, in order.
+    add_requests: function (self, keys: readonly List[ChunkKey]) nothing {
+        guard: Sync.MutexGuard[Requests] = self.state.requests.lock()
+        i: Int = 0
+        loop if i < keys.get_count() {
+            guard.value().keys.add(keys.read(i))
+            i += 1
+        }
+        self.state.wake.notify_all()
+    }
+
+    /// Moves what has finished into `into`.
+    collect: function (self, into: lent List[ChunkData]) nothing {
+        guard: Sync.MutexGuard[List[ChunkData]] = self.state.finished.lock()
+        loop if guard.value().get_count() > 0 {
+            match guard.value().pop() {
+                .Some -> data: ChunkData {
+                    into.add(data)
+                }
+                .None {
+                    break
+                }
+            }
+        }
+    }
+
+    /// How many requests no worker has started yet.
+    waiting_count: function (self) count: Int {
+        guard: Sync.MutexGuard[Requests] = self.state.requests.lock()
+        count = guard.value().keys.get_count()
+    }
+
+    @on_drop: function (self) nothing {
+        guard: Sync.MutexGuard[Requests] = self.state.requests.lock()
+        guard.value().stopping = true
+        @move(guard).unlock()
+        self.state.wake.notify_all()
+        i: Int = 0
+        loop if i < self.workers.get_count() {
+            Os.join(self.workers.read(i))
+            i += 1
+        }
+        get_default_allocator().destroy[StreamState](ref self.state)
+    }
+}
+
+//# tests
+/// A source that counts its calls, and marks each chunk with its key.
+CountingSource: structure {
+    loads: Sync.AtomicInt
+
+    load: function (self, key: ChunkKey) data: ChunkData {
+        self.loads.increment()
+        data = ChunkData.empty(key, ShapeBook.in_atlas(1, 1, 0, 0))
+        data.occluder_count = (key.x as Int) * 1000 + (key.y as Int)
+    }
+}
+
+test "workers load every chunk asked for, once" {
+    source: CountingSource = CountingSource { loads = Sync.AtomicInt.new(0) }
+    streamer: Streamer = Streamer.start(ChunkSource.of[CountingSource](ref source), 3)
+    keys: List[ChunkKey] = List[ChunkKey].new()
+    i: Int = 0
+    loop if i < 40 {
+        keys.add(ChunkKey { x = i.to_int32_wrapping(), y = (i * 2).to_int32_wrapping() })
+        i += 1
+    }
+    streamer.request(keys)
+    got: List[ChunkData] = List[ChunkData].new()
+    loop if got.get_count() < 40 {
+        streamer.collect(ref got)
+        Os.yield_thread()
+    }
+    expect_equal[Int](got.get_count(), 40)
+    seen: Int = 0
+    n: Int = 0
+    loop if n < got.get_count() {
+        data: readonly ChunkData = ref got.read(n)
+        expect_equal[Int](data.occluder_count, (data.key.x as Int) * 1000 + (data.key.y as Int))
+        seen += (data.key.x as Int) + 1
+        n += 1
+    }
+    expect_equal[Int](seen, 820)
+    expect_equal[Int](source.loads.get(), 40)
+}
+
+test "a newer request replaces what is still waiting" {
+    source: CountingSource = CountingSource { loads = Sync.AtomicInt.new(0) }
+    // No workers: nothing is taken from the queue while it is examined.
+    streamer: Streamer = Streamer.start(ChunkSource.of[CountingSource](ref source), 0)
+    keys: List[ChunkKey] = List[ChunkKey].new()
+    keys.add(ChunkKey { x = 1, y = 1 })
+    keys.add(ChunkKey { x = 2, y = 2 })
+    streamer.request(keys)
+    keys.remove(0)
+    keys.remove(0)
+    keys.add(ChunkKey { x = 3, y = 3 })
+    streamer.request(keys)
+    expect_equal[Int](streamer.waiting_count(), 1)
+}

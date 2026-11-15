@@ -1,0 +1,7 @@
+using Standard
+
+/// A window's size, in pixels or screen coordinates as the call says.
+WindowSize: structure {
+    width: Int
+    height: Int
+}

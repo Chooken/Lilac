@@ -1,0 +1,885 @@
+//# uses
+using Standard
+using Standard.Collections
+using Standard.Io
+
+// Compiling a shader (Debug builds only; Release reads the cooked files):
+//
+// 1. Compile `shaders/<name>.slang` once per target, naming no entry point:
+//    Slang finds the `[shader("…")]` ones.
+// 2. Reflect: every property (loose `uniform`s and `ConstantBuffer` fields,
+//    nested ones under dotted paths), every resource, their attributes.
+// 3. Read from each stage's own code what that stage binds: SPIR-V's
+//    `OpEntryPoint` interface, MSL's entry signature.
+// 4. Give each stage's bindings SDL's slots, class by class in reflection
+//    order, and rewrite the code to match. The author never thinks about
+//    bindings, and declarations go in any order.
+
+/// What one of Slang's binding numbers belongs to.
+Owner: either {
+    Buffer: Int
+    Resource: Int
+}
+
+/// Where Slang put one uniform buffer or resource: SPIR-V's set and
+/// binding, and Metal's numbers per kind.
+SlangPlace: structure {
+    owner: Owner
+    set: Int
+    binding: Int
+    texture: Optional[Int]
+    sampler: Optional[Int]
+    buffer: Optional[Int]
+}
+
+/// An entry point Slang found.
+EntryInfo: structure {
+    index: Int
+    stage: Stage
+    name: String
+    threads: ThreadCount
+}
+
+/// How many of each kind of slot one stage binds.
+SlotCounts: structure {
+    uniforms: Int
+    samplers: Int
+    storage_buffers: Int
+    images: Int
+    writes: Int
+}
+
+//# compiling
+private {
+    /// Compiles `shaders/<name>.slang`, or `text` when it is given, for every
+    /// target. `problems` says what went wrong; the result means nothing when
+    /// it has any.
+    compile_shader: function (session: readonly Slang.GlobalSession, name: readonly String, text: Optional[String], problems: ref Problems) shader: CompiledShader {
+        shader = CompiledShader { name = name, targets = List[TargetCode].new(), dependencies = List[String].new() }
+        spirv: TargetCode = compile_target(session, name, text, .Spirv, ref shader.dependencies, ref problems) else {
+            return
+        }
+        shader.targets.add(spirv)
+        metal: TargetCode = compile_target(session, name, text, .Metal, ref shader.dependencies, ref problems) else {
+            return
+        }
+        shader.targets.add(metal)
+    }
+}
+
+private {
+    /// Compiles `shaders/<name>.slang`, or `text`, for one target.
+    compile_target: function (
+        session: readonly Slang.GlobalSession,
+        name: readonly String,
+        text: readonly Optional[String],
+        target: ShaderTarget,
+        dependencies: ref List[String],
+        problems: ref Problems
+    ) code: TargetCode else nothing {
+        base: Slang.CompileInfo = Slang.CompileInfo.new(target.slang_target(), target.profile()).with_search_path("shaders")
+        info: Slang.CompileInfo = base.with_source_file($"shaders/{name}.slang")
+        if text.read() -> source: readonly String {
+            info = base.with_source_text($"{name}.slang", source)
+        }
+        request: Slang.CompileRequest = Slang.CompileRequest.compile(session, info) else -> error: Slang.CompileError {
+            problems.add($"{name} did not compile:\n{error.message}")
+            fail
+        }
+        if target == .Spirv {
+            // The same warnings come from every target: show them once.
+            warnings: String = request.diagnostics()
+            if not warnings.is_empty() {
+                print_error($"{warnings}")
+            }
+            dependencies = request.dependencies()
+        }
+        reflection: Slang.Reflection = request.reflection()
+        state: GraphicsState = GraphicsState.DEFAULT
+        entries: List[EntryInfo] = read_entries(reflection, name, ref state, ref problems) else {
+            fail
+        }
+        layout: ShaderLayout = ShaderLayout.new()
+        places: List[SlangPlace] = List[SlangPlace].new()
+        read_parameters(reflection, target, ref layout, ref places, ref problems, name)
+        if problems.any() {
+            fail
+        }
+        stages: List[StageCode] = List[StageCode].new()
+        e: Int = 0
+        loop if e < entries.get_count() {
+            one: StageCode = stage_code(request, entries.read(e), target, ref layout, places, ref problems, name) else {
+                fail
+            }
+            stages.add(one)
+            e += 1
+        }
+        layout.finish()
+        code = TargetCode { target = target, stages = stages, layout = layout, state = state }
+    }
+}
+
+//# entry-points
+private {
+
+    /// The entry points, vertex before fragment, and the graphics state
+    /// their attributes give. One compute entry, or one vertex and one
+    /// fragment entry; anything else fails, naming what was found.
+    read_entries: function (reflection: Slang.Reflection, shader: readonly String, state: ref GraphicsState, problems: ref Problems) entries: List[EntryInfo] else nothing {
+        entries = List[EntryInfo].new()
+        found: String = String.new("")
+        computes: Int = 0
+        vertices: Int = 0
+        fragments: Int = 0
+        i: Int = 0
+        loop if i < reflection.entry_point_count() {
+            point: Slang.EntryPoint = reflection.entry_point(i)
+            name: String = point.name()
+            if not found.is_empty() {
+                found.add(", ")
+            }
+            found.add($"`{name}` ({slang_stage_name(point.stage())})")
+            if name == "vertex" or name == "fragment" or name == "kernel" {
+                problems.add($"{shader}: an entry point may not be called `{name}`, a Metal keyword: rename it")
+            }
+            check_entry_parameters(point, shader, ref problems)
+            stage: Stage = .Compute
+            known: Bool = true
+            match point.stage() {
+                .Compute => {
+                    stage = .Compute
+                    computes += 1
+                }
+                .Vertex => {
+                    stage = .Vertex
+                    vertices += 1
+                }
+                .Fragment => {
+                    stage = .Fragment
+                    fragments += 1
+                }
+            } else {
+                known = false
+            }
+            if not known {
+                problems.add($"{shader}: `{name}` is a kind of shader the engine does not run; it runs compute, vertex and fragment shaders")
+            } else {
+                size: Slang.ThreadGroupSize = point.thread_group_size()
+                one: EntryInfo = EntryInfo { index = i, stage = stage, name = name, threads = ThreadCount { x = size.x, y = size.y, z = size.z } }
+                if stage == .Fragment {
+                    entries.add(one)
+                } else {
+                    entries.insert(0, one)
+                }
+                if stage != .Compute {
+                    read_attributes(point, stage, ref state, ref problems, shader)
+                }
+            }
+            i += 1
+        }
+        is_compute: Bool = computes == 1 as Int and vertices == 0 as Int and fragments == 0 as Int
+        is_graphics: Bool = computes == 0 as Int and vertices == 1 as Int and fragments == 1 as Int
+        if not is_compute and not is_graphics {
+            if found.is_empty() {
+                found = String.new("none")
+            }
+            problems.add($"{shader}: a shader is one [shader(\"compute\")] entry point, or one [shader(\"vertex\")] and one [shader(\"fragment\")]; found {found}")
+        }
+        if problems.any() {
+            fail
+        }
+    }
+
+    slang_stage_name: function (stage: Slang.Stage) name: @byte_buffer {
+        name = "another kind"
+        match stage {
+            .Compute => name = "compute"
+            .Vertex => name = "vertex"
+            .Fragment => name = "fragment"
+        }
+    }
+
+    /// An entry point's `uniform` parameter lands in push constants on
+    /// Vulkan, which SDL does not use.
+    check_entry_parameters: function (point: Slang.EntryPoint, shader: readonly String, problems: ref Problems) nothing {
+        j: Int = 0
+        loop if j < point.parameter_count() {
+            parameter: Slang.VariableLayout = point.parameter(j)
+            if parameter.type_layout().category() == .Uniform {
+                problems.add($"{shader}: `{point.name()}` takes `{parameter.variable().name()}` as a uniform parameter; declare it as a global `uniform` instead")
+            }
+            j += 1
+        }
+    }
+
+    read_attributes: function (point: Slang.EntryPoint, stage: Stage, state: ref GraphicsState, problems: ref Problems, shader: readonly String) nothing {
+        a: Int = 0
+        loop if a < point.attribute_count() {
+            attribute: Slang.UserAttribute = point.attribute(a)
+            name: String = attribute.name()
+            if name == "DepthWrite" {
+                if stage != .Fragment {
+                    problems.add($"{shader}: [DepthWrite] belongs on the fragment entry point")
+                }
+                value: Int = attribute.argument_int(0) else {
+                    problems.add($"{shader}: [DepthWrite] takes true or false")
+                    a += 1
+                    continue
+                }
+                state.depth_write = value != 0 as Int
+            } else if attribute.argument_count() > 0 {
+                value: String = attribute.argument_string(0) else {
+                    a += 1
+                    continue
+                }
+                read_state_attribute(ref state, stage, name, value, ref problems, shader)
+            }
+            a += 1
+        }
+    }
+
+    //# parameters
+    /// Every global parameter: uniform buffers with their properties, and
+    /// resources, each with Slang's place for it.
+    read_parameters: function (
+        reflection: Slang.Reflection,
+        target: ShaderTarget,
+        layout: ref ShaderLayout,
+        places: ref List[SlangPlace],
+        problems: ref Problems,
+        shader: readonly String
+    ) nothing {
+        if reflection.global_uniform_size() > 0 {
+            // Slang gathers the loose `uniform`s into one buffer of its own.
+            layout.buffers.add(UniformBuffer { name = String.new("globalParams"), size = reflection.global_uniform_size(), start = 0, slots = StageSlots.NONE })
+            binding: Int = reflection.global_uniform_binding()
+            places.add(SlangPlace {
+                owner = .Buffer(0)
+                set = 0
+                binding = binding
+                texture = .None
+                sampler = .None
+                buffer = if target == .Metal then .Some(binding) else .None
+            })
+        }
+        p: Int = 0
+        loop if p < reflection.parameter_count() {
+            parameter: Slang.VariableLayout = reflection.parameter(p)
+            variable: Slang.Variable = parameter.variable()
+            name: String = variable.name()
+            type_layout: Slang.TypeLayout = parameter.type_layout()
+            kind: Slang.TypeKind = type_layout.kind()
+            if kind == .ConstantBuffer {
+                element: Slang.TypeLayout = type_layout.element_type_layout()
+                index: Int = layout.buffers.get_count()
+                layout.buffers.add(UniformBuffer { name = name, size = element.size(.Uniform), start = 0, slots = StageSlots.NONE })
+                add_fields(element, $"{name}.", 0, index, ref layout.properties, ref problems, shader)
+                places.add(place_of(parameter, target, .Buffer(index)))
+            } else if kind == .Resource {
+                if read_resource(parameter, name, ref problems, shader) -> resource: Resource {
+                    index: Int = layout.resources.get_count()
+                    is_image: Bool = resource.class == .ImageWrite
+                    layout.resources.add(resource)
+                    places.add(place_of_resource(parameter, target, index, is_image))
+                }
+            } else if kind == .Scalar or kind == .Vector or kind == .Structure or kind == .Array or kind == .Matrix {
+                // A loose `uniform`, in the global buffer at `globalParams`.
+                add_value(type_layout, variable, name, parameter.offset(.Uniform), 0, ref layout.properties, ref problems, shader)
+            } else if kind == .SamplerState {
+                problems.add($"{shader}: `{name}` is a sampler alone; SDL binds a texture and its sampler together, so declare a Sampler2D and filter it with [Linear]")
+            } else {
+                problems.add($"{shader}: `{name}` cannot be bound: declare ConstantBuffers, uniforms, Sampler2Ds, StructuredBuffers, RWTexture2Ds and RWStructuredBuffers")
+            }
+            p += 1
+        }
+    }
+
+    /// The properties under a structure, its fields' paths after `prefix`.
+    add_fields: function (layout: Slang.TypeLayout, prefix: readonly String, base: Int, buffer: Int, properties: ref List[Property], problems: ref Problems, shader: readonly String) nothing {
+        i: Int = 0
+        loop if i < layout.field_count() {
+            field: Slang.VariableLayout = layout.field(i)
+            variable: Slang.Variable = field.variable()
+            add_value(field.type_layout(), variable, $"{prefix}{variable.name()}", base + field.offset(.Uniform), buffer, ref properties, ref problems, shader)
+            i += 1
+        }
+    }
+
+    /// The property at `path`, or each of a structure's fields.
+    add_value: function (
+        layout: Slang.TypeLayout,
+        variable: Slang.Variable,
+        path: String,
+        offset: Int,
+        buffer: Int,
+        properties: ref List[Property],
+        problems: ref Problems,
+        shader: readonly String
+    ) nothing {
+        type: Slang.Type = layout.type()
+        kind: Slang.TypeKind = type.kind()
+        if kind == .Structure {
+            add_fields(layout, $"{path}.", offset, buffer, ref properties, ref problems, shader)
+        } else if kind == .Scalar or kind == .Vector {
+            properties.add(Property {
+                path = path
+                shape = value_shape(type, path, ref problems, shader)
+                buffer = buffer
+                offset = offset
+                count = 0
+                stride = 0
+                default = default_of(variable)
+            })
+        } else if kind == .Array {
+            element: Slang.TypeLayout = layout.element_type_layout()
+            element_kind: Slang.TypeKind = element.type().kind()
+            if element_kind == .Scalar or element_kind == .Vector {
+                properties.add(Property {
+                    path = path
+                    shape = value_shape(element.type(), path, ref problems, shader)
+                    buffer = buffer
+                    offset = offset
+                    count = type.element_count()
+                    stride = layout.element_stride(.Uniform)
+                    default = default_of(variable)
+                })
+            } else {
+                problems.add($"{shader}: `{path}`: an array of structures belongs in a StructuredBuffer")
+            }
+        } else {
+            problems.add($"{shader}: `{path}`: Lilac cannot set this type; write matrices as float4 rows")
+        }
+    }
+
+    value_shape: function (type: Slang.Type, path: readonly String, problems: ref Problems, shader: readonly String) shape: ValueShape {
+        scalar: Slang.ScalarType = type.scalar_type()
+        components: Int = 1
+        if type.kind() == .Vector {
+            components = type.element_count()
+            scalar = type.element_type().scalar_type()
+        }
+        shape = ValueShape { kind = .Float, components = components }
+        if scalar == .Int32 {
+            shape.kind = .Int
+        } else if scalar == .Uint32 {
+            shape.kind = .Uint
+        } else if scalar != .Float32 {
+            problems.add($"{shader}: `{path}`: only 32-bit float, int and uint values can be set from Lilac")
+        }
+    }
+
+    /// The `[Default(x)]` of a declaration.
+    default_of: function (variable: Slang.Variable) value: Optional[Float32] {
+        value = .None
+        if variable.find_attribute("Default") -> attribute: Slang.UserAttribute {
+            if attribute.argument_float(0) -> number: Float32 {
+                value = .Some(number)
+            }
+        }
+    }
+
+    //# resources
+    read_resource: function (parameter: Slang.VariableLayout, name: readonly String, problems: ref Problems, shader: readonly String) resource: Resource else nothing {
+        layout: Slang.TypeLayout = parameter.type_layout()
+        type: Slang.Type = layout.type()
+        shape: Slang.ResourceShape = type.resource_shape()
+        writes: Bool = type.resource_access() == .ReadWrite
+        resource = Resource {
+            name = name
+            class = .Sampled
+            kind = .Flat
+            format = .None
+            sampler = SamplerSettings.NEAREST
+            stride = 0
+            leaves = List[Leaf].new()
+            slots = StageSlots.NONE
+        }
+        if shape == .StructuredBuffer {
+            resource.class = if writes then .StorageWrite else .StorageRead
+            element: Slang.TypeLayout = layout.element_type_layout()
+            resource.stride = element.stride(.Uniform)
+            add_leaves(element, String.new(""), 0, ref resource.leaves, ref problems, shader, name)
+        } else if shape == .Texture2D or shape == .Texture3D {
+            if shape == .Texture3D {
+                resource.kind = .Volume
+            } else if type.is_array_resource() {
+                resource.kind = .Layers
+            }
+            if writes {
+                resource.class = .ImageWrite
+                resource.format = texture_format_of(parameter.image_format(), name, ref problems, shader)
+            } else if type.is_combined() {
+                resource.class = .Sampled
+                resource.sampler = sampler_of(parameter.variable())
+            } else {
+                problems.add($"{shader}: `{name}`: SDL binds a texture and its sampler together, so declare it as a Sampler2D")
+                fail
+            }
+        } else {
+            problems.add($"{shader}: `{name}`: only 2D, 2D array and 3D textures and structured buffers are supported")
+            fail
+        }
+    }
+
+    /// The scalars of a buffer's element, `prefix` naming where they are.
+    add_leaves: function (layout: Slang.TypeLayout, prefix: String, base: Int, leaves: ref List[Leaf], problems: ref Problems, shader: readonly String, buffer: readonly String) nothing {
+        type: Slang.Type = layout.type()
+        kind: Slang.TypeKind = type.kind()
+        if kind == .Structure {
+            i: Int = 0
+            loop if i < layout.field_count() {
+                field: Slang.VariableLayout = layout.field(i)
+                path: String = if prefix.is_empty() then field.variable().name() else $"{prefix}.{field.variable().name()}"
+                add_leaves(field.type_layout(), path, base + field.offset(.Uniform), ref leaves, ref problems, shader, buffer)
+                i += 1
+            }
+        } else if kind == .Scalar {
+            leaves.add(Leaf { path = prefix, offset = base, kind = scalar_kind(type.scalar_type(), buffer, ref problems, shader) })
+        } else if kind == .Vector {
+            scalar: ScalarKind = scalar_kind(type.element_type().scalar_type(), buffer, ref problems, shader)
+            c: Int = 0
+            loop if c < type.element_count() {
+                leaves.add(Leaf { path = $"{prefix}[{c}]", offset = base + c * 4, kind = scalar })
+                c += 1
+            }
+        } else if kind == .Array {
+            element: Slang.TypeLayout = layout.element_type_layout()
+            stride: Int = layout.element_stride(.Uniform)
+            e: Int = 0
+            loop if e < type.element_count() {
+                add_leaves(element, $"{prefix}[{e}]", base + e * stride, ref leaves, ref problems, shader, buffer)
+                e += 1
+            }
+        } else {
+            problems.add($"{shader}: `{buffer}`: its element holds `{prefix}`, which Lilac cannot lay out; write matrices as float4 rows")
+        }
+    }
+
+    scalar_kind: function (scalar: Slang.ScalarType, buffer: readonly String, problems: ref Problems, shader: readonly String) kind: ScalarKind {
+        kind = .Float
+        if scalar == .Int32 {
+            kind = .Int
+        } else if scalar == .Uint32 {
+            kind = .Uint
+        } else if scalar != .Float32 {
+            problems.add($"{shader}: `{buffer}`: only 32-bit float, int and uint fields can be read from Lilac")
+        }
+    }
+
+    /// The SDL format of a written texture's `[format("…")]`.
+    /// A written texture's format; none for one that states none, which
+    /// takes any (only the engine's own error shader does).
+    texture_format_of: function (format: Slang.ImageFormat, name: readonly String, problems: ref Problems, shader: readonly String) sdl: Optional[SDL.GPU.TextureFormat] {
+        sdl = .None
+        match format {
+            .Unknown => sdl = .None
+            .Rgba16f => sdl = .Some(.Rgba16Float)
+            .Rgba32f => sdl = .Some(.Rgba32Float)
+            .Rg32f => sdl = .Some(.Rg32Float)
+            .R32f => sdl = .Some(.R32Float)
+            .Rgba8 => sdl = .Some(.Rgba8Unorm)
+        } else {
+            problems.add($"{shader}: `{name}`: SDL's storage formats are rgba8, rgba16f, r32f, rg32f and rgba32f")
+        }
+    }
+
+    /// A sampled texture's filtering, from `[Linear]`, `[Repeat]` and `[Mirror]`.
+    sampler_of: function (variable: Slang.Variable) settings: SamplerSettings {
+        settings = SamplerSettings.NEAREST
+        if variable.find_attribute("Linear") -> found: Slang.UserAttribute {
+            settings.filter = .Linear
+        }
+        if variable.find_attribute("Repeat") -> found: Slang.UserAttribute {
+            settings.address = .Repeat
+        }
+        if variable.find_attribute("Mirror") -> found: Slang.UserAttribute {
+            settings.address = .MirrorRepeat
+        }
+    }
+
+    //# places
+    place_of: function (parameter: Slang.VariableLayout, target: ShaderTarget, owner: Owner) place: SlangPlace {
+        place = SlangPlace {
+            owner = owner
+            set = parameter.binding_space()
+            binding = parameter.binding_index()
+            texture = .None
+            sampler = .None
+            buffer = .None
+        }
+        if target == .Metal {
+            layout: Slang.TypeLayout = parameter.type_layout()
+            i: Int = 0
+            loop if i < layout.category_count() {
+                category: Slang.ParameterCategory = layout.category_at(i)
+                if category == .ShaderResource {
+                    place.texture = .Some(parameter.offset(category))
+                } else if category == .SamplerState {
+                    place.sampler = .Some(parameter.offset(category))
+                } else if category == .ConstantBuffer {
+                    place.buffer = .Some(parameter.offset(category))
+                }
+                i += 1
+            }
+        }
+    }
+
+    place_of_resource: function (parameter: Slang.VariableLayout, target: ShaderTarget, index: Int, is_image: Bool) place: SlangPlace {
+        place = place_of(parameter, target, .Resource(index))
+        if target == .Metal {
+            // Metal has no unordered-access kind: a written texture is a
+            // texture and a written buffer a buffer.
+            layout: Slang.TypeLayout = parameter.type_layout()
+            i: Int = 0
+            loop if i < layout.category_count() {
+                category: Slang.ParameterCategory = layout.category_at(i)
+                if category == .UnorderedAccess {
+                    if is_image {
+                        place.texture = .Some(parameter.offset(category))
+                    } else {
+                        place.buffer = .Some(parameter.offset(category))
+                    }
+                }
+                i += 1
+            }
+        }
+    }
+
+    //# stages
+    /// One entry point's code, its bindings moved to SDL's slots.
+    stage_code: function (
+        request: readonly Slang.CompileRequest,
+        entry: readonly EntryInfo,
+        target: ShaderTarget,
+        layout: ref ShaderLayout,
+        places: readonly List[SlangPlace],
+        problems: ref Problems,
+        shader: readonly String
+    ) result: StageCode else nothing {
+        code: List[Byte] = request.entry_point_code(entry.index) else -> error: Slang.CompileError {
+            problems.add($"{shader}: {error.message}")
+            fail
+        }
+        where: String = $"{shader}: the {entry.stage} entry point `{entry.name}`"
+        entry_name: String = String.new("main")
+        counts: SlotCounts = SlotCounts { uniforms = 0, samplers = 0, storage_buffers = 0, images = 0, writes = 0 }
+        if target == .Spirv {
+            words: List[Uint32] = spirv_words(code)
+            found: List[SpirvBinding] = spirv_bindings(words) else -> problem: String {
+                problems.add($"{where}: {problem}")
+                fail
+            }
+            owners: List[Int] = List[Int].new()
+            used: List[Bool] = unused(places.get_count())
+            b: Int = 0
+            loop if b < found.get_count() {
+                at: Int = spirv_place(places, found.read(b)) else {
+                    problems.add($"{where}: binds set {found.read(b).set} binding {found.read(b).binding}, which no declaration has: an engine error")
+                    fail
+                }
+                owners.add(at)
+                used.get(at) = true
+                b += 1
+            }
+            counts = plan_slots(entry.stage, ref layout, places, used)
+            taken: List[Int] = List[Int].new()
+            b = 0
+            loop if b < found.get_count() {
+                set: Int = 0
+                binding: Int = 0
+                spirv_slot(entry.stage, layout, places.read(owners.read(b)), counts, ref set, ref binding)
+                key: Int = set * 65536 + binding
+                if contains(taken, key) {
+                    problems.add($"{where}: two bindings both landed at set {set} binding {binding}: an engine error")
+                    fail
+                }
+                taken.add(key)
+                patch_spirv_binding(ref words, found.read(b), set, binding)
+                b += 1
+            }
+            code = spirv_bytes(words)
+        } else {
+            msl: MslEntry = msl_entry(code, entry.stage) else -> problem: String {
+                problems.add($"{where}: {problem}")
+                fail
+            }
+            entry_name = msl.name
+            owners: List[Int] = List[Int].new()
+            used: List[Bool] = unused(places.get_count())
+            b: Int = 0
+            loop if b < msl.bindings.get_count() {
+                one: readonly MslBinding = ref msl.bindings.read(b)
+                at: Int = metal_place(places, one) else {
+                    problems.add($"{where}: binds [[{one.kind}({one.number})]], which no declaration has: an engine error")
+                    fail
+                }
+                owners.add(at)
+                used.get(at) = true
+                b += 1
+            }
+            counts = plan_slots(entry.stage, ref layout, places, used)
+            numbers: List[Int] = List[Int].new()
+            b = 0
+            loop if b < msl.bindings.get_count() {
+                one: readonly MslBinding = ref msl.bindings.read(b)
+                number: Int = metal_slot(one.kind, entry.stage, layout, places.read(owners.read(b)), counts) else {
+                    problems.add($"{where}: [[{one.kind}({one.number})]] binds a declaration of another kind: an engine error")
+                    fail
+                }
+                numbers.add(number)
+                b += 1
+            }
+            check_metal_numbers(msl.bindings, numbers, where, ref problems)
+            if problems.any() {
+                fail
+            }
+            code = renumber_msl(code, msl.bindings, numbers)
+        }
+        result = StageCode {
+            stage = entry.stage
+            entry = entry_name
+            code = code
+            samplers = counts.samplers
+            storage_buffers = counts.storage_buffers
+            images = counts.images
+            writes = counts.writes
+            uniform_buffers = counts.uniforms
+            threads = if entry.stage == .Compute then entry.threads else ThreadCount.ONE
+        }
+    }
+
+    unused: function (count: Int) flags: List[Bool] {
+        flags = List[Bool].new()
+        i: Int = 0
+        loop if i < count {
+            flags.add(false)
+            i += 1
+        }
+    }
+
+    contains: function (list: readonly List[Int], value: Int) found: Bool {
+        found = false
+        i: Int = 0
+        loop if i < list.get_count() {
+            if list.read(i) == value {
+                found = true
+                return
+            }
+            i += 1
+        }
+    }
+
+    spirv_place: function (places: readonly List[SlangPlace], found: readonly SpirvBinding) index: Int else nothing {
+        index = 0
+        loop if index < places.get_count() {
+            if places.read(index).set == found.set and places.read(index).binding == found.binding {
+                return
+            }
+            index += 1
+        }
+        fail
+    }
+
+    metal_place: function (places: readonly List[SlangPlace], found: readonly MslBinding) index: Int else nothing {
+        index = 0
+        loop if index < places.get_count() {
+            place: readonly SlangPlace = ref places.read(index)
+            number: Optional[Int] = .None
+            match found.kind {
+                .Texture => number = place.texture
+                .Sampler => number = place.sampler
+                .Buffer => number = place.buffer
+            }
+            if number.read() -> n: readonly Int {
+                if n == found.number {
+                    return
+                }
+            }
+            index += 1
+        }
+        fail
+    }
+
+    //# plan
+    /// Gives every uniform buffer and resource `stage` binds its slot, class
+    /// by class, in reflection's order (the loose `uniform`s' buffer first).
+    plan_slots: function (stage: Stage, layout: ref ShaderLayout, places: readonly List[SlangPlace], used: readonly List[Bool]) counts: SlotCounts {
+        counts = SlotCounts { uniforms = 0, samplers = 0, storage_buffers = 0, images = 0, writes = 0 }
+        b: Int = 0
+        loop if b < layout.buffers.get_count() {
+            if owner_used(places, used, .Buffer(b)) {
+                slots: StageSlots = layout.buffers.read(b).slots
+                layout.buffers.get(b).slots = slots.with(stage, counts.uniforms)
+                counts.uniforms += 1
+            }
+            b += 1
+        }
+        r: Int = 0
+        loop if r < layout.resources.get_count() {
+            if owner_used(places, used, .Resource(r)) {
+                resource: ref Resource = ref layout.resources.get(r)
+                slot: Int = 0
+                match resource.class {
+                    .Sampled => {
+                        slot = counts.samplers
+                        counts.samplers += 1
+                    }
+                    .StorageRead => {
+                        slot = counts.storage_buffers
+                        counts.storage_buffers += 1
+                    }
+                    .ImageWrite => {
+                        slot = counts.images
+                        counts.images += 1
+                    }
+                    .StorageWrite => {
+                        slot = counts.writes
+                        counts.writes += 1
+                    }
+                }
+                slots: StageSlots = resource.slots
+                resource.slots = slots.with(stage, slot)
+            }
+            r += 1
+        }
+    }
+
+    owner_used: function (places: readonly List[SlangPlace], used: readonly List[Bool], owner: Owner) found: Bool {
+        found = false
+        i: Int = 0
+        loop if i < places.get_count() {
+            if used.read(i) and places.read(i).owner == owner {
+                found = true
+                return
+            }
+            i += 1
+        }
+    }
+
+    /// SDL's SPIR-V set and binding for `place` in `stage`.
+    spirv_slot: function (stage: Stage, layout: readonly ShaderLayout, place: readonly SlangPlace, counts: SlotCounts, set: ref Int, binding: ref Int) nothing {
+        uniform_set: Int = 2
+        resource_set: Int = 0
+        match stage {
+            .Compute => {
+                uniform_set = 2
+                resource_set = 0
+            }
+            .Vertex => {
+                uniform_set = 1
+                resource_set = 0
+            }
+            .Fragment => {
+                uniform_set = 3
+                resource_set = 2
+            }
+        }
+        match place.owner {
+            .Buffer -> b: Int => {
+                set = uniform_set
+                binding = slot_in(layout.buffers.read(b).slots, stage)
+            }
+            .Resource -> r: Int => {
+                resource: readonly Resource = ref layout.resources.read(r)
+                slot: Int = slot_in(resource.slots, stage)
+                match resource.class {
+                    .Sampled => {
+                        set = resource_set
+                        binding = slot
+                    }
+                    .StorageRead => {
+                        set = resource_set
+                        binding = counts.samplers + slot
+                    }
+                    .ImageWrite => {
+                        set = 1
+                        binding = slot
+                    }
+                    .StorageWrite => {
+                        set = 1
+                        binding = counts.images + slot
+                    }
+                }
+            }
+        }
+    }
+
+    /// SDL's Metal number for a binding of `kind` to `place` in `stage`.
+    metal_slot: function (kind: MslKind, stage: Stage, layout: readonly ShaderLayout, place: readonly SlangPlace, counts: SlotCounts) number: Int else nothing {
+        number = 0
+        match place.owner {
+            .Buffer -> b: Int => {
+                if kind != .Buffer {
+                    fail
+                }
+                number = slot_in(layout.buffers.read(b).slots, stage)
+            }
+            .Resource -> r: Int => {
+                resource: readonly Resource = ref layout.resources.read(r)
+                slot: Int = slot_in(resource.slots, stage)
+                match resource.class {
+                    .Sampled => {
+                        if kind == .Buffer {
+                            fail
+                        }
+                        number = slot
+                    }
+                    .ImageWrite => {
+                        if kind != .Texture {
+                            fail
+                        }
+                        number = counts.samplers + slot
+                    }
+                    .StorageRead => {
+                        if kind != .Buffer {
+                            fail
+                        }
+                        number = counts.uniforms + slot
+                    }
+                    .StorageWrite => {
+                        if kind != .Buffer {
+                            fail
+                        }
+                        number = counts.uniforms + counts.storage_buffers + slot
+                    }
+                }
+            }
+        }
+    }
+
+    slot_in: function (slots: readonly StageSlots, stage: Stage) slot: Int {
+        slot = 0
+        if slots.of(stage).read() -> found: readonly Int {
+            slot = found
+        }
+    }
+
+    /// Each kind's new numbers must run 0, 1, 2… with none twice: anything
+    /// else would bind the wrong thing, so it is an engine error.
+    check_metal_numbers: function (bindings: readonly List[MslBinding], numbers: readonly List[Int], where: readonly String, problems: ref Problems) nothing {
+        check_kind(bindings, numbers, .Texture, where, ref problems)
+        check_kind(bindings, numbers, .Sampler, where, ref problems)
+        check_kind(bindings, numbers, .Buffer, where, ref problems)
+    }
+
+    check_kind: function (bindings: readonly List[MslBinding], numbers: readonly List[Int], kind: MslKind, where: readonly String, problems: ref Problems) nothing {
+        seen: List[Int] = List[Int].new()
+        b: Int = 0
+        loop if b < bindings.get_count() {
+            if bindings.read(b).kind == kind {
+                if contains(seen, numbers.read(b)) {
+                    problems.add($"{where}: two [[{kind}]] bindings both became {numbers.read(b)}: an engine error")
+                }
+                seen.add(numbers.read(b))
+            }
+            b += 1
+        }
+        n: Int = 0
+        loop if n < seen.get_count() {
+            if not contains(seen, n) {
+                problems.add($"{where}: the [[{kind}]] numbers skip {n}: an engine error")
+            }
+            n += 1
+        }
+    }
+}

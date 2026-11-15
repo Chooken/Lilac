@@ -1,0 +1,89 @@
+using Standard
+
+/// One color target of a render pass: the texture drawn to and what the
+/// pass does with it at the start and the end (`SDL_GPUColorTargetInfo`).
+/// `new` keeps what the texture holds and stores what is drawn. It
+/// borrows the texture.
+///
+/// ```
+/// targets: RenderTargets = RenderTargets.new().with_color(ColorTarget.new(albedo).cleared(Color.BLACK))
+/// ```
+ColorTarget: scoped structure {
+    texture: readonly Texture
+    /// The mipmap level drawn to.
+    level: Int
+    /// The layer, or the depth slice of a `.Volume`.
+    layer: Int
+    /// What happens to the texels at the start.
+    load: LoadOp
+    /// What happens to them at the end.
+    store: StoreOp
+    /// What `.Clear` clears to.
+    clear_color: Color
+    /// Whether a texture the GPU still reads hands back fresh memory
+    /// instead of waiting. Only with `.Clear` or `.DontCare`.
+    cycle: Bool
+
+    new: function (texture: readonly Texture) target: ColorTarget {
+        target = ColorTarget {
+            texture = ref texture
+            level = 0
+            layer = 0
+            load = .Load
+            store = .Store
+            clear_color = Color.TRANSPARENT
+            cycle = false
+        }
+    }
+
+    /// The same, cleared to `color` at the start.
+    cleared: function (self: ColorTarget, color: Color) target: ColorTarget {
+        target = self
+        target.load = .Clear
+        target.clear_color = color
+    }
+
+    /// The same, with `load` at the start.
+    with_load: function (self: ColorTarget, load: LoadOp) target: ColorTarget {
+        target = self
+        target.load = load
+    }
+
+    /// The same, with `store` at the end.
+    with_store: function (self: ColorTarget, store: StoreOp) target: ColorTarget {
+        target = self
+        target.store = store
+    }
+
+    /// The same, drawing to `layer` of `level`.
+    with_layer: function (self: ColorTarget, level: Int, layer: Int) target: ColorTarget {
+        target = self
+        target.level = level
+        target.layer = layer
+    }
+
+    /// The same, cycling or not.
+    with_cycle: function (self: ColorTarget, cycle: Bool) target: ColorTarget {
+        target = self
+        target.cycle = cycle
+    }
+
+    /// The `SDL_GPUColorTargetInfo`, with no resolve texture.
+    to_c: function (self: readonly ColorTarget) info: C.SDL_GPUColorTargetInfo {
+        info = C.SDL_GPUColorTargetInfo {
+            texture = ref self.texture.raw()
+            mip_level = self.level.to_uint32_wrapping()
+            layer_or_depth_plane = self.layer.to_uint32_wrapping()
+            clear_color = self.clear_color.to_c()
+            load_op = @tag(self.load)
+            store_op = @tag(self.store)
+            resolve_texture = @address_to_ptr(0x0) as ref C.SDL_GPUTexture
+            resolve_mip_level = 0
+            resolve_layer = 0
+            cycle = self.cycle
+            cycle_resolve_texture = false
+            padding1 = 0
+            padding2 = 0
+        }
+    }
+}

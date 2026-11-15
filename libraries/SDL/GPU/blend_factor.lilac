@@ -1,0 +1,33 @@
+using Standard.C
+
+/// What a blend multiplies a color by (`SDL_GPUBlendFactor`).
+///
+/// `@tag` gives the C value; `@from_tag(BlendFactor, value)` reads one back.
+BlendFactor: either(CInt) {
+    /// 0.
+    Zero = 1
+    /// 1.
+    One = 2
+    /// The shader's color.
+    Source = 3
+    /// 1 minus the shader's color.
+    OneMinusSource = 4
+    /// The target's color.
+    Destination = 5
+    /// 1 minus the target's color.
+    OneMinusDestination = 6
+    /// The shader's alpha.
+    SourceAlpha = 7
+    /// 1 minus the shader's alpha.
+    OneMinusSourceAlpha = 8
+    /// The target's alpha.
+    DestinationAlpha = 9
+    /// 1 minus the target's alpha.
+    OneMinusDestinationAlpha = 10
+    /// The pass's blend constant.
+    Constant = 11
+    /// 1 minus the pass's blend constant.
+    OneMinusConstant = 12
+    /// The smaller of the shader's alpha and 1 minus the target's.
+    SourceAlphaSaturated = 13
+}

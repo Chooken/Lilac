@@ -1,0 +1,65 @@
+using Standard
+using Standard.C
+
+private {
+    /// The one owner of a `MIX_Mixer`, destroyed with the last `Mixer`
+    /// copy, which every sound, track and group holds.
+    MixerContainer: structure {
+        handle: ref C.MIX_Mixer
+        audio: AudioSystem
+
+        @on_drop: function (self) nothing {
+            C.MIX_DestroyMixer(ref self.handle)
+            C.MIX_Quit()
+        }
+    }
+}
+
+/// SDL_mixer playing to the default sound device (`MIX_CreateMixerDevice`):
+/// what sounds, tracks and groups are made from. Copying one shares it.
+///
+/// ```
+/// mixer: Mixer = Mixer.open(audio) else -> error: Error { ... }
+/// sound: Sound = Sound.load(mixer, "assets/drip.wav") else -> error: Error { ... }
+/// track: Track = Track.new(mixer) else -> error: Error { ... }
+/// track.set_sound(sound) else -> error: Error { ... }
+/// track.play(0) else -> error: Error { ... }
+/// ```
+Mixer: structure {
+
+    private {
+        container: Shared[MixerContainer]
+    }
+
+    /// Opens the default playback device.
+    open: function (audio: AudioSystem) mixer: Mixer else error: Error {
+        if not C.MIX_Init() {
+            error = Error.current()
+            fail
+        }
+        handle: CPointer[C.MIX_Mixer] = CPointer[C.MIX_Mixer].new(ref C.MIX_CreateMixerDevice(SDL.C.SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, @address_to_ptr(0x0) as ref SDL.C.SDL_AudioSpec))
+        if handle.is_null() {
+            error = Error.current()
+            C.MIX_Quit()
+            fail
+        }
+        mixer = Mixer {
+            container = Shared[MixerContainer].new(MixerContainer { handle = ref handle.address, audio = audio })
+        }
+    }
+
+    /// Samples per second of what it plays (`MIX_GetMixerFormat`).
+    sample_rate: function (self: readonly Mixer) rate: Int else error: Error {
+        spec: SDL.C.SDL_AudioSpec = SDL.C.SDL_AudioSpec { format = SDL.C.SDL_AUDIO_F32, channels = 0, freq = 0 }
+        if not C.MIX_GetMixerFormat(ref self.raw(), ref spec) {
+            error = Error.current()
+            fail
+        }
+        rate = spec.freq as Int
+    }
+
+    /// The `MIX_Mixer`, for a call to SDL_mixer itself: the escape hatch.
+    /// It stays valid while this `Mixer` lives.
+    raw: function (self: readonly Mixer) ref C.MIX_Mixer =>
+        ref self.container.read().handle as ref unknown as ref C.MIX_Mixer
+}

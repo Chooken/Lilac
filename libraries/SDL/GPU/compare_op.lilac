@@ -1,0 +1,23 @@
+using Standard.C
+
+/// A depth, stencil or sampler comparison (`SDL_GPUCompareOp`).
+///
+/// `@tag` gives the C value; `@from_tag(CompareOp, value)` reads one back.
+CompareOp: either(CInt) {
+    /// Never passes.
+    Never = 1
+    /// Passes when the new value is less.
+    Less = 2
+    /// Passes when the values are equal.
+    Equal = 3
+    /// Passes when the new value is less or equal.
+    LessOrEqual = 4
+    /// Passes when the new value is greater.
+    Greater = 5
+    /// Passes when the values differ.
+    NotEqual = 6
+    /// Passes when the new value is greater or equal.
+    GreaterOrEqual = 7
+    /// Always passes.
+    Always = 8
+}

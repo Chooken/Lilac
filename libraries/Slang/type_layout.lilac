@@ -1,0 +1,77 @@
+using Standard
+using Standard.C
+
+/// A type with its layout for the target (`SlangReflectionTypeLayout`):
+/// sizes, strides, fields and the element of an array or buffer. It
+/// borrows the request.
+///
+/// ```
+/// layout: TypeLayout = parameter.type_layout()
+/// if layout.kind() == .ConstantBuffer {
+///     bytes: Int = layout.element_type_layout().size(.Uniform)
+/// }
+/// ```
+TypeLayout: scoped structure {
+    request: readonly CompileRequest
+
+    private {
+        handle: ref C.SlangReflectionTypeLayout
+    }
+
+    /// The type laid out.
+    type: function (self: readonly TypeLayout) type: Type {
+        type = Type { request = ref self.request, handle = ref C.spReflectionTypeLayout_GetType(ref self.raw()) }
+    }
+
+    /// What kind of type it is.
+    kind: function (self: readonly TypeLayout) TypeKind => @from_tag(TypeKind, C.spReflectionTypeLayout_getKind(ref self.raw()))
+
+    /// Its size in `category`'s units: bytes for `.Uniform`.
+    size: function (self: readonly TypeLayout, category: ParameterCategory) Int =>
+        C.spReflectionTypeLayout_GetSize(ref self.raw(), @tag(category)).to_int_wrapping()
+
+    /// Its size rounded up to its alignment, in `category`'s units.
+    stride: function (self: readonly TypeLayout, category: ParameterCategory) Int =>
+        C.spReflectionTypeLayout_GetStride(ref self.raw(), @tag(category)).to_int_wrapping()
+
+    /// An array's or buffer's distance between elements.
+    element_stride: function (self: readonly TypeLayout, category: ParameterCategory) Int =>
+        C.spReflectionTypeLayout_GetElementStride(ref self.raw(), @tag(category)).to_int_wrapping()
+
+    /// The category it takes room in: one binding class, or `.Mixed`.
+    category: function (self: readonly TypeLayout) ParameterCategory =>
+        @from_tag(ParameterCategory, C.spReflectionTypeLayout_GetParameterCategory(ref self.raw()))
+
+    /// How many categories it takes room in.
+    category_count: function (self: readonly TypeLayout) Int => C.spReflectionTypeLayout_GetCategoryCount(ref self.raw()).to_int_wrapping()
+
+    /// Category `index`; panics past the last.
+    category_at: function (self: readonly TypeLayout, index: Int) category_at: ParameterCategory {
+        check_index(index, self.category_count(), "category")
+        category_at = @from_tag(ParameterCategory, C.spReflectionTypeLayout_GetCategoryByIndex(ref self.raw(), index.to_uint32_wrapping()))
+    }
+
+    /// How many fields a structure has.
+    field_count: function (self: readonly TypeLayout) Int => C.spReflectionTypeLayout_GetFieldCount(ref self.raw()).to_int_wrapping()
+
+    /// Field `index`; panics past the last.
+    field: function (self: readonly TypeLayout, index: Int) field: VariableLayout {
+        check_index(index, self.field_count(), "field")
+        field = VariableLayout {
+            request = ref self.request
+            handle = ref C.spReflectionTypeLayout_GetFieldByIndex(ref self.raw(), index.to_uint32_wrapping())
+        }
+    }
+
+    /// The element of an array, a constant buffer or a structured buffer.
+    element_type_layout: function (self: readonly TypeLayout) layout: TypeLayout {
+        layout = TypeLayout {
+            request = ref self.request
+            handle = ref C.spReflectionTypeLayout_GetElementTypeLayout(ref self.raw())
+        }
+    }
+
+    /// The `SlangReflectionTypeLayout`, for a call to Slang itself.
+    raw: function (self: readonly TypeLayout) ref C.SlangReflectionTypeLayout =>
+        ref self.handle as ref unknown as ref C.SlangReflectionTypeLayout
+}

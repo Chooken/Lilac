@@ -1,0 +1,87 @@
+//# uses
+using Waffle.Math
+using Standard
+using Standard.Collections
+using Waffle.Shaders
+using Waffle.Curves
+
+//# buffers
+/// Everything a frame draws, in the GPU's memory.
+SceneBuffers: structure {
+    instances: Buffer[InstanceData]
+    instance_count: Uint32
+    /// The first `occluder_count` instances are what light sees.
+    occluder_count: Uint32
+    shapes: Buffer[ShapeData]
+    bands: Buffer[BandData]
+    refs: Buffer[Uint32]
+    curves: Buffer[CurveData]
+    materials: Buffer[MaterialData]
+    normals: Texture
+    skin: Buffer[SkinVertex]
+    bones: Buffer[BonePose]
+    characters: List[SkinnedDraw]
+
+    /// Sends a cooked book to the GPU and bakes its normals.
+    create: function (tools: Tools, book: readonly ShapeBook, instances: readonly List[InstanceData], occluder_count: Int, materials: readonly List[MaterialData], skin: readonly List[SkinVertex], bone_count: Int, characters: List[SkinnedDraw]) scene: SceneBuffers {
+        drawing: SDL.GPU.BufferUsage = SDL.GPU.BufferUsage.GRAPHICS_READ
+        uploader: Uploader = Uploader.new(tools.device, 16777216) else -> error: SDL.Error {
+            @panic($"making the scene's uploader: {error}")
+        }
+        uploader.begin() else -> error: SDL.Error {
+            @panic($"mapping the scene's uploader: {error}")
+        }
+        setup: Recorder = tools.record()
+        copy: ref SDL.GPU.CopyPass = ref setup.copy_pass()
+        scene = SceneBuffers {
+            instances = upload[InstanceData](tools, ref copy, ref uploader, instances, drawing)
+            instance_count = to_u32(instances.get_count())
+            occluder_count = to_u32(occluder_count)
+            shapes = upload[ShapeData](tools, ref copy, ref uploader, book.shapes, drawing)
+            bands = upload[BandData](tools, ref copy, ref uploader, book.bands, drawing)
+            refs = upload[Uint32](tools, ref copy, ref uploader, book.refs, drawing)
+            curves = upload[CurveData](tools, ref copy, ref uploader, book.curves, drawing.compute_read())
+            materials = upload[MaterialData](tools, ref copy, ref uploader, materials, drawing.compute_read())
+            normals = tools.target(.Rgba8Unorm, book.atlas_w, book.atlas_h)
+            skin = upload[SkinVertex](tools, ref copy, ref uploader, skin, drawing)
+            bones = storage[BonePose](tools, bone_count, drawing)
+            characters = characters
+        }
+        uploader.end()
+        bake_normals(tools, ref setup, book, scene)
+        @move(setup).finish()
+    }
+
+    /// Binds what every shader that draws curves reads.
+    bind_shapes: function (self: readonly SceneBuffers, program: lent ShaderParameters) nothing {
+        program.buffer[ShapeData]("shapes", self.shapes)
+        program.buffer[BandData]("bands", self.bands)
+        program.buffer[Uint32]("refs", self.refs)
+        program.buffer[CurveData]("curves", self.curves)
+        program.buffer[MaterialData]("materials", self.materials)
+    }
+}
+
+//# bake
+/// One dispatch per shape: each writes its own rectangle of the atlas.
+bake_normals: function (tools: Tools, recorder: ref Recorder, book: readonly ShapeBook, scene: readonly SceneBuffers) nothing {
+    bake: ShaderParameters = tools.shader("BakeNormals")
+    bake.buffer[CurveData]("curves", scene.curves)
+    bake.image("output", scene.normals)
+    i: Int = 0
+    loop if i < book.jobs.get_count() {
+        job: readonly BakeJob = ref book.jobs.read(i)
+        bake.set[Vector2Int]("atlas_min", Vector2Int.new(to_i32(job.atlas_x), to_i32(job.atlas_y)))
+        bake.set[Vector2]("local_min", job.local_min)
+        bake.set[Vector2]("local_per_texel", Vector2.new(job.local_per_texel, job.local_per_texel))
+        bake.set[Uint32]("first_curve", job.first_curve)
+        bake.set[Uint32]("curve_count", job.curve_count)
+        bake.set[Int32]("profile", @tag(job.style.profile))
+        bake.set[Float32]("radius", job.style.radius)
+        bake.set[Float32]("strength", job.style.strength)
+        bake.set[Float32]("noise_scale", job.style.noise_scale)
+        bake.set[Float32]("noise_strength", job.style.noise_strength)
+        bake.record_dispatch(ref recorder, job.width, job.height, 1)
+        i += 1
+    }
+}

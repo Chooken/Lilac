@@ -1,0 +1,125 @@
+// A bare `self` is lent to its method: the method may read and change
+// the receiver, but keeps no reference to it, so the caller's variable is
+// borrowed only while the call runs. After it, the variable moves on its
+// last use with no `@move`. A `lent` parameter is the same for any
+// argument, and a `readonly` one too when the call hands no reference
+// back. A reference into a lent value, held by a local or a capture, is
+// lent too: it is used in the method, never kept.
+
+using Standard
+using Transcript
+
+/// Move-only: it drops once, where its last owner ends.
+Mapping: structure {
+    sum: Int
+    writes: Int
+
+    write: function (self, word: Int) nothing {
+        self.sum += word
+        self.writes += 1
+    }
+
+    get_writes: function (self: readonly Mapping) Int => self.writes
+
+    @on_drop: function (self) nothing {
+        print("drop ")
+    }
+}
+
+Upload: structure {
+    total: Int
+
+    unmap: function (self, mapping: Mapping) nothing {
+        self.total += mapping.sum
+    }
+}
+
+add_twice: function (mapping: lent Mapping, word: Int) nothing {
+    mapping.write(word)
+    mapping.write(word)
+}
+
+/// Copyable through a hook: a copy that is not needed does not run it.
+Tally: structure {
+    count: Int
+
+    add: function (self) nothing {
+        self.count += 1
+    }
+
+    @on_copy: function (self) copy: Tally {
+        print("copy ")
+        copy = Tally { count = self.count }
+    }
+}
+
+count_of: function (tally: Tally) count: Int {
+    count = tally.count
+}
+
+Slot: either {
+    Empty
+    Full: Int
+}
+
+Cell: structure {
+    slot: Slot
+    spare: Int
+
+    /// Changes the payload in place, through a capture of the lent `self`.
+    bump: function (self) nothing {
+        match self.slot {
+            .Full -> value: ref Int {
+                value += 1
+            }
+        }
+        // A `ref` variable into `self` is lent too.
+        spare: ref Int = ref self.spare
+        spare += 10
+    }
+
+    /// Hands a reference into `self` back: the caller keeps the cell
+    /// borrowed while it may hold it.
+    spare_ref: function (self) spare: ref Int {
+        spare = ref self.spare
+    }
+}
+
+program: function () nothing {
+    upload: Upload = Upload { total = 0 }
+    mapping: Mapping = Mapping {
+        sum = 0
+        writes = 0
+    }
+    i: Int = 0
+    loop if i < 4 {
+        mapping.write(i)
+        i += 1
+    }
+    add_twice(ref mapping, 10)
+    print($"{mapping.get_writes()} ")
+    upload.unmap(mapping)
+    print_line($"{upload.total}")
+
+    tally: Tally = Tally { count = 0 }
+    tally.add()
+    tally.add()
+    print_line($"{count_of(tally)}")
+
+    cell: Cell = Cell {
+        slot = .Full(1)
+        spare = 0
+    }
+    cell.bump()
+    cell.spare_ref() += 5
+    match cell.slot {
+        .Full -> value: Int {
+            print_line($"{value} {cell.spare}")
+        }
+    }
+}
+
+test "lent_parameters" {
+    program()
+    Transcript.expect_printed("6 drop 26\n2\n2 15\n")
+}

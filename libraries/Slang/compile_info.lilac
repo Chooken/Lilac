@@ -1,0 +1,85 @@
+using Standard
+using Standard.Collections
+
+/// What a `CompileRequest` compiles: one target and its profile, the
+/// source, and where `import`s are found. Slang finds the entry points by
+/// their `[shader("…")]` attributes, so none are named.
+///
+/// ```
+/// info: CompileInfo = CompileInfo.new(.Spirv, "spirv_1_5").with_source_file("shaders/Fog.slang").with_search_path("shaders")
+/// ```
+CompileInfo: structure {
+    /// What it compiles to.
+    target: CompileTarget
+    /// The target's profile, as Slang names it (`"spirv_1_5"`, `"metal"`).
+    profile: String
+    /// Whether the output code carries `#line` directives back to the
+    /// source.
+    line_directives: Bool
+
+    private {
+        files: List[String]
+        texts: List[SourceText]
+        search_paths: List[String]
+    }
+
+    new: function (target: CompileTarget, profile: Format) info: CompileInfo {
+        info = CompileInfo {
+            target = target
+            profile = String.new(profile)
+            line_directives = false
+            files = List[String].new()
+            texts = List[SourceText].new()
+            search_paths = List[String].new()
+        }
+    }
+
+    /// The same, compiling the file at `path` too.
+    with_source_file: function (self: CompileInfo, path: Format) info: CompileInfo {
+        info = @move(self)
+        info.files.add(String.new(path))
+    }
+
+    /// The same, compiling `text` too, as if it were the file at `path`
+    /// (which names it in diagnostics).
+    with_source_text: function (self: CompileInfo, path: Format, text: Format) info: CompileInfo {
+        info = @move(self)
+        info.texts.add(SourceText { path = String.new(path), text = String.new(text) })
+    }
+
+    /// The same, looking for `import`ed modules in the folder `path` too.
+    with_search_path: function (self: CompileInfo, path: Format) info: CompileInfo {
+        info = @move(self)
+        info.search_paths.add(String.new(path))
+    }
+
+    /// The same, with or without `#line` directives.
+    with_line_directives: function (self: CompileInfo, on: Bool) info: CompileInfo {
+        info = @move(self)
+        info.line_directives = on
+    }
+
+    /// How many source files it compiles.
+    get_file_count: function (self: readonly CompileInfo) Int => self.files.get_count()
+
+    /// Source file `index`'s path.
+    read_file: function (self: readonly CompileInfo, index: Int) readonly String => ref self.files.read(index)
+
+    /// How many source texts it compiles.
+    get_text_count: function (self: readonly CompileInfo) Int => self.texts.get_count()
+
+    /// Source text `index`.
+    read_text: function (self: readonly CompileInfo, index: Int) readonly SourceText => ref self.texts.read(index)
+
+    /// How many search paths it has.
+    get_search_path_count: function (self: readonly CompileInfo) Int => self.search_paths.get_count()
+
+    /// Search path `index`.
+    read_search_path: function (self: readonly CompileInfo, index: Int) readonly String => ref self.search_paths.read(index)
+}
+
+/// Source given as text, and the path that names it.
+SourceText: structure {
+    path: String
+    text: String
+}

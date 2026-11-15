@@ -1,0 +1,152 @@
+using Standard
+using Standard.Collections
+
+// SPIR-V is a list of 32-bit words: a five-word header, then instructions,
+// each starting with a word holding its length (high 16 bits) and opcode
+// (low 16 bits).
+
+OP_ENTRY_POINT: Int => 15
+OP_DECORATE: Int => 71
+DECORATION_BINDING: Int => 33
+DECORATION_DESCRIPTOR_SET: Int => 34
+
+/// A resource variable one stage's SPIR-V binds: its id, Slang's set and
+/// binding, and the words that hold them.
+SpirvBinding: structure {
+    id: Int
+    set: Int
+    binding: Int
+    set_word: Int
+    binding_word: Int
+}
+
+/// The code's bytes as little-endian words.
+spirv_words: function (code: readonly List[Byte]) words: List[Uint32] {
+    words = List[Uint32].new()
+    i: Int = 0
+    loop if i + 3 < code.get_count() {
+        value: Uint32 = (code.read(i) as Uint32)
+            + (code.read(i + 1) as Uint32) * 256
+            + (code.read(i + 2) as Uint32) * 65536
+            + (code.read(i + 3) as Uint32) * 16777216
+        words.add(value)
+        i += 4
+    }
+}
+
+/// The words as bytes again.
+spirv_bytes: function (words: readonly List[Uint32]) code: List[Byte] {
+    code = List[Byte].new()
+    i: Int = 0
+    loop if i < words.get_count() {
+        bits: Bits32 = words.read(i).to_bits()
+        code.add(bits.intersection(0xFF as Bits32).to_uint32().to_uint8_wrapping())
+        code.add(bits.shift_right(8).intersection(0xFF as Bits32).to_uint32().to_uint8_wrapping())
+        code.add(bits.shift_right(16).intersection(0xFF as Bits32).to_uint32().to_uint8_wrapping())
+        code.add(bits.shift_right(24).to_uint32().to_uint8_wrapping())
+        i += 1
+    }
+}
+
+/// Every variable the entry point's interface lists that has a descriptor
+/// set and a binding: what this stage binds. SPIR-V 1.4 and later list every
+/// global an entry point uses, not only its inputs and outputs.
+spirv_bindings: function (words: readonly List[Uint32]) bindings: List[SpirvBinding] else problem: String {
+    bindings = List[SpirvBinding].new()
+    interface: List[Int] = List[Int].new()
+    sets: List[SpirvBinding] = List[SpirvBinding].new()
+    entries: Int = 0
+    i: Int = 5
+    loop if i < words.get_count() {
+        first: Bits32 = words.read(i).to_bits()
+        opcode: Int = first.intersection(0xFFFF as Bits32).to_uint32().to_int_wrapping()
+        length: Int = first.shift_right(16).to_uint32().to_int_wrapping()
+        if length == 0 as Int or i + length > words.get_count() {
+            problem = String.new("the SPIR-V is cut short")
+            fail
+        }
+        if opcode == OP_ENTRY_POINT {
+            entries += 1
+            // The execution model, the function, then the name: a string
+            // of bytes, zero-terminated, padded to whole words.
+            at: Int = i + 3
+            loop if at < i + length {
+                ends: Bool = has_zero_byte(words.read(at))
+                at += 1
+                if ends {
+                    break
+                }
+            }
+            loop if at < i + length {
+                interface.add(words.read(at).to_int_wrapping())
+                at += 1
+            }
+        } else if opcode == OP_DECORATE and length >= 4 {
+            id: Int = words.read(i + 1).to_int_wrapping()
+            decoration: Int = words.read(i + 2).to_int_wrapping()
+            if decoration == DECORATION_BINDING or decoration == DECORATION_DESCRIPTOR_SET {
+                at: Int = find_or_add(ref sets, id)
+                one: ref SpirvBinding = ref sets.get(at)
+                if decoration == DECORATION_BINDING {
+                    one.binding = words.read(i + 3).to_int_wrapping()
+                    one.binding_word = i + 3
+                } else {
+                    one.set = words.read(i + 3).to_int_wrapping()
+                    one.set_word = i + 3
+                }
+            }
+        }
+        i += length
+    }
+    if entries != 1 as Int {
+        problem = String.new($"the SPIR-V has {entries} entry points, not one")
+        fail
+    }
+    s: Int = 0
+    loop if s < sets.get_count() {
+        one: readonly SpirvBinding = ref sets.read(s)
+        if one.set_word >= 0 and one.binding_word >= 0 and contains_id(interface, one.id) {
+            bindings.add(one)
+        }
+        s += 1
+    }
+}
+
+/// Writes `set` and `binding` over the numbers Slang gave `found`.
+patch_spirv_binding: function (words: ref List[Uint32], found: readonly SpirvBinding, set: Int, binding: Int) nothing {
+    words.get(found.set_word) = set.to_uint32_wrapping()
+    words.get(found.binding_word) = binding.to_uint32_wrapping()
+}
+
+private {
+    has_zero_byte: function (word: Uint32) found: Bool {
+        bits: Bits32 = word.to_bits()
+        found = bits.intersection(0xFF as Bits32) == Bits32.ZERO
+            or bits.intersection(0xFF00 as Bits32) == Bits32.ZERO
+            or bits.intersection(0xFF0000 as Bits32) == Bits32.ZERO
+            or bits.intersection(0xFF000000 as Bits32) == Bits32.ZERO
+    }
+
+    find_or_add: function (found: ref List[SpirvBinding], id: Int) index: Int {
+        index = 0
+        loop if index < found.get_count() {
+            if found.read(index).id == id {
+                return
+            }
+            index += 1
+        }
+        found.add(SpirvBinding { id = id, set = 0, binding = 0, set_word = -1, binding_word = -1 })
+    }
+
+    contains_id: function (ids: readonly List[Int], id: Int) found: Bool {
+        found = false
+        i: Int = 0
+        loop if i < ids.get_count() {
+            if ids.read(i) == id {
+                found = true
+                return
+            }
+            i += 1
+        }
+    }
+}

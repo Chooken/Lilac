@@ -1,0 +1,52 @@
+using Standard
+using Standard.Collections
+
+private {
+    /// Where a submitted frame leaves the fence its readbacks wait on.
+    ReadbackSlot: structure {
+        fence: Optional[SDL.GPU.Fence]
+    }
+}
+
+/// A texture on its way back from the GPU, from `Frame.read_back`. It is
+/// there once the frame is submitted and the GPU has run it.
+///
+/// ```
+/// back: Readback = frame.read_back(engine.renderer.picture())
+/// frame.submit()
+/// picture: Picture = back.wait()
+/// ```
+Readback: structure {
+
+    private {
+        downloader: Downloader[Uint32]
+        width: Int
+        height: Int
+        slot: Shared[ReadbackSlot]
+    }
+
+    /// Whether the GPU has finished the frame it was read in.
+    is_ready: function (self: readonly Readback) ready: Bool {
+        ready = false
+        if self.slot.read().fence.read() -> fence: readonly SDL.GPU.Fence {
+            ready = fence.is_signaled()
+        }
+    }
+
+    /// Waits for the GPU, then gives the texels. Panics when the frame
+    /// has not been submitted, since it would wait for ever.
+    wait: function (self: readonly Readback) picture: Picture {
+        if self.slot.read().fence.read() -> fence: readonly SDL.GPU.Fence {
+            wait_for(fence)
+        } else {
+            @panic("a readback was waited on before its frame was submitted")
+        }
+        mapping: SDL.GPU.Mapping = self.downloader.map() else -> error: SDL.Error {
+            @panic($"reading back a texture: {error}")
+        }
+        pixels: List[Uint32] = List[Uint32].new()
+        pixels.add_slice(self.downloader.items(mapping))
+        self.downloader.unmap(mapping)
+        picture = Picture { width = self.width, height = self.height, pixels = pixels }
+    }
+}

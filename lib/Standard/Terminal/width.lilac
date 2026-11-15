@@ -213,7 +213,7 @@ private {
         }
 
         /// The held bytes: room for one scalar.
-        held_bytes: function (self) UnsafeSlice[Byte] => UnsafeSlice[Byte].new(ref @array_at(ref self.held, 0x0), 4)
+        held_bytes: function (self) UnsafeSlice[Byte] => UnsafeSlice[Byte].new(ref @array_at(ref self.held, 0x0) as ref unknown as ref Byte, 4)
 
         /// Takes the first `count` held bytes off.
         drop_held: function (self, count: Int) nothing {

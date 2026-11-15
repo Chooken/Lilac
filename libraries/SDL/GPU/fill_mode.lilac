@@ -1,0 +1,11 @@
+using Standard.C
+
+/// How a triangle is drawn (`SDL_GPUFillMode`).
+///
+/// `@tag` gives the C value; `@from_tag(FillMode, value)` reads one back.
+FillMode: either(CInt) {
+    /// Filled.
+    Fill = 0
+    /// As its edges.
+    Line = 1
+}

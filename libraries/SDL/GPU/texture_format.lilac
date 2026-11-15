@@ -1,0 +1,132 @@
+using Standard.C
+
+/// How a texture's texels are stored (`SDL_GPUTextureFormat`), named as
+/// WebGPU names them. ASTC formats are left out.
+///
+/// `@tag` gives the C value; `@from_tag(TextureFormat, value)` reads one back.
+TextureFormat: either(CInt) {
+    /// 8-bit alpha, read as 0 to 1.
+    A8Unorm = 1
+    /// 8-bit red, read as 0 to 1.
+    R8Unorm = 2
+    /// 8-bit red and green, read as 0 to 1.
+    Rg8Unorm = 3
+    /// 8-bit red, green, blue and alpha, read as 0 to 1: the usual color format.
+    Rgba8Unorm = 4
+    /// 16-bit red, read as 0 to 1.
+    R16Unorm = 5
+    /// 16-bit red and green, read as 0 to 1.
+    Rg16Unorm = 6
+    /// 16-bit red, green, blue and alpha, read as 0 to 1.
+    Rgba16Unorm = 7
+    /// 10-bit red, green and blue and 2-bit alpha, read as 0 to 1.
+    Rgb10a2Unorm = 8
+    /// 5-bit blue, 6-bit green and 5-bit red, read as 0 to 1.
+    B5g6r5Unorm = 9
+    /// 5-bit blue, green and red and 1-bit alpha, read as 0 to 1.
+    Bgr5a1Unorm = 10
+    /// 4-bit blue, green, red and alpha, read as 0 to 1.
+    Bgra4Unorm = 11
+    /// 8-bit blue, green, red and alpha, read as 0 to 1.
+    Bgra8Unorm = 12
+    /// BC1 (DXT1) compressed color.
+    Bc1RgbaUnorm = 13
+    /// BC2 (DXT3) compressed color.
+    Bc2RgbaUnorm = 14
+    /// BC3 (DXT5) compressed color.
+    Bc3RgbaUnorm = 15
+    /// BC4 compressed red.
+    Bc4RUnorm = 16
+    /// BC5 compressed red and green.
+    Bc5RgUnorm = 17
+    /// BC7 compressed color.
+    Bc7RgbaUnorm = 18
+    /// BC6H compressed signed floating-point color.
+    Bc6hRgbFloat = 19
+    /// BC6H compressed unsigned floating-point color.
+    Bc6hRgbUfloat = 20
+    /// 8-bit red, read as -1 to 1.
+    R8Snorm = 21
+    /// 8-bit red and green, read as -1 to 1.
+    Rg8Snorm = 22
+    /// 8-bit red, green, blue and alpha, read as -1 to 1.
+    Rgba8Snorm = 23
+    /// 16-bit red, read as -1 to 1.
+    R16Snorm = 24
+    /// 16-bit red and green, read as -1 to 1.
+    Rg16Snorm = 25
+    /// 16-bit red, green, blue and alpha, read as -1 to 1.
+    Rgba16Snorm = 26
+    /// 16-bit floating-point red.
+    R16Float = 27
+    /// 16-bit floating-point red and green.
+    Rg16Float = 28
+    /// 16-bit floating-point red, green, blue and alpha.
+    Rgba16Float = 29
+    /// 32-bit floating-point red.
+    R32Float = 30
+    /// 32-bit floating-point red and green.
+    Rg32Float = 31
+    /// 32-bit floating-point red, green, blue and alpha.
+    Rgba32Float = 32
+    /// 11-bit red and green and 10-bit blue, unsigned floating point.
+    Rg11b10Ufloat = 33
+    /// 8-bit unsigned integer red.
+    R8Uint = 34
+    /// 8-bit unsigned integer red and green.
+    Rg8Uint = 35
+    /// 8-bit unsigned integer red, green, blue and alpha.
+    Rgba8Uint = 36
+    /// 16-bit unsigned integer red.
+    R16Uint = 37
+    /// 16-bit unsigned integer red and green.
+    Rg16Uint = 38
+    /// 16-bit unsigned integer red, green, blue and alpha.
+    Rgba16Uint = 39
+    /// 32-bit unsigned integer red.
+    R32Uint = 40
+    /// 32-bit unsigned integer red and green.
+    Rg32Uint = 41
+    /// 32-bit unsigned integer red, green, blue and alpha.
+    Rgba32Uint = 42
+    /// 8-bit signed integer red.
+    R8Sint = 43
+    /// 8-bit signed integer red and green.
+    Rg8Sint = 44
+    /// 8-bit signed integer red, green, blue and alpha.
+    Rgba8Sint = 45
+    /// 16-bit signed integer red.
+    R16Sint = 46
+    /// 16-bit signed integer red and green.
+    Rg16Sint = 47
+    /// 16-bit signed integer red, green, blue and alpha.
+    Rgba16Sint = 48
+    /// 32-bit signed integer red.
+    R32Sint = 49
+    /// 32-bit signed integer red and green.
+    Rg32Sint = 50
+    /// 32-bit signed integer red, green, blue and alpha.
+    Rgba32Sint = 51
+    /// `Rgba8Unorm` in the sRGB curve: read and written in linear light.
+    Rgba8UnormSrgb = 52
+    /// `Bgra8Unorm` in the sRGB curve.
+    Bgra8UnormSrgb = 53
+    /// `Bc1RgbaUnorm` in the sRGB curve.
+    Bc1RgbaUnormSrgb = 54
+    /// `Bc2RgbaUnorm` in the sRGB curve.
+    Bc2RgbaUnormSrgb = 55
+    /// `Bc3RgbaUnorm` in the sRGB curve.
+    Bc3RgbaUnormSrgb = 56
+    /// `Bc7RgbaUnorm` in the sRGB curve.
+    Bc7RgbaUnormSrgb = 57
+    /// 16-bit depth.
+    Depth16Unorm = 58
+    /// 24-bit depth.
+    Depth24Unorm = 59
+    /// 32-bit floating-point depth.
+    Depth32Float = 60
+    /// 24-bit depth and an 8-bit stencil.
+    Depth24UnormStencil8 = 61
+    /// 32-bit floating-point depth and an 8-bit stencil.
+    Depth32FloatStencil8 = 62
+}

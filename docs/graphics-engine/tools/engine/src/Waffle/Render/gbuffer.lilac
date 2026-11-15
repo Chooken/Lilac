@@ -1,0 +1,74 @@
+//# uses
+using Waffle.Math
+using Standard
+using Standard.Collections
+using Waffle.Shaders
+using Waffle.Curves
+
+//# pass
+/// Draws every curve into the surfaces the shading reads, `Tools.scale`
+/// times the final size per axis.
+GBufferPass: structure {
+    private {
+        sprites: ShaderParameters
+        skinned: ShaderParameters
+        albedo: Texture
+        normal: Texture
+        light: Texture
+        surface: Texture
+        depth: Texture
+    }
+
+    new: function (tools: Tools) pass: GBufferPass {
+        w: Int = FINAL_W * tools.scale
+        h: Int = FINAL_H * tools.scale
+        pass = GBufferPass {
+            sprites = tools.shader("Sprite")
+            skinned = tools.shader("Skinned")
+            albedo = tools.drawn(.Rgba8Unorm, w, h)
+            normal = tools.drawn(.Rg16Float, w, h)
+            light = tools.drawn(.Rgba16Float, w, h)
+            surface = tools.drawn(.Rgba8Unorm, w, h)
+            depth = tools.depth(w, h)
+        }
+    }
+
+    run: function (self, frame: ref Frame) nothing {
+        self.prepare(ref self.sprites, ref frame)
+        self.sprites.buffer[InstanceData]("instances", frame.scene.instances)
+        self.prepare(ref self.skinned, ref frame)
+        self.skinned.buffer[SkinVertex]("skin", frame.scene.skin)
+        self.skinned.buffer[BonePose]("bones", frame.scene.bones)
+
+        targets: DrawTargets = DrawTargets.new().color(self.albedo).color(self.normal).color(self.light).color(self.surface).depth(self.depth)
+        frame.draw(ref self.sprites, targets, 6, frame.scene.instance_count.to_int_wrapping())
+        i: Int = 0
+        loop if i < frame.scene.characters.get_count() {
+            one: SkinnedDraw = frame.scene.characters.read(i)
+            self.skinned.set[Uint32]("first_vertex", one.first_vertex)
+            self.skinned.set[Uint32]("first_bone", one.first_bone)
+            self.skinned.set[Uint32]("shape", one.shape)
+            self.skinned.set[Uint32]("material", one.material)
+            self.skinned.set[Uint32]("flags", one.flags)
+            self.skinned.set[Float32]("z0", one.z0)
+            self.skinned.set[Vector4]("color", one.color)
+            frame.draw(ref self.skinned, targets, one.vertex_count.to_int_wrapping(), 1)
+            i += 1
+        }
+
+        frame.board.publish("albedo", self.albedo)
+        frame.board.publish("normal", self.normal)
+        frame.board.publish("light", self.light)
+        frame.board.publish("surface", self.surface)
+    }
+
+    private {
+        prepare: function (self, program: lent ShaderParameters, frame: ref Frame) nothing {
+            frame.bind_camera(ref program)
+            program.set[Float32]("z_near", frame.view.z_near)
+            program.set[Float32]("z_far", frame.view.z_far)
+            program.texture("normals", frame.scene.normals)
+            frame.scene.bind_shapes(ref program)
+        }
+    }
+}

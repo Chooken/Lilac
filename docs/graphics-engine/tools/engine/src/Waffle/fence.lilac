@@ -1,0 +1,10 @@
+using Standard
+private {
+    /// Waits for `fence`, the end of a submission's work; panics when SDL
+    /// cannot. The fence is released when its last copy is dropped.
+    wait_for: function (fence: readonly SDL.GPU.Fence) nothing {
+        fence.wait() else -> error: SDL.Error {
+            @panic($"waiting for a fence: {error}")
+        }
+    }
+}

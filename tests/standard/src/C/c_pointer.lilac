@@ -1,0 +1,15 @@
+using Standard
+using Standard.C
+using Standard.Testing
+
+/// Reads a pointer it may not change.
+is_null_through: function (pointer: readonly CPointer[Int]) Bool => pointer.is_null()
+
+test "is_null reads a readonly pointer" {
+    value: Int = 5
+    expect(is_null_through(CPointer[Int].null()))
+    expect(not is_null_through(CPointer[Int].new(ref value)))
+    nothing_there: CVoidPointer = CVoidPointer.null()
+    held: readonly CVoidPointer = ref nothing_there
+    expect(held.is_null())
+}

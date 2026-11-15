@@ -1,0 +1,21 @@
+// The surface and filesystem enumerations against SDL's C constants.
+
+using Standard
+using Standard.Testing
+using SDL.Surface
+using SDL.Filesystem
+
+test "PixelFormat tags" {
+    expect(@tag(PixelFormat.Argb8888) == SDL.C.SDL_PIXELFORMAT_ARGB8888)
+    expect(@tag(PixelFormat.Rgba8888) == SDL.C.SDL_PIXELFORMAT_RGBA8888)
+    expect(@tag(PixelFormat.Abgr8888) == SDL.C.SDL_PIXELFORMAT_ABGR8888)
+    expect(@tag(PixelFormat.Bgra8888) == SDL.C.SDL_PIXELFORMAT_BGRA8888)
+    expect(@tag(PixelFormat.RGBA32) == SDL.C.SDL_PIXELFORMAT_RGBA32)
+}
+
+test "PathType tags" {
+    expect(@tag(PathType.None) == SDL.C.SDL_PATHTYPE_NONE)
+    expect(@tag(PathType.File) == SDL.C.SDL_PATHTYPE_FILE)
+    expect(@tag(PathType.Directory) == SDL.C.SDL_PATHTYPE_DIRECTORY)
+    expect(@tag(PathType.Other) == SDL.C.SDL_PATHTYPE_OTHER)
+}

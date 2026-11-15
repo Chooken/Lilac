@@ -10,8 +10,10 @@ A gradient and a sun disc. Nothing else is needed, because clouds and hills will
 hide most of it. This is also the shortest example of a complete pass.
 
 ```slang
-// file: shaders/Sky.comp.slang
+// file: shaders/Sky.slang
 // The sky behind everything. Rays leave the camera through the screen.
+import engine;
+
 struct SkyParams {
     float2 half_view;
     float distance;
@@ -42,33 +44,32 @@ void cs_main(uint3 id : SV_DispatchThreadID) {
 ```
 
 ```lilac
-// file: src/Render/sky.lilac
+// file: src/Waffle/Render/sky.lilac
+using Waffle.Math
 using Standard
-using SDL.C
-using Gpu
-using Shaders
+using Waffle.Shaders
 
 /// The gradient behind everything. Publishes `background`.
 SkyPass: structure {
     private {
-        program: ref Program
+        program: ShaderParameters
         output: Texture
     }
 
     new: function (tools: Tools) SkyPass => SkyPass {
-        program = ref tools.library.compute("Sky.comp")
-        output = tools.target(SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT, FINAL_W, FINAL_H)
+        program = tools.shader("Sky")
+        output = tools.target(.Rgba16Float, FINAL_W, FINAL_H)
     }
 
     run: function (self, frame: ref Frame) nothing {
-        self.program.set[Vec2]("half_view", half_view())
+        self.program.set[Vector2]("half_view", half_view())
         self.program.set[Float32]("distance", frame.view.distance)
-        self.program.set[Vec4]("sun_direction", frame.lighting.sun_direction)
-        self.program.set[Vec4]("sun_color", frame.lighting.sun_color)
-        self.program.set[Vec4]("zenith", frame.lighting.zenith)
-        self.program.set[Vec4]("horizon", frame.lighting.horizon)
+        self.program.set[Vector4]("sun_direction", frame.lighting.sun_direction)
+        self.program.set[Vector4]("sun_color", frame.lighting.sun_color)
+        self.program.set[Vector4]("zenith", frame.lighting.zenith)
+        self.program.set[Vector4]("horizon", frame.lighting.horizon)
         self.program.image("output", self.output)
-        self.program.dispatch(ref frame.cmd, self.output.width, self.output.height)
+        frame.dispatch(ref self.program, self.output.get_width(), self.output.get_height(), 1)
         frame.board.publish("background", self.output)
     }
 }
@@ -105,8 +106,10 @@ the standard approach from Andrew Schneider's Horizon clouds. A second channel h
 finer detail that erodes the edges.
 
 ```slang
-// file: shaders/CloudNoise.comp.slang
+// file: shaders/CloudNoise.slang
 // A tiling volume of noise: r holds billowy shapes, g finer detail.
+import engine;
+
 struct CloudNoiseParams {
     int size;
 };
@@ -190,9 +193,11 @@ Then the march. At each step, take the density, then a second short march toward
 the sun to see how much light gets here:
 
 ```slang
-// file: shaders/Clouds.comp.slang
+// file: shaders/Clouds.slang
 // A real volume, seen through the pinhole: a slab of the world z_near..z_far
 // filled with noise, marched per pixel, lit by a second march to the sun.
+import engine;
+
 struct CloudParams {
     float2 camera;
     float2 half_view;
@@ -216,7 +221,7 @@ struct CloudParams {
 
 ConstantBuffer<CloudParams> params;
 Sampler2D<float4> background;
-Sampler3D<float4> noise;
+[Linear] [Repeat] Sampler3D<float4> noise;
 [format("rgba16f")] RWTexture2D<float4> output;
 
 static const int VIEW_STEPS = 28;
@@ -239,7 +244,7 @@ float henyey_greenstein(float cosine, float g) {
 ```
 
 ```slang
-// file: shaders/Clouds.comp.slang
+// file: shaders/Clouds.slang
 [shader("compute")]
 [numthreads(8, 8, 1)]
 void cs_main(uint3 id : SV_DispatchThreadID) {
@@ -300,7 +305,7 @@ since it gives you real clouds with real light direction. So quantize it, the sa
 way the shade pass quantizes surfaces:
 
 ```slang
-// file: shaders/Clouds.comp.slang
+// file: shaders/Clouds.slang
     float opacity = 1.0 - transmit.g;
     if (params.bands_per_stop > 0.0 && opacity > 0.0) {
         // Paint it: one colour per step of light, in a few flat layers.
@@ -331,11 +336,10 @@ The parameters come from `Style`: `cloud_bands = 2.5` and `cloud_layers = 3` in 
 painted preset, and 0 in the realistic one, which skips this block. Here's the pass:
 
 ```lilac
-// file: src/Render/clouds.lilac
+// file: src/Waffle/Render/clouds.lilac
+using Waffle.Math
 using Standard
-using SDL.C
-using Gpu
-using Shaders
+using Waffle.Shaders
 
 /// One deck of cloud: a slab of noise, far behind the world.
 CloudSettings: structure {
@@ -362,7 +366,7 @@ CloudSettings: structure {
     }
 }
 
-NOISE_SIZE: Uint32 => 128
+NOISE_SIZE: Int => 128
 
 /// A real volume of cloud over `background`, which it replaces. In a
 /// painted `Style` its light and its opacity come in steps.
@@ -370,7 +374,7 @@ CloudsPass: structure {
     settings: CloudSettings
 
     private {
-        program: ref Program
+        program: ShaderParameters
         noise: Texture
         output: Texture
     }
@@ -378,21 +382,21 @@ CloudsPass: structure {
     new: function (tools: Tools, settings: CloudSettings) pass: CloudsPass {
         pass = CloudsPass {
             settings = settings
-            program = ref tools.library.compute("Clouds.comp")
-            noise = tools.keep(Texture.create_volume(ref tools.device, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, SDL_GPU_TEXTUREUSAGE_SAMPLER.union(SDL_GPU_TEXTUREUSAGE_COMPUTE_STORAGE_WRITE), NOISE_SIZE, NOISE_SIZE, NOISE_SIZE))
-            output = tools.target(SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT, FINAL_W, FINAL_H)
+            program = tools.shader("Clouds")
+            noise = tools.texture(.Volume, .Rgba8Unorm, SDL.GPU.TextureUsage.SAMPLER.compute_write(), NOISE_SIZE, NOISE_SIZE, NOISE_SIZE)
+            output = tools.target(.Rgba16Float, FINAL_W, FINAL_H)
         }
-        setup: ref SDL_GPUCommandBuffer = ref SDL_AcquireGPUCommandBuffer(ref tools.device)
-        bake: ref Program = ref tools.library.compute("CloudNoise.comp")
-        bake.set[Int32]("size", NOISE_SIZE.to_int32_wrapping())
+        setup: Recorder = tools.record()
+        bake: ShaderParameters = tools.shader("CloudNoise")
+        bake.set[Int32]("size", to_i32(NOISE_SIZE))
         bake.image("output", pass.noise)
-        bake.dispatch_depth(ref setup, NOISE_SIZE, NOISE_SIZE, NOISE_SIZE)
-        tools.finish(ref setup)
+        bake.record_dispatch(ref setup, NOISE_SIZE, NOISE_SIZE, NOISE_SIZE)
+        @move(setup).finish()
     }
 
     run: function (self, frame: ref Frame) nothing {
         style: Style = frame.lighting.style
-        sky: Vec4 = frame.lighting.sky
+        sky: Vector4 = frame.lighting.sky
         frame.bind_camera(ref self.program)
         self.program.set[Float32]("z_near", self.settings.z_near)
         self.program.set[Float32]("z_far", self.settings.z_far)
@@ -404,15 +408,15 @@ CloudsPass: structure {
         self.program.set[Float32]("time", frame.view.time)
         self.program.set[Float32]("bands_per_stop", style.cloud_bands)
         self.program.set[Float32]("layers", style.cloud_layers)
-        self.program.set[Vec4]("shadow_tint", style.cloud_shadow)
-        self.program.set[Vec4]("light_tint", style.cloud_light)
-        self.program.set[Vec4]("sun_direction", frame.lighting.sun_direction)
-        self.program.set[Vec4]("sun_color", frame.lighting.sun_color)
-        self.program.set[Vec4]("ambient", Vec4.of(sky.x * 0.4, sky.y * 0.4, sky.z * 0.4, 1.0))
+        self.program.set[Vector4]("shadow_tint", style.cloud_shadow)
+        self.program.set[Vector4]("light_tint", style.cloud_light)
+        self.program.set[Vector4]("sun_direction", frame.lighting.sun_direction)
+        self.program.set[Vector4]("sun_color", frame.lighting.sun_color)
+        self.program.set[Vector4]("ambient", Vector4.new(sky.x * 0.4, sky.y * 0.4, sky.z * 0.4, 1.0))
         frame.read(ref self.program, "background")
-        self.program.texture("noise", self.noise, ref frame.tools.repeat)
+        self.program.texture("noise", self.noise)
         self.program.image("output", self.output)
-        self.program.dispatch(ref frame.cmd, self.output.width, self.output.height)
+        frame.dispatch(ref self.program, self.output.get_width(), self.output.get_height(), 1)
         frame.board.publish("background", self.output)
     }
 }
@@ -451,10 +455,13 @@ no extra work, and the fog's shafts follow the same occluders as everything else
 parallax with depth like the things around them.
 
 ```slang
-// file: shaders/Fog.comp.slang
+// file: shaders/Fog.slang
 // Fog along each view ray, in slices through z. Light comes from the sun
 // visibility and the cascades at the slice's own world position, so shafts
 // follow the same occluders as everything else and parallax with depth.
+import engine;
+import rc;
+
 struct FogParams {
     float2 camera;
     float2 half_view;
@@ -481,11 +488,8 @@ struct FogParams {
 
 ConstantBuffer<FogParams> params;
 Sampler2D<float4> color;
-Sampler2D<float4> cascade0;
-Sampler2D<float> sun;
+[Linear] Sampler2D<float> sun;
 [format("rgba16f")] RWTexture2D<float4> output;
-
-#include "rc_common.slang"
 
 static const int STEPS = 16;
 
@@ -551,11 +555,10 @@ Inside the water slab it's zero. Water has its own medium, and the water pass ha
 it.
 
 ```lilac
-// file: src/Render/fog.lilac
+// file: src/Waffle/Render/fog.lilac
+using Waffle.Math
 using Standard
-using SDL.C
-using Gpu
-using Shaders
+using Waffle.Shaders
 
 FogSettings: structure {
     density: Float32
@@ -583,14 +586,14 @@ FogPass: structure {
     settings: FogSettings
 
     private {
-        program: ref Program
+        program: ShaderParameters
         output: Texture
     }
 
     new: function (tools: Tools, settings: FogSettings) FogPass => FogPass {
         settings = settings
-        program = ref tools.library.compute("Fog.comp")
-        output = tools.target(SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT, FINAL_W, FINAL_H)
+        program = tools.shader("Fog")
+        output = tools.target(.Rgba16Float, FINAL_W, FINAL_H)
     }
 
     run: function (self, frame: ref Frame) nothing {
@@ -604,12 +607,12 @@ FogPass: structure {
         self.program.set[Float32]("z_end", self.settings.z_end)
         self.program.set[Float32]("phase", self.settings.phase)
         self.program.set[Float32]("time", frame.view.time)
-        self.program.set[Vec4]("sun_color", frame.lighting.sun_color)
-        self.program.set[Vec4]("ambient", frame.lighting.ambient)
+        self.program.set[Vector4]("sun_color", frame.lighting.sun_color)
+        self.program.set[Vector4]("ambient", frame.lighting.ambient)
         frame.read(ref self.program, "color")
-        frame.read_linear(ref self.program, "sun")
+        frame.read(ref self.program, "sun")
         self.program.image("output", self.output)
-        self.program.dispatch(ref frame.cmd, self.output.width, self.output.height)
+        frame.dispatch(ref self.program, self.output.get_width(), self.output.get_height(), 1)
         frame.board.publish("color", self.output)
     }
 }

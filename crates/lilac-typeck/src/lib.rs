@@ -22,6 +22,8 @@ mod formats;
 mod generics;
 mod indices;
 mod layout;
+mod leaves;
+mod lent;
 mod literals;
 mod liveness;
 mod memory;

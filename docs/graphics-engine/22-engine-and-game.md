@@ -1,173 +1,13 @@
-# 22. The engine object, and a game
+# 22. A game
 
-All the pieces exist. This chapter ties them together with the one object a game holds,
-then writes a small game: the test scene whose pictures you've been looking at, a flight
-across the open world, and a custom pass the engine has never heard of.
+All the pieces exist, and chapter 15 tied them together into the one object a
+game holds. This chapter writes a small game over it: the test scene whose
+pictures you've been looking at, a flight across the open world, and a custom
+pass the engine has never heard of.
 
-## The Engine
-
-`Engine` does what's tedious and has to be done in a specific order: creating the device,
-opening a window, building the passes, tearing it all down again.
-
-```lilac
-// file: src/Engine/engine.lilac
-using Standard
-using Standard.C
-using Standard.Heap
-using SDL.C
-using Gpu
-using Shaders
-using Render
-
-EngineSettings: structure {
-    title: CString
-    /// Prefer the integrated GPU.
-    low_power: Bool
-    /// G-buffer pixels per final pixel: 2 smooths edges, 1 keeps them crisp.
-    scale: Int
-    /// False opens no window: for tests and tools.
-    windowed: Bool
-}
-
-/// The one object a game holds: the device, the shaders and the frame. The
-/// game calls it; it never calls the game.
-Engine: structure {
-    tools: Tools
-    renderer: Renderer
-    /// Refilled each frame with what changes per frame.
-    uploader: Uploader
-
-    private {
-        library: ref ShaderLibrary
-        window: ref SDL_Window
-        presenter: Optional[Presenter]
-        clock_start: Uint64
-        clock_frequency: Uint64
-        quit: Bool
-        event: SDL_Event
-    }
-```
-
-Starting up means asking SDL for a device that accepts the shader formats we can
-provide. The shader library goes on the heap since `Tools` and every `Program` point at
-it. A `Presenter` exists only if there's a window, so the same code can run headless for
-tests and capture.
-
-```lilac
-// file: src/Engine/engine.lilac
-    start: function (settings: EngineSettings) engine: Engine {
-        if not SDL_Init(SDL_INIT_VIDEO) {
-            die("SDL_Init")
-        }
-        props: SDL_PropertiesID = SDL_CreateProperties()
-        SDL_SetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_SHADERS_SPIRV_BOOLEAN, true)
-        SDL_SetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_SHADERS_MSL_BOOLEAN, true)
-        SDL_SetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_PREFERLOWPOWER_BOOLEAN, settings.low_power)
-        device: ref SDL_GPUDevice = ref SDL_CreateGPUDeviceWithProperties(props)
-        if is_null[SDL_GPUDevice](ref device) {
-            die("SDL_CreateGPUDevice")
-        }
-
-        // `Tools` and the programs point at the library, so it never moves.
-        library: ref ShaderLibrary = ref get_default_allocator().create[ShaderLibrary](ShaderLibrary.create(ref device))
-        tools: Tools = Tools.create(ref device, ref library, settings.scale)
-
-        window: ref SDL_Window = ref null[SDL_Window]()
-        presenter: Optional[Presenter] = .None
-        if settings.windowed {
-            window = ref SDL_CreateWindow(settings.title, to_i32(VIEW_W * 4), to_i32(VIEW_H * 4), SDL_WINDOW_RESIZABLE)
-            if is_null[SDL_Window](ref window) {
-                die("SDL_CreateWindow")
-            }
-            presenter = .Some(Presenter.create(tools, ref window))
-        }
-
-        engine = Engine {
-            tools = tools
-            renderer = Renderer.new()
-            uploader = Uploader.create(ref device, 1048576)
-            library = ref library
-            window = ref window
-            presenter = presenter
-            clock_start = SDL_GetPerformanceCounter()
-            clock_frequency = SDL_GetPerformanceFrequency()
-            quit = false
-            event = SDL_Event.common(SDL_CommonEvent { type = 0, reserved = 0, timestamp = 0 })
-        }
-        add_standard_passes(ref engine.renderer, tools)
-    }
-```
-
-And the frame's public face. Read the comment: **the game calls the engine, and the
-engine never calls the game.** There are no callbacks, no inheritance, no virtual
-`update()`. The game has a loop that decides what to do.
-
-```lilac
-// file: src/Engine/engine.lilac
-    /// Handles the window's events and picks up edited shaders. False once
-    /// the player has closed the window.
-    next_frame: function (self) running: Bool {
-        loop if SDL_PollEvent(ref self.event) {
-            if self.event.quit.type == SDL_EVENT_QUIT {
-                self.quit = true
-            }
-        }
-        self.library.reload_changed()
-        running = not self.quit
-    }
-
-    /// Seconds since `start`.
-    seconds: function (self: readonly Engine) Float32 =>
-        ((SDL_GetPerformanceCounter() - self.clock_start).to_float64_rounded() / self.clock_frequency.to_float64_rounded()).to_float32_rounded()
-
-    /// A command buffer for this frame: record uploads into it, then `show`.
-    begin: function (self) cmd: ref SDL_GPUCommandBuffer {
-        cmd = ref SDL_AcquireGPUCommandBuffer(ref self.tools.device)
-    }
-
-    /// Records the frame, puts it on the window and submits. `camera` may
-    /// be anywhere: the picture is drawn at a whole pixel, and the leftover
-    /// fraction is taken up when it is shown.
-    show: function (self, cmd: ref SDL_GPUCommandBuffer, camera: Vec2, time: Float32, lighting: Lighting, water: WaterBody, scene: ref SceneBuffers) nothing {
-        snapped: Snapped = snap_camera(camera)
-        self.renderer.render(ref cmd, self.tools, View.at(snapped.camera, time), lighting, water, ref scene)
-        if self.presenter.get_ref() -> presenter: ref Presenter {
-            presenter.present(ref cmd, self.renderer.picture(), snapped.fraction)
-        }
-        SDL_SubmitGPUCommandBuffer(ref cmd)
-    }
-
-    /// Debug builds: writes every shader to `assets/shaders` for Release.
-    cook_shaders: function (self) nothing {
-        self.library.cook_all()
-    }
-```
-
-Tear-down runs in `@on_drop`, in the only order that works. Wait for the GPU, release
-what depends on the device, and only then release the device. Because it's a hook, you
-can't forget to do it.
-
-```lilac
-// file: src/Engine/engine.lilac
-    @on_drop: function (self) nothing {
-        device: ref SDL_GPUDevice = ref self.tools.device
-        SDL_WaitForGPUIdle(ref device)
-        if self.presenter.get_ref() -> presenter: ref Presenter {
-            presenter.release()
-        }
-        self.uploader.release()
-        self.tools.release()
-        self.library.release()
-        get_default_allocator().destroy[ShaderLibrary](ref self.library)
-        if not is_null[SDL_Window](ref self.window) {
-            SDL_ReleaseWindowFromGPUDevice(ref device, ref self.window)
-            SDL_DestroyWindow(ref self.window)
-        }
-        SDL_DestroyGPUDevice(ref device)
-        SDL_Quit()
-    }
-}
-```
+The game is the demo project from chapter 16, and it never names SDL or
+Slang. It holds an `Engine`, `Texture`s, `Buffer`s and `Frame`s, and asks
+`engine.input()` what the player is doing.
 
 ## A scene
 
@@ -177,7 +17,7 @@ and everything else after, as the renderer expects. The rest of this function sh
 walls, a facet, parallax backdrops, a tree, and a walk along the ground placing grass.
 
 ```lilac
-// file: src/scene.lilac
+// file: demo/src/scene.lilac
 /// Every instance of the test scene: what stops light first.
 TestScene: structure {
     book: ShapeBook
@@ -199,25 +39,25 @@ build_test_scene: function () scene: TestScene {
     terrain: Uint32 = book.finish(first, 48, 1.0, rough)
 
     first = book.mark()
-    book.rectangle(Vec2.of(-30.0, -60.0), Vec2.of(10.0, 80.0))
+    book.rectangle(Vector2.new(-30.0, -60.0), Vector2.new(10.0, 80.0))
     wall: Uint32 = book.finish(first, 4, 1.0, stone)
 
     first = book.mark()
-    book.rectangle(Vec2.of(0.0, -60.0), Vec2.of(120.0, 80.0))
+    book.rectangle(Vector2.new(0.0, -60.0), Vector2.new(120.0, 80.0))
     wall_side: Uint32 = book.finish(first, 4, 1.0, stone)
 
     first = book.mark()
-    book.rectangle(Vec2.of(0.0, 0.0), Vec2.of(40.0, 16.0))
+    book.rectangle(Vector2.new(0.0, 0.0), Vector2.new(40.0, 16.0))
     beam: Uint32 = book.finish(first, 4, 1.0, stone)
 
     first = book.mark()
-    book.circle(Vec2.of(0.0, 0.0), 6.0, 1.0)
+    book.circle(Vector2.new(0.0, 0.0), 6.0, 1.0)
     disc: Uint32 = book.finish(first, 4, 2.0, smooth)
 
     first = book.mark()
-    book.quad(Vec2.of(-1.4, 0.0), Vec2.of(-0.6, -7.0), Vec2.of(1.6, -14.0))
-    book.quad(Vec2.of(1.6, -14.0), Vec2.of(1.4, -6.0), Vec2.of(1.4, 0.0))
-    book.line(Vec2.of(1.4, 0.0), Vec2.of(-1.4, 0.0))
+    book.quad(Vector2.new(-1.4, 0.0), Vector2.new(-0.6, -7.0), Vector2.new(1.6, -14.0))
+    book.quad(Vector2.new(1.6, -14.0), Vector2.new(1.4, -6.0), Vector2.new(1.4, 0.0))
+    book.line(Vector2.new(1.4, 0.0), Vector2.new(-1.4, 0.0))
     blade: Uint32 = book.finish(first, 4, 4.0, smooth)
 
     first = book.mark()
@@ -234,30 +74,30 @@ build_test_scene: function () scene: TestScene {
 
     // A tree: a trunk and two branches, and scalloped clumps of leaves.
     first = book.mark()
-    book.quad(Vec2.of(-8.0, 2.0), Vec2.of(-3.0, -22.0), Vec2.of(-4.0, -50.0))
-    book.quad(Vec2.of(-4.0, -50.0), Vec2.of(-8.0, -70.0), Vec2.of(-26.0, -86.0))
-    book.line(Vec2.of(-26.0, -86.0), Vec2.of(-22.0, -90.0))
-    book.quad(Vec2.of(-22.0, -90.0), Vec2.of(-6.0, -72.0), Vec2.of(0.0, -60.0))
-    book.quad(Vec2.of(0.0, -60.0), Vec2.of(8.0, -76.0), Vec2.of(20.0, -92.0))
-    book.line(Vec2.of(20.0, -92.0), Vec2.of(24.0, -88.0))
-    book.quad(Vec2.of(24.0, -88.0), Vec2.of(8.0, -70.0), Vec2.of(5.0, -48.0))
-    book.quad(Vec2.of(5.0, -48.0), Vec2.of(4.0, -22.0), Vec2.of(9.0, 2.0))
-    book.line(Vec2.of(9.0, 2.0), Vec2.of(-8.0, 2.0))
+    book.quad(Vector2.new(-8.0, 2.0), Vector2.new(-3.0, -22.0), Vector2.new(-4.0, -50.0))
+    book.quad(Vector2.new(-4.0, -50.0), Vector2.new(-8.0, -70.0), Vector2.new(-26.0, -86.0))
+    book.line(Vector2.new(-26.0, -86.0), Vector2.new(-22.0, -90.0))
+    book.quad(Vector2.new(-22.0, -90.0), Vector2.new(-6.0, -72.0), Vector2.new(0.0, -60.0))
+    book.quad(Vector2.new(0.0, -60.0), Vector2.new(8.0, -76.0), Vector2.new(20.0, -92.0))
+    book.line(Vector2.new(20.0, -92.0), Vector2.new(24.0, -88.0))
+    book.quad(Vector2.new(24.0, -88.0), Vector2.new(8.0, -70.0), Vector2.new(5.0, -48.0))
+    book.quad(Vector2.new(5.0, -48.0), Vector2.new(4.0, -22.0), Vector2.new(9.0, 2.0))
+    book.line(Vector2.new(9.0, 2.0), Vector2.new(-8.0, 2.0))
     trunk: Uint32 = book.finish(first, 12, 1.0, NormalStyle { profile = .Round, radius = 6.0, strength = 1.0, noise_scale = 0.3, noise_strength = 0.6 })
 
     first = book.mark()
-    book.scallop(Vec2.of(0.0, 0.0), 26.0, 11, 0.28)
+    book.scallop(Vector2.new(0.0, 0.0), 26.0, 11, 0.28)
     clump: Uint32 = book.finish(first, 12, 1.0, NormalStyle { profile = .Round, radius = 26.0, strength = 1.1, noise_scale = 0.22, noise_strength = 1.0 })
 
     // An arm: one outline, bent by moving a proxy mesh.
     first = book.mark()
-    book.quad(Vec2.of(0.0, -6.0), Vec2.of(30.0, -9.0), Vec2.of(60.0, -3.0))
-    book.quad(Vec2.of(60.0, -3.0), Vec2.of(66.0, 0.0), Vec2.of(60.0, 3.0))
-    book.quad(Vec2.of(60.0, 3.0), Vec2.of(30.0, 9.0), Vec2.of(0.0, 6.0))
-    book.quad(Vec2.of(0.0, 6.0), Vec2.of(-6.0, 0.0), Vec2.of(0.0, -6.0))
+    book.quad(Vector2.new(0.0, -6.0), Vector2.new(30.0, -9.0), Vector2.new(60.0, -3.0))
+    book.quad(Vector2.new(60.0, -3.0), Vector2.new(66.0, 0.0), Vector2.new(60.0, 3.0))
+    book.quad(Vector2.new(60.0, 3.0), Vector2.new(30.0, 9.0), Vector2.new(0.0, 6.0))
+    book.quad(Vector2.new(0.0, 6.0), Vector2.new(-6.0, 0.0), Vector2.new(0.0, -6.0))
     arm: Uint32 = book.finish(first, 8, 2.0, smooth)
     skin: List[SkinVertex] = List[SkinVertex].new()
-    arm_vertices: Uint32 = add_limb_mesh(ref skin, Vec2.of(-7.0, -10.0), Vec2.of(67.0, 10.0), 16, 30.0, 8.0)
+    arm_vertices: Uint32 = add_limb_mesh(ref skin, Vector2.new(-7.0, -10.0), Vector2.new(67.0, 10.0), 16, 30.0, 8.0)
     characters: List[SkinnedDraw] = List[SkinnedDraw].new()
     characters.add(SkinnedDraw {
         first_vertex = 0
@@ -278,40 +118,40 @@ build_test_scene: function () scene: TestScene {
     i: Int = 0
     loop if i < 6 {
         item: InstanceData = book.instance(beam, MATERIAL_STONE, FLAG_OCCLUDER, rgb(0.35, 0.30, 0.26))
-        item.translate = Vec2.of(to_f32(i) * 72.0 - 20.0, -130.0)
+        item.translate = Vector2.new(to_f32(i) * 72.0 - 20.0, -130.0)
         instances.add(item)
         i += 1
     }
     lamp: InstanceData = book.instance(disc, MATERIAL_LAMP, FLAG_OCCLUDER, rgb(1.0, 0.62, 0.25))
-    lamp.translate = Vec2.of(92.0, 22.0)
+    lamp.translate = Vector2.new(92.0, 22.0)
     instances.add(lamp)
-    lamp.translate = Vec2.of(214.0, 40.0)
+    lamp.translate = Vector2.new(214.0, 40.0)
     lamp.color = rgb(0.35, 0.65, 1.0)
     instances.add(lamp)
-    lamp.translate = Vec2.of(150.0, 150.0)
+    lamp.translate = Vector2.new(150.0, 150.0)
     lamp.color = rgb(0.5, 1.0, 0.6)
     instances.add(lamp)
     occluder_count: Int = instances.get_count()
 
     // What only the camera sees.
     side: InstanceData = book.instance(wall_side, MATERIAL_STONE, 0, rgb(0.42, 0.40, 0.38))
-    side.axis_x = Vec2.of(0.0, 0.0)
+    side.axis_x = Vector2.new(0.0, 0.0)
     side.z_per_x = 1.0
-    side.translate = Vec2.of(10.0, 0.0)
+    side.translate = Vector2.new(10.0, 0.0)
     instances.add(side)
 
     // The tree stands on the right bank.
-    tree_foot: Vec2 = Vec2.of(292.0, terrain_y(292.0))
+    tree_foot: Vector2 = Vector2.new(292.0, terrain_y(292.0))
     bark: InstanceData = book.instance(trunk, MATERIAL_BARK, 0, rgb(0.42, 0.28, 0.18))
     bark.translate = tree_foot
     bark.z0 = -2.0
     instances.add(bark)
-    leaves: Vec4 = rgb(0.30, 0.52, 0.16)
-    instances.add(leaf_clump(book, clump, tree_foot + Vec2.of(-44.0, -86.0), 0.70, -1.0, leaves))
-    instances.add(leaf_clump(book, clump, tree_foot + Vec2.of(46.0, -92.0), 0.75, -1.0, leaves))
-    instances.add(leaf_clump(book, clump, tree_foot + Vec2.of(-26.0, -112.0), 1.0, -5.0, leaves))
-    instances.add(leaf_clump(book, clump, tree_foot + Vec2.of(26.0, -118.0), 1.05, -6.0, leaves))
-    instances.add(leaf_clump(book, clump, tree_foot + Vec2.of(0.0, -140.0), 1.0, -8.0, leaves))
+    leaves: Vector4 = rgb(0.30, 0.52, 0.16)
+    instances.add(leaf_clump(book, clump, tree_foot + Vector2.new(-44.0, -86.0), 0.70, -1.0, leaves))
+    instances.add(leaf_clump(book, clump, tree_foot + Vector2.new(46.0, -92.0), 0.75, -1.0, leaves))
+    instances.add(leaf_clump(book, clump, tree_foot + Vector2.new(-26.0, -112.0), 1.0, -5.0, leaves))
+    instances.add(leaf_clump(book, clump, tree_foot + Vector2.new(26.0, -118.0), 1.05, -6.0, leaves))
+    instances.add(leaf_clump(book, clump, tree_foot + Vector2.new(0.0, -140.0), 1.0, -8.0, leaves))
     backdrop: InstanceData = book.instance(far_hills, MATERIAL_DISTANT, 0, rgb(0.30, 0.38, 0.50))
     backdrop.z0 = 900.0
     instances.add(backdrop)
@@ -320,7 +160,7 @@ build_test_scene: function () scene: TestScene {
     instances.add(backdrop)
     backdrop = book.instance(near_bushes, MATERIAL_DISTANT, 0, rgb(0.05, 0.07, 0.05))
     backdrop.z0 = -150.0
-    backdrop.translate = Vec2.of(0.0, 60.0)
+    backdrop.translate = Vector2.new(0.0, 60.0)
     instances.add(backdrop)
 
     // Clutter: a deterministic walk along the ground.
@@ -335,9 +175,9 @@ build_test_scene: function () scene: TestScene {
             c: Float32 = angle.cos() * scale
             s: Float32 = angle.sin() * scale
             item: InstanceData = book.instance(blade, MATERIAL_LEAF, 0, rgb(random.between(0.2, 0.35), random.between(0.42, 0.6), random.between(0.12, 0.22)))
-            item.axis_x = Vec2.of(c, s)
-            item.axis_y = Vec2.of(-s, c)
-            item.translate = Vec2.of(x, y + 1.5)
+            item.axis_x = Vector2.new(c, s)
+            item.axis_y = Vector2.new(-s, c)
+            item.translate = Vector2.new(x, y + 1.5)
             item.z0 = random.between(-18.0, 4.0)
             instances.add(item)
         }
@@ -348,42 +188,43 @@ build_test_scene: function () scene: TestScene {
 }
 ```
 
-The arm's bones are computed every frame, and written straight into the upload buffer.
+The arm's bones are computed every frame, and written into the scene's bone buffer
+through the frame.
 
 ```lilac
-// file: src/scene.lilac
+// file: demo/src/scene.lilac
 /// The arm's two bones at `time`, into `poses`.
-pose_arm: function (poses: ref unknown, time: Float32) nothing {
-    root: Vec2 = Vec2.of(100.0, -10.0)
+pose_arm: function (time: Float32) poses: List[BonePose] {
+    poses = List[BonePose].new()
+    root: Vector2 = Vector2.new(100.0, -10.0)
     shoulder: Float32 = 0.5 + 0.35 * (time * 1.7).sin()
     elbow: Float32 = 1.1 + 0.5 * (time * 2.3).sin()
-    upper: BonePose = BonePose.about(Vec2.of(0.0, 0.0), root, shoulder)
-    joint: Vec2 = Vec2.of(30.0, 0.0)
+    upper: BonePose = BonePose.about(Vector2.new(0.0, 0.0), root, shoulder)
+    joint: Vector2 = Vector2.new(30.0, 0.0)
     lower: BonePose = BonePose.about(joint, upper.apply(joint), shoulder + elbow)
-    @write(poses as ref BonePose, upper)
-    @write(@ptr_add(poses, @size_of(BonePose)) as ref BonePose, lower)
+    poses.add(upper)
+    poses.add(lower)
 }
 ```
 
 ## A game
 
 Here's a game, as far as the engine is concerned: an object that owns its scene and asks
-the engine to show it. This replaces the `main.lilac` from chapter 1.
+the engine to show it. This replaces the placeholder from chapter 16.
 
 ```lilac
-// file: src/main.lilac (replaces the earlier file)
+// file: demo/src/main.lilac (replaces the earlier file)
+using Waffle.Math
 using Standard
 using Standard.C
 using Standard.Collections
 using Standard.Io
 using Standard.Os as Os
-using SDL.C
-using Gpu
-using Shaders
-using Curves
-using Render
-using Engine
-using World
+using Waffle
+using Waffle.Shaders
+using Waffle.Curves
+using Waffle.Render
+using Waffle.World
 
 /// A game, as far as the engine is concerned: an object that owns its scene
 /// and asks the engine to show it.
@@ -402,56 +243,47 @@ Demo: structure {
         }
     }
 
-    /// Queues this frame's bone poses for the GPU.
-    upload_bones: function (self, engine: ref Engine, cmd: ref SDL_GPUCommandBuffer, time: Float32) nothing {
-        engine.uploader.begin()
-        at: Uint32 = engine.uploader.reserve(byte_size[BonePose](2))
-        pose_arm(engine.uploader.at(at), time)
-        engine.uploader.end()
-        copy: ref SDL_GPUCopyPass = ref SDL_BeginGPUCopyPass(ref cmd)
-        engine.uploader.to_buffer[BonePose](ref copy, at, self.scene.bones)
-        SDL_EndGPUCopyPass(ref copy)
+    /// Writes this frame's bone poses.
+    upload_bones: function (self, frame: ref Frame, time: Float32) nothing {
+        self.scene.bones.write(ref frame, pose_arm(time))
     }
 
     /// One frame of play.
-    play: function (self, engine: ref Engine) nothing {
+    play: function (self: ref Demo, engine: ref Engine) nothing {
         time: Float32 = engine.seconds()
-        camera: Vec2 = Vec2.of(120.0 + time * 13.3, 20.0 + 30.0 * (time * 0.7).sin())
-        cmd: ref SDL_GPUCommandBuffer = ref engine.begin()
-        self.upload_bones(ref engine, ref cmd, time)
-        engine.show(ref cmd, camera, time, self.lighting, self.water, ref self.scene)
+        camera: Vector2 = Vector2.new(120.0 + time * 13.3, 20.0 + 30.0 * (time * 0.7).sin())
+        frame: Frame = engine.begin(ref self.scene)
+        self.upload_bones(ref frame, time)
+        engine.show(@move(frame), camera, time, self.lighting, self.water)
     }
 ```
 
-`capture` runs the frame 24 times before reading it, so that the bounced light can
+`capture` renders the frame 24 times before reading it back, so that the bounced light can
 settle. In a running game that's invisible, and in a screenshot it's the difference
 between the right brightness and too dark.
 
 ```lilac
-// file: src/main.lilac
+// file: demo/src/main.lilac
     /// Renders a view until the bounced light has settled, and saves it.
-    capture: function (self, engine: ref Engine, camera: Vec2, name: readonly String) nothing {
+    capture: function (self: ref Demo, engine: ref Engine, camera: Vector2, name: readonly String) nothing {
         profiler: Profiler = Profiler.new(ITERATIONS)
         view: View = View.at(camera, 1.0)
-        cmd: ref SDL_GPUCommandBuffer = ref engine.begin()
-        self.upload_bones(ref engine, ref cmd, view.time)
+        frame: Frame = engine.begin(ref self.scene)
+        self.upload_bones(ref frame, view.time)
         i: Int = 0
         loop if i < ITERATIONS {
-            engine.renderer.render(ref cmd, engine.tools, view, self.lighting, self.water, ref self.scene)
+            engine.renderer.render(ref frame, view, self.lighting, self.water)
             i += 1
         }
-        back: Readback[Uint32] = Readback[Uint32].create(ref engine.tools.device, to_u32(FINAL_W * FINAL_H))
-        copy: ref SDL_GPUCopyPass = ref SDL_BeginGPUCopyPass(ref cmd)
-        back.from_texture(ref copy, engine.renderer.picture())
-        SDL_EndGPUCopyPass(ref copy)
-        print_line($"{name}: {profiler.finish(ref engine.tools.device, ref cmd).fixed(2)} ms per frame")
-        path: List[CChar] = c_text($"{name}.bmp")
-        save_bmp(ref back.map() as ref unknown, FINAL_W, FINAL_H, as_cstring(ref path))
-        back.unmap()
+        back: Readback = frame.read_back(engine.renderer.picture())
+        print_line($"{name}: {profiler.finish(@move(frame)).fixed(2)} ms per frame")
+        back.wait().save($"{name}.bmp") else -> error: String {
+            @panic(error)
+        }
     }
 
-    measure: function (self, engine: ref Engine, camera: Vec2) nothing {
-        Profiler.new(ITERATIONS).measure_passes(ref engine.renderer, engine.tools, View.at(camera, 1.0), self.lighting, self.water, ref self.scene)
+    measure: function (self: ref Demo, engine: ref Engine, camera: Vector2) nothing {
+        Profiler.new(ITERATIONS).measure_passes(ref engine, View.at(camera, 1.0), self.lighting, self.water, ref self.scene)
     }
 }
 
@@ -459,16 +291,16 @@ ITERATIONS: Int => 24
 ```
 
 ```lilac
-// file: src/main.lilac
+// file: demo/src/main.lilac
 pond: function (painted: Bool) WaterBody => WaterBody {
     left = 29.0
     right = 251.0
     level = 78.0
     z_near = -40.0
     z_far = 200.0
-    extinction = Vec4.of(0.030, 0.011, 0.008, 0.0)
-    scatter = Vec4.of(0.05, 0.16, 0.18, 0.0)
-    line = if painted then Vec4.of(0.62, 0.92, 0.88, 1.0) else Vec4.of(0.72, 0.80, 0.82, 1.0)
+    extinction = Vector4.new(0.030, 0.011, 0.008, 0.0)
+    scatter = Vector4.new(0.05, 0.16, 0.18, 0.0)
+    line = if painted then Vector4.new(0.62, 0.92, 0.88, 1.0) else Vector4.new(0.72, 0.80, 0.82, 1.0)
 }
 ```
 
@@ -478,37 +310,39 @@ This is what modularity buys you. The game adds a vignette, which reads `color`,
 the corners and publishes `color`. Nothing else needs to change.
 
 ```lilac
-// file: src/main.lilac
+// file: demo/src/main.lilac
 /// A pass the engine has never heard of: it reads `color`, darkens the
 /// corners, and publishes the result as `color`.
 VignettePass: structure {
     strength: Float32
 
     private {
-        program: ref Program
+        program: ShaderParameters
         output: Texture
     }
 
     new: function (tools: Tools, strength: Float32) VignettePass => VignettePass {
         strength = strength
-        program = ref tools.library.compute("Vignette.comp")
-        output = tools.target(SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT, FINAL_W, FINAL_H)
+        program = tools.shader("Vignette")
+        output = tools.target(.Rgba16Float, FINAL_W, FINAL_H)
     }
 
     run: function (self, frame: ref Frame) nothing {
-        self.program.set[Vec2]("half_view", half_view())
+        self.program.set[Vector2]("half_view", half_view())
         self.program.set[Float32]("strength", self.strength)
         frame.read(ref self.program, "color")
         self.program.image("output", self.output)
-        self.program.dispatch(ref frame.cmd, self.output.width, self.output.height)
+        frame.dispatch(ref self.program, self.output.get_width(), self.output.get_height(), 1)
         frame.board.publish("color", self.output)
     }
 }
 ```
 
 ```slang
-// file: shaders/Vignette.comp.slang
+// file: shaders/Vignette.slang
 // A game's own pass: darkens the corners of `color`.
+import engine;
+
 struct VignetteParams {
     float2 half_view;
     float strength;
@@ -545,25 +379,23 @@ in, on a running engine, with no engine change.
 through the `ref` that `add_before` gave back.*
 
 ```lilac
-// file: src/main.lilac
+// file: demo/src/main.lilac
 /// The three test views, in one style, on a fresh engine.
 render_style: function (low_power: Bool, scale: Int, painted: Bool, prefix: readonly String) nothing {
-    engine: Engine = Engine.start(EngineSettings { title = CString.literal("Lilac engine\x00"), low_power = low_power, scale = scale, windowed = false })
-    print_line($"driver: {SDL_GetGPUDeviceDriver(ref engine.tools.device)}, low power requested: {low_power}")
+    engine: Engine = Engine.start(EngineSettings { title = String.new("Lilac engine"), low_power = low_power, scale = scale, windowed = false })
+    print_line($"driver: {engine.driver()}, low power requested: {low_power}")
     demo: Demo = Demo.new(ref engine, painted)
-    demo.capture(ref engine, Vec2.of(140.0, 0.0), $"{prefix}above")
-    demo.capture(ref engine, Vec2.of(140.0, 78.0), $"{prefix}waterline")
-    demo.capture(ref engine, Vec2.of(140.0, 130.0), $"{prefix}below")
-    demo.measure(ref engine, Vec2.of(140.0, 0.0))
-    demo.scene.release(ref engine.tools.device)
-    engine.cook_shaders()
+    demo.capture(ref engine, Vector2.new(140.0, 0.0), $"{prefix}above")
+    demo.capture(ref engine, Vector2.new(140.0, 78.0), $"{prefix}waterline")
+    demo.capture(ref engine, Vector2.new(140.0, 130.0), $"{prefix}below")
+    demo.measure(ref engine, Vector2.new(140.0, 0.0))
 }
 
 /// Proves the passes are independent: take some away, add one in.
 render_variations: function () nothing {
-    engine: Engine = Engine.start(EngineSettings { title = CString.literal("Lilac engine\x00"), low_power = false, scale = 1, windowed = false })
+    engine: Engine = Engine.start(EngineSettings { title = String.new("Lilac engine"), low_power = false, scale = 1, windowed = false })
     demo: Demo = Demo.new(ref engine, true)
-    camera: Vec2 = Vec2.of(140.0, 0.0)
+    camera: Vector2 = Vector2.new(140.0, 0.0)
     engine.renderer.set_enabled("clouds", false)
     demo.capture(ref engine, camera, "without_clouds")
     engine.renderer.set_enabled("clouds", true)
@@ -575,20 +407,21 @@ render_variations: function () nothing {
     vignette: ref VignettePass = ref engine.renderer.add_before[VignettePass]("post", "vignette", VignettePass.new(engine.tools, 0.9))
     vignette.strength = 1.4
     demo.capture(ref engine, camera, "with_vignette")
-    demo.scene.release(ref engine.tools.device)
 }
 
 /// A window, the camera drifting, for `seconds`.
 run_window: function (seconds: Float32) nothing {
-    engine: Engine = Engine.start(EngineSettings { title = CString.literal("Lilac engine\x00"), low_power = false, scale = 1, windowed = true })
+    engine: Engine = Engine.start(EngineSettings { title = String.new("Lilac engine"), low_power = false, scale = 1, windowed = true })
     demo: Demo = Demo.new(ref engine, true)
     frames: Int = 0
     loop if engine.next_frame() and engine.seconds() < seconds {
+        if engine.input().was_pressed(.Escape) {
+            break
+        }
         demo.play(ref engine)
         frames += 1
     }
     print_line($"{frames} frames in {seconds} seconds")
-    demo.scene.release(ref engine.tools.device)
 }
 ```
 
@@ -596,7 +429,7 @@ Each mode is an environment variable, because native Windows programs have no
 command-line arguments.
 
 ```lilac
-// file: src/main.lilac
+// file: demo/src/main.lilac
 /// Native Windows passes no arguments, so a mode is an environment variable.
 has_variable: function (name: @byte_buffer) found: Bool {
     buffer: @array(@bit8, 8) = @array(@bit8, 8) {}
@@ -624,19 +457,18 @@ The second demo has what a streamed game needs: a permanent book of props, and a
 of chunks.
 
 ```lilac
-// file: src/open_world_demo.lilac
+// file: demo/src/open_world_demo.lilac
+using Waffle.Math
 using Standard
 using Standard.C
 using Standard.Collections
 using Standard.Hash
 using Standard.Io
-using SDL.C
-using Gpu
-using Shaders
-using Curves
-using Render
-using Engine
-using World
+using Waffle
+using Waffle.Shaders
+using Waffle.Curves
+using Waffle.Render
+using Waffle.World
 
 /// The props book: what every chunk's instances can name. It never unloads.
 Props: structure {
@@ -657,37 +489,37 @@ Props: structure {
         soft: NormalStyle { profile = .Round, radius = 14.0, strength = 0.5, noise_scale = 0.05, noise_strength = 0.5 }
 
         first: Int = book.mark()
-        book.quad(Vec2.of(-1.4, 0.0), Vec2.of(-0.6, -7.0), Vec2.of(1.6, -14.0))
-        book.quad(Vec2.of(1.6, -14.0), Vec2.of(1.4, -6.0), Vec2.of(1.4, 0.0))
-        book.line(Vec2.of(1.4, 0.0), Vec2.of(-1.4, 0.0))
+        book.quad(Vector2.new(-1.4, 0.0), Vector2.new(-0.6, -7.0), Vector2.new(1.6, -14.0))
+        book.quad(Vector2.new(1.6, -14.0), Vector2.new(1.4, -6.0), Vector2.new(1.4, 0.0))
+        book.line(Vector2.new(1.4, 0.0), Vector2.new(-1.4, 0.0))
         blade: Uint32 = book.finish(first, 4, 4.0, smooth)
 
         first = book.mark()
-        book.circle(Vec2.of(0.0, 0.0), 6.0, 1.0)
+        book.circle(Vector2.new(0.0, 0.0), 6.0, 1.0)
         lamp: Uint32 = book.finish(first, 4, 2.0, smooth)
 
         first = book.mark()
-        book.rectangle(Vec2.of(-30.0, -60.0), Vec2.of(10.0, 80.0))
+        book.rectangle(Vector2.new(-30.0, -60.0), Vector2.new(10.0, 80.0))
         wall: Uint32 = book.finish(first, 4, 1.0, stone)
 
         first = book.mark()
-        book.rectangle(Vec2.of(0.0, -60.0), Vec2.of(120.0, 80.0))
+        book.rectangle(Vector2.new(0.0, -60.0), Vector2.new(120.0, 80.0))
         wall_side: Uint32 = book.finish(first, 4, 1.0, stone)
 
         first = book.mark()
-        book.quad(Vec2.of(-8.0, 2.0), Vec2.of(-3.0, -22.0), Vec2.of(-4.0, -50.0))
-        book.quad(Vec2.of(-4.0, -50.0), Vec2.of(-8.0, -70.0), Vec2.of(-26.0, -86.0))
-        book.line(Vec2.of(-26.0, -86.0), Vec2.of(-22.0, -90.0))
-        book.quad(Vec2.of(-22.0, -90.0), Vec2.of(-6.0, -72.0), Vec2.of(0.0, -60.0))
-        book.quad(Vec2.of(0.0, -60.0), Vec2.of(8.0, -76.0), Vec2.of(20.0, -92.0))
-        book.line(Vec2.of(20.0, -92.0), Vec2.of(24.0, -88.0))
-        book.quad(Vec2.of(24.0, -88.0), Vec2.of(8.0, -70.0), Vec2.of(5.0, -48.0))
-        book.quad(Vec2.of(5.0, -48.0), Vec2.of(4.0, -22.0), Vec2.of(9.0, 2.0))
-        book.line(Vec2.of(9.0, 2.0), Vec2.of(-8.0, 2.0))
+        book.quad(Vector2.new(-8.0, 2.0), Vector2.new(-3.0, -22.0), Vector2.new(-4.0, -50.0))
+        book.quad(Vector2.new(-4.0, -50.0), Vector2.new(-8.0, -70.0), Vector2.new(-26.0, -86.0))
+        book.line(Vector2.new(-26.0, -86.0), Vector2.new(-22.0, -90.0))
+        book.quad(Vector2.new(-22.0, -90.0), Vector2.new(-6.0, -72.0), Vector2.new(0.0, -60.0))
+        book.quad(Vector2.new(0.0, -60.0), Vector2.new(8.0, -76.0), Vector2.new(20.0, -92.0))
+        book.line(Vector2.new(20.0, -92.0), Vector2.new(24.0, -88.0))
+        book.quad(Vector2.new(24.0, -88.0), Vector2.new(8.0, -70.0), Vector2.new(5.0, -48.0))
+        book.quad(Vector2.new(5.0, -48.0), Vector2.new(4.0, -22.0), Vector2.new(9.0, 2.0))
+        book.line(Vector2.new(9.0, 2.0), Vector2.new(-8.0, 2.0))
         trunk: Uint32 = book.finish(first, 12, 1.0, NormalStyle { profile = .Round, radius = 6.0, strength = 1.0, noise_scale = 0.3, noise_strength = 0.6 })
 
         first = book.mark()
-        book.scallop(Vec2.of(0.0, 0.0), 26.0, 11, 0.28)
+        book.scallop(Vector2.new(0.0, 0.0), 26.0, 11, 0.28)
         clump: Uint32 = book.finish(first, 12, 1.0, NormalStyle { profile = .Round, radius = 26.0, strength = 1.1, noise_scale = 0.22, noise_strength = 1.0 })
 
         first = book.mark()
@@ -729,7 +561,7 @@ a worker thread. It only reads `props` and the clutter rules, which don't change
 creates its own output.
 
 ```lilac
-// file: src/open_world_demo.lilac
+// file: demo/src/open_world_demo.lilac
 /// A `ChunkSource` that makes the world up: the same function of the key
 /// every time. A shipped game cooks these to files with `ChunkFiles`.
 TestWorld: structure {
@@ -769,7 +601,7 @@ TestWorld: structure {
 
         // Only the chunk that holds the surface gets anything standing on it.
         middle: Float32 = (box.low.x + box.high.x) * 0.5
-        if box.contains(Vec2.of(middle, terrain_y(middle))) {
+        if box.contains(Vector2.new(middle, terrain_y(middle))) {
             self.furnish(ref chunk, box)
             self.clutter.scatter(self.props.book, key, box, chunk.book.curves, first, count, ref chunk.instances)
         }
@@ -779,7 +611,7 @@ TestWorld: structure {
 ```
 
 ```lilac
-// file: src/open_world_demo.lilac
+// file: demo/src/open_world_demo.lilac
         /// Lamps and trees, placed by a generator seeded from the chunk.
         furnish: function (self, chunk: ref ChunkData, box: Rect) nothing {
             key_bytes: UnsafeSlice[Byte] = UnsafeSlice[Byte].new(ref chunk.key as ref unknown as ref Byte, (@size_of(ChunkKey) as Uint).to_int_wrapping())
@@ -788,29 +620,29 @@ TestWorld: structure {
 
             lamp_x: Float32 = random.between(box.low.x + 40.0, box.high.x - 40.0)
             lamp: InstanceData = props.book.instance(props.lamp, MATERIAL_LAMP, FLAG_OCCLUDER, rgb(1.0, random.between(0.4, 0.8), 0.25))
-            lamp.translate = Vec2.of(lamp_x, terrain_y(lamp_x) - 34.0)
+            lamp.translate = Vector2.new(lamp_x, terrain_y(lamp_x) - 34.0)
             chunk.instances.add(lamp)
             chunk.occluder_count = chunk.instances.get_count()
 
             foot_x: Float32 = random.between(box.low.x + 60.0, box.high.x - 60.0)
-            foot: Vec2 = Vec2.of(foot_x, terrain_y(foot_x))
+            foot: Vector2 = Vector2.new(foot_x, terrain_y(foot_x))
             bark: InstanceData = props.book.instance(props.trunk, MATERIAL_BARK, 0, rgb(0.42, 0.28, 0.18))
             bark.translate = foot
             bark.z0 = -2.0
             chunk.instances.add(bark)
-            leaves: Vec4 = rgb(0.30, 0.52, 0.16)
-            chunk.instances.add(leaf_clump(props.book, props.clump, foot + Vec2.of(-44.0, -86.0), 0.70, -1.0, leaves))
-            chunk.instances.add(leaf_clump(props.book, props.clump, foot + Vec2.of(46.0, -92.0), 0.75, -1.0, leaves))
-            chunk.instances.add(leaf_clump(props.book, props.clump, foot + Vec2.of(-26.0, -112.0), 1.0, -5.0, leaves))
-            chunk.instances.add(leaf_clump(props.book, props.clump, foot + Vec2.of(26.0, -118.0), 1.05, -6.0, leaves))
-            chunk.instances.add(leaf_clump(props.book, props.clump, foot + Vec2.of(0.0, -140.0), 1.0, -8.0, leaves))
+            leaves: Vector4 = rgb(0.30, 0.52, 0.16)
+            chunk.instances.add(leaf_clump(props.book, props.clump, foot + Vector2.new(-44.0, -86.0), 0.70, -1.0, leaves))
+            chunk.instances.add(leaf_clump(props.book, props.clump, foot + Vector2.new(46.0, -92.0), 0.75, -1.0, leaves))
+            chunk.instances.add(leaf_clump(props.book, props.clump, foot + Vector2.new(-26.0, -112.0), 1.0, -5.0, leaves))
+            chunk.instances.add(leaf_clump(props.book, props.clump, foot + Vector2.new(26.0, -118.0), 1.05, -6.0, leaves))
+            chunk.instances.add(leaf_clump(props.book, props.clump, foot + Vector2.new(0.0, -140.0), 1.0, -8.0, leaves))
         }
     }
 }
 ```
 
 ```lilac
-// file: src/open_world_demo.lilac
+// file: demo/src/open_world_demo.lilac
 grass_rule: function (props: readonly Props) ScatterRule => ScatterRule {
     shape = props.blade
     material = MATERIAL_LEAF
@@ -831,15 +663,15 @@ grass_rule: function (props: readonly Props) ScatterRule => ScatterRule {
 And a flight across it, with a report at the end.
 
 ```lilac
-// file: src/open_world_demo.lilac
+// file: demo/src/open_world_demo.lilac
 /// Flies across the world as fast as a game ever would, and reports every
 /// frame's cost and any chunk that was not there when it was needed.
 run_open_world: function (painted: Bool, low_power: Bool) nothing {
-    engine: Engine = Engine.start(EngineSettings { title = CString.literal("Lilac engine\x00"), low_power = low_power, scale = 1, windowed = false })
+    engine: Engine = Engine.start(EngineSettings { title = String.new("Lilac engine"), low_power = low_power, scale = 1, windowed = false })
     props: Props = Props.build()
     clutter: Clutter = Clutter.new(0xC0FFEE)
     clutter.rules.add(grass_rule(props))
-    clutter.keep_clear.add(Rect { low = Vec2.of(29.0, 0.0), high = Vec2.of(251.0, 400.0) })
+    clutter.keep_clear.add(Rect { low = Vector2.new(29.0, 0.0), high = Vector2.new(251.0, 400.0) })
     source: TestWorld = TestWorld { props = ref props, clutter = clutter }
     world: World = World.create(engine.tools, props.book, props.backdrops(), material_table(painted), ChunkSource.of[TestWorld](ref source), 2)
     lighting: Lighting = Lighting.daytime(if painted then Style.PAINTED else Style.REALISTIC)
@@ -847,12 +679,12 @@ run_open_world: function (painted: Bool, low_power: Bool) nothing {
     profiler: Profiler = Profiler.new(1)
 
     // Settle: everything around the start is loaded before the flight.
-    camera: Vec2 = Vec2.of(-200.0, 40.0)
+    camera: Vector2 = Vector2.new(-200.0, 40.0)
     settle: Int = 0
     loop if settle < 240 {
-        cmd: ref SDL_GPUCommandBuffer = ref engine.begin()
-        world.update(ref cmd, camera, Vec2.of(0.0, 0.0))
-        profiler.finish(ref engine.tools.device, ref cmd)
+        frame: Frame = engine.begin(ref world.scene)
+        world.update(ref frame, camera, Vector2.new(0.0, 0.0))
+        profiler.finish(@move(frame))
         Standard.Os.yield_thread()
         settle += 1
     }
@@ -868,12 +700,12 @@ run_open_world: function (painted: Bool, low_power: Bool) nothing {
     worst_without_upload: Float64 = 0.0
     speed: Float32 = 8.0
     loop if frames < 800 {
-        cmd: ref SDL_GPUCommandBuffer = ref engine.begin()
-        velocity: Vec2 = Vec2.of(speed * 60.0, 0.0)
-        world.update(ref cmd, camera, velocity)
+        frame: Frame = engine.begin(ref world.scene)
+        velocity: Vector2 = Vector2.new(speed * 60.0, 0.0)
+        world.update(ref frame, camera, velocity)
         holes += world.holes_in_view(camera)
-        engine.renderer.render(ref cmd, engine.tools, View.at(camera, 1.0), lighting, water, ref world.scene)
-        cost: Float64 = profiler.finish(ref engine.tools.device, ref cmd)
+        engine.renderer.render(ref frame, View.at(camera, 1.0), lighting, water)
+        cost: Float64 = profiler.finish(@move(frame))
         uploaded: Int = world.take_upload_count()
         if uploaded > 0 {
             upload_frames += 1
@@ -893,27 +725,23 @@ run_open_world: function (painted: Bool, low_power: Bool) nothing {
     print_line($"  frames with an upload: mean {with.fixed(2)} ms, worst {worst_with_upload.fixed(2)} ms")
 
     // Across a seam between chunks: the picture must not show it.
-    camera = Vec2.of(480.0, 40.0)
+    camera = Vector2.new(480.0, 40.0)
     let_settle: Int = 0
     loop if let_settle < 60 {
-        cmd: ref SDL_GPUCommandBuffer = ref engine.begin()
-        world.update(ref cmd, camera, Vec2.of(0.0, 0.0))
-        engine.renderer.render(ref cmd, engine.tools, View.at(camera, 1.0), lighting, water, ref world.scene)
-        profiler.finish(ref engine.tools.device, ref cmd)
+        frame: Frame = engine.begin(ref world.scene)
+        world.update(ref frame, camera, Vector2.new(0.0, 0.0))
+        engine.renderer.render(ref frame, View.at(camera, 1.0), lighting, water)
+        profiler.finish(@move(frame))
         let_settle += 1
     }
-    cmd: ref SDL_GPUCommandBuffer = ref engine.begin()
-    world.update(ref cmd, camera, Vec2.of(0.0, 0.0))
-    engine.renderer.render(ref cmd, engine.tools, View.at(camera, 1.0), lighting, water, ref world.scene)
-    back: Readback[Uint32] = Readback[Uint32].create(ref engine.tools.device, to_u32(FINAL_W * FINAL_H))
-    copy: ref SDL_GPUCopyPass = ref SDL_BeginGPUCopyPass(ref cmd)
-    back.from_texture(ref copy, engine.renderer.picture())
-    SDL_EndGPUCopyPass(ref copy)
-    profiler.finish(ref engine.tools.device, ref cmd)
-    path: List[CChar] = c_text($"seam.bmp")
-    save_bmp(ref back.map() as ref unknown, FINAL_W, FINAL_H, as_cstring(ref path))
-    back.unmap()
-    world.release()
+    frame: Frame = engine.begin(ref world.scene)
+    world.update(ref frame, camera, Vector2.new(0.0, 0.0))
+    engine.renderer.render(ref frame, View.at(camera, 1.0), lighting, water)
+    back: Readback = frame.read_back(engine.renderer.picture())
+    @move(frame).submit()
+    back.wait().save("seam.bmp") else -> error: String {
+        @panic(error)
+    }
 }
 ```
 
@@ -922,44 +750,76 @@ picture in chapter 18.
 
 ## Running everything
 
-The headless modes render pictures and print timings. They need no window, so they run
-fine in a test script.
+The engine's own project needs no program any more. Its `main` stays, empty,
+so that it builds, and so `lilac test` there runs the library's tests. This
+replaces the first light of chapter 1:
+
+```lilac
+// file: src/main.lilac (replaces the earlier file)
+// This project is the engine's own: `src/Waffle` is the library games
+// mount as `Waffle`, and `lilac test` here runs its tests. The demo and
+// the open-world flight are a game of their own, in `demo/`.
+
+main: function () nothing {
+}
+```
+
+The demo runs from the engine's folder, where `shaders/` and `assets/` are.
+The headless modes render pictures and print timings. They need no window,
+so they run fine in a test script.
 
 ```bash
-lilac build
+(cd demo && lilac build)
 ```
 
 ```bash
-build/debug/engine
+cp slang*.dll demo/build/debug/ && demo/build/debug/waffle-demo
 ```
 
-To run it in a window, painted, for five seconds:
+To run it in a window, painted, for five seconds (Escape quits early):
 
 ```bash
-ENGINE_WINDOW=1 build/debug/engine
+ENGINE_WINDOW=1 demo/build/debug/waffle-demo
 ```
 
 For the open-world flight:
 
 ```bash
-ENGINE_OPEN_WORLD=1 build/debug/engine
+ENGINE_OPEN_WORLD=1 demo/build/debug/waffle-demo
 ```
 
 Add `ENGINE_LOW_POWER=1` to that to ask for the integrated GPU.
 
-## Shipping
+## No SDL in the game
 
-The first Debug run of `render_style` cooks the shaders to `assets/shaders`. Then:
+That the game names no SDL is a rule, not a habit, and a script keeps it:
 
 ```bash
-lilac build --release
+python -I tools/check_public.py
 ```
 
-Put these three things in a folder: the executable from `build/release`, `SDL3.dll`, and
-the `assets` folder. That's a complete game: a 730 KB executable that imports only
-`SDL3.dll` and two Windows system libraries, with no Slang and no C runtime. In the test
-runs, every picture from the default run came out byte-for-byte the same in Release as
-in Debug.
+It reads every file of the library and fails on any public declaration, or
+`using`, that mentions `SDL` or `Slang`. Function bodies are Waffle's
+business, and `private` blocks are reached only from inside Waffle, so
+neither counts. A game that compiles against the library cannot name what
+the script let through, because nothing it let through names SDL.
 
-Make sure to cook after any shader change. `COOKED_VERSION` guards the format, but
-nothing tells a Release build that the source has moved on.
+## Shipping
+
+The first Debug run cooks the shaders to `assets/shaders`, and every Debug
+compile after it cooks again. Then:
+
+```bash
+(cd demo && lilac build --release)
+```
+
+Put two things in a folder: the executable from `demo/build/release`, and the
+`assets` folder. That's a complete game: one executable that imports only
+Windows' own libraries, with SDL linked in and no Slang and no C runtime.
+Every picture from the default run comes out byte-for-byte the same in
+Release as in Debug.
+
+A Debug build cooks every shader it compiles, so the cooked files are never
+older than the last Debug run. `COOKED_VERSION` guards the format, and a
+Release build of an engine whose format changed refuses old files with a
+message saying to run Debug once.

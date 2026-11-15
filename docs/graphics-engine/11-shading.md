@@ -88,10 +88,14 @@ Chapter 16 is about this. It's written here for the code to be in one place.
 ## The shader
 
 ```slang
-// file: shaders/Shade.comp.slang
+// file: shaders/Shade.slang
 // Deferred shading, per S-times pixel. Solid surfaces take their light from
 // the nearest air and let it fade inwards, which is both the edge light and
 // the subsurface look; everything else reads the cascades where it stands.
+import engine;
+import material;
+import rc;
+
 struct ShadeParams {
     float2 camera;
     float2 half_view;
@@ -122,19 +126,14 @@ Sampler2D<float4> albedo;
 Sampler2D<float2> normal;
 Sampler2D<float4> light;
 Sampler2D<float4> surface;
-Sampler2D<float4> cascade0;
-Sampler2D<float> sun;
+[Linear] Sampler2D<float> sun;
 Sampler2D<float2> air;
 
-#include "material_common.slang"
-
 [format("rgba16f")] RWTexture2D<float4> output;
-
-#include "rc_common.slang"
 ```
 
 ```slang
-// file: shaders/Shade.comp.slang
+// file: shaders/Shade.slang
 [shader("compute")]
 [numthreads(8, 8, 1)]
 void cs_main(uint3 id : SV_DispatchThreadID) {
@@ -193,7 +192,7 @@ void cs_main(uint3 id : SV_DispatchThreadID) {
 ```
 
 ```slang
-// file: shaders/Shade.comp.slang
+// file: shaders/Shade.slang
     // The style: light comes in steps, and its level picks a tint, so
     // shadows can turn blue and highlights yellow.
     float3 incoming = (diffuse + sun_light) * fade + behind;
@@ -221,11 +220,13 @@ Pixels with no surface let the sky show through by that fraction, so a soft edge
 against the sky is a real blend.
 
 ```slang
-// file: shaders/Resolve.comp.slang
+// file: shaders/Resolve.slang
 // S-times shaded pixels down to the final size, over the background. Alpha keeps one
 // z for the fog and the water: the farthest drawn one, so a silhouette's
 // blended pixel is treated as what is behind it and never shows through
 // water it should be under.
+import engine;
+
 struct ResolveParams {
     int scale;
 };
@@ -270,12 +271,11 @@ behave as what's behind it.
 ## The pass
 
 ```lilac
-// file: src/Render/shade.lilac
+// file: src/Waffle/Render/shade.lilac
+using Waffle.Math
 using Standard
-using SDL.C
-using Gpu
-using Shaders
-using Curves
+using Waffle.Shaders
+using Waffle.Curves
 
 ShadeSettings: structure {
     /// How far the gathered directions lift out of the plane.
@@ -294,18 +294,18 @@ ShadePass: structure {
     settings: ShadeSettings
 
     private {
-        shade: ref Program
-        resolve: ref Program
+        shade: ShaderParameters
+        resolve: ShaderParameters
         shaded: Texture
         resolved: Texture
     }
 
     new: function (tools: Tools, settings: ShadeSettings) ShadePass => ShadePass {
         settings = settings
-        shade = ref tools.library.compute("Shade.comp")
-        resolve = ref tools.library.compute("Resolve.comp")
-        shaded = tools.target(SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT, FINAL_W * tools.scale, FINAL_H * tools.scale)
-        resolved = tools.target(SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT, FINAL_W, FINAL_H)
+        shade = tools.shader("Shade")
+        resolve = tools.shader("Resolve")
+        shaded = tools.target(.Rgba16Float, FINAL_W * tools.scale, FINAL_H * tools.scale)
+        resolved = tools.target(.Rgba16Float, FINAL_W, FINAL_H)
     }
 
     run: function (self, frame: ref Frame) nothing {
@@ -318,27 +318,27 @@ ShadePass: structure {
         self.shade.set[Float32]("elevation", self.settings.elevation)
         self.shade.set[Float32]("gi_near", self.settings.gi_near)
         self.shade.set[Float32]("gi_far", self.settings.gi_far)
-        self.shade.set[Vec4]("sun_direction", lighting.sun_direction)
-        self.shade.set[Vec4]("sun_color", lighting.sun_color)
-        self.shade.set[Vec4]("ambient", lighting.ambient)
-        self.shade.set[Vec4]("edge_depth", lighting.edge_depth)
-        self.shade.set[Vec4]("water_extinction", frame.water.extinction)
-        self.shade.storage[MaterialData]("materials", frame.scene.materials)
+        self.shade.set[Vector4]("sun_direction", lighting.sun_direction)
+        self.shade.set[Vector4]("sun_color", lighting.sun_color)
+        self.shade.set[Vector4]("ambient", lighting.ambient)
+        self.shade.set[Vector4]("edge_depth", lighting.edge_depth)
+        self.shade.set[Vector4]("water_extinction", frame.water.extinction)
+        self.shade.buffer[MaterialData]("materials", frame.scene.materials)
         frame.read(ref self.shade, "albedo")
         frame.read(ref self.shade, "normal")
         frame.read(ref self.shade, "light")
         frame.read(ref self.shade, "surface")
-        frame.read_linear(ref self.shade, "sun")
+        frame.read(ref self.shade, "sun")
         frame.read(ref self.shade, "air")
         self.shade.image("output", self.shaded)
-        self.shade.dispatch(ref frame.cmd, self.shaded.width, self.shaded.height)
+        frame.dispatch(ref self.shade, self.shaded.get_width(), self.shaded.get_height(), 1)
 
         self.resolve.set[Int32]("scale", to_i32(frame.tools.scale))
-        self.resolve.texture("shaded", self.shaded, ref frame.tools.nearest)
+        self.resolve.texture("shaded", self.shaded)
         frame.read(ref self.resolve, "light")
         frame.read(ref self.resolve, "background")
         self.resolve.image("output", self.resolved)
-        self.resolve.dispatch(ref frame.cmd, self.resolved.width, self.resolved.height)
+        frame.dispatch(ref self.resolve, self.resolved.get_width(), self.resolved.get_height(), 1)
         frame.board.publish("color", self.resolved)
     }
 }

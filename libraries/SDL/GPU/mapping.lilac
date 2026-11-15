@@ -1,0 +1,71 @@
+using Standard
+
+/// A transfer buffer's bytes while they are mapped: `TransferBuffer.map`
+/// returns one and `TransferBuffer.unmap` ends it. It cannot be copied,
+/// and dropping one without `unmap` panics, so a mapping is never left
+/// open or used after it ends. Every access is checked against the
+/// buffer's size.
+///
+/// ```
+/// mapping: Mapping = transfer.map(true) else -> error: Error { ... }
+/// mapping.write_slice[Vector4](0, points)
+/// transfer.unmap(mapping)
+/// ```
+Mapping: structure {
+
+    private {
+        address: ref unknown
+        size: Int
+        /// The transfer buffer it maps, to check `unmap` is given it.
+        owner: ref unknown
+
+        over: function (address: ref unknown, size: Int, owner: ref unknown) Mapping => Mapping {
+            address = address
+            size = size
+            owner = owner
+        }
+
+        /// Ends the mapping for `TransferBuffer.unmap`.
+        finish: function (self: Mapping, owner: ref unknown) nothing {
+            if @ptr_to_address(owner) != @ptr_to_address(self.owner) {
+                @panic("a mapping was ended through another transfer buffer")
+            }
+            @discard(self)
+        }
+
+        /// The address of byte `offset`, after checking `size` bytes from
+        /// there are inside.
+        at: function (self: readonly Mapping, offset: Int, size: Int) address: ref unknown {
+            if offset < 0 or size < 0 or offset > self.size - size {
+                @panic($"{size} bytes at {offset} are outside a mapping of {self.size}")
+            }
+            address = @ptr_add(self.address, offset as @bit_native)
+        }
+    }
+
+    /// Its size in bytes.
+    get_size: function (self: readonly Mapping) Int => self.size
+
+    /// Its bytes.
+    bytes: function (self: readonly Mapping) UnsafeSlice[Byte] => UnsafeSlice[Byte].new(self.address as ref Byte, self.size)
+
+    /// Writes `value` at byte `offset`.
+    write[T]: function (self, offset: Int, value: readonly T) nothing {
+        @memcpy(self.at(offset, @size_of(T)), ref value as ref unknown, @size_of(T) as @bit_native)
+    }
+
+    /// Writes `values` from byte `offset` on.
+    write_slice[T]: function (self, offset: Int, values: UnsafeSlice[T]) nothing {
+        size: Int = @size_of(T) * values.get_count()
+        @memcpy(self.at(offset, size), ref values.base() as ref unknown, size as @bit_native)
+    }
+
+    /// The `count` `T`s from byte `offset` on, to read (or write) in place
+    /// while the mapping lives.
+    slice[T]: function (self: readonly Mapping, offset: Int, count: Int) UnsafeSlice[T] =>
+        UnsafeSlice[T].new(self.at(offset, @size_of(T) * count) as ref T, count)
+
+    @on_drop: function (self) nothing {
+        @panic("a mapping was dropped without `TransferBuffer.unmap`")
+    }
+}

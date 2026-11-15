@@ -1,8 +1,8 @@
 // A `List` copies: the copy has its own elements (each copied through
 // `@on_copy`, the `+`s) and drops them itself. The last use of a list no
-// `ref` was taken to moves it, so nothing is copied; one a method was
-// called on (which borrows it) copies. An empty list's copy allocates
-// nothing.
+// `ref` is kept to moves it, so nothing is copied, even after methods were
+// called on it (a method borrows it only for the call); one a `ref` is
+// kept to copies. An empty list's copy allocates nothing.
 
 using Standard
 using Transcript
@@ -48,7 +48,7 @@ program: function () nothing {
 
     {
         borrowed: List[Leaf] = make('d')
-        count: Int = borrowed.get_count()
+        held: ref List[Leaf] = ref borrowed
         copied: List[Leaf] = borrowed
         print("|")
     }
@@ -66,5 +66,5 @@ make: function (c: @bit32) list: List[Leaf] {
 
 test "list_copies" {
     program()
-    Transcript.expect_printed("1 9 2 3\n++|abab\n|c\n+|dd\n0 0\n")
+    Transcript.expect_printed("1 9 2 3\n|ab\n|c\n+|dd\n0 0\n")
 }

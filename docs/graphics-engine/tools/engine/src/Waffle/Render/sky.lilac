@@ -1,0 +1,30 @@
+//# uses
+using Waffle.Math
+using Standard
+using Waffle.Shaders
+
+//# pass
+/// The gradient behind everything. Publishes `background`.
+SkyPass: structure {
+    private {
+        program: ShaderParameters
+        output: Texture
+    }
+
+    new: function (tools: Tools) SkyPass => SkyPass {
+        program = tools.shader("Sky")
+        output = tools.target(.Rgba16Float, FINAL_W, FINAL_H)
+    }
+
+    run: function (self, frame: ref Frame) nothing {
+        self.program.set[Vector2]("half_view", half_view())
+        self.program.set[Float32]("distance", frame.view.distance)
+        self.program.set[Vector4]("sun_direction", frame.lighting.sun_direction)
+        self.program.set[Vector4]("sun_color", frame.lighting.sun_color)
+        self.program.set[Vector4]("zenith", frame.lighting.zenith)
+        self.program.set[Vector4]("horizon", frame.lighting.horizon)
+        self.program.image("output", self.output)
+        frame.dispatch(ref self.program, self.output.get_width(), self.output.get_height(), 1)
+        frame.board.publish("background", self.output)
+    }
+}

@@ -72,9 +72,34 @@ foregrounds parallax for the camera, but light is solved once in the plane where
 the game is played.
 
 ```slang
-// file: shaders/Occluder.vert.slang
+// file: shaders/occluder_fragment.slang
+// What light sees: solid or not, what it emits, what colour it bounces.
+__exported import sprite_vertex;
+__exported import curves;
+
+struct Occluder {
+    float4 emission : SV_Target0;   // rgb, a = 1 where solid
+    float4 albedo : SV_Target1;
+};
+
+Occluder write_occluder(VsOut input) {
+    if (winding_number(shapes[input.shape], input.local) == 0) {
+        discard;
+    }
+    Material material = materials[input.material];
+    Occluder o;
+    o.emission = float4(input.color.rgb * material.emission, 1.0);
+    o.albedo = float4(input.color.rgb, 1.0);
+    return o;
+}
+```
+
+```slang
+// file: shaders/Occluder.slang
 // Draws the gameplay slab into the light domain: flat, no parallax.
-#include "sprite_common.slang"
+import engine;
+import occluder_fragment;
+import sprite_vertex;
 
 struct OccluderParams {
     float2 domain_origin;
@@ -104,29 +129,57 @@ VsOut vs_main(uint vertex : SV_VertexID, uint instance : SV_InstanceID) {
     o.pixels_per_unit = 1.0;
     return o;
 }
-```
-
-```slang
-// file: shaders/Occluder.frag.slang
-// What light sees: solid or not, what it emits, what colour it bounces.
-#include "sprite_common.slang"
-#include "curves_common.slang"
-
-struct Occluder {
-    float4 emission : SV_Target0;   // rgb, a = 1 where solid
-    float4 albedo : SV_Target1;
-};
 
 [shader("fragment")]
 Occluder fs_main(VsOut input) {
-    if (winding_number(shapes[input.shape], input.local) == 0) {
-        discard;
-    }
-    Material material = materials[input.material];
-    Occluder o;
-    o.emission = float4(input.color.rgb * material.emission, 1.0);
-    o.albedo = float4(input.color.rgb, 1.0);
+    return write_occluder(input);
+}
+```
+
+The characters block light too, with the same skinning as in the G-buffer:
+
+```slang
+// file: shaders/SkinnedOccluder.slang
+// One animated character into the light domain.
+import engine;
+import occluder_fragment;
+import sprite_vertex;
+import skin;
+
+struct SkinnedOccluderParams {
+    float2 domain_origin;
+    float2 domain_size;
+    uint first_vertex;
+    uint first_bone;
+    uint shape;
+    uint material;
+    float4 color;
+};
+
+ConstantBuffer<SkinnedOccluderParams> params;
+
+[shader("vertex")]
+VsOut vs_main(uint vertex : SV_VertexID) {
+    Skinned s = skin_vertex(vertex, params.first_vertex, params.first_bone);
+    float2 uv = (s.world - params.domain_origin) / params.domain_size;
+
+    VsOut o;
+    o.clip = float4(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, 0.5, 1.0);
+    o.local = s.rest;
+    o.shape = params.shape;
+    o.material = params.material;
+    o.tangent = float3(1, 0, 0);
+    o.bitangent = float3(0, 1, 0);
+    o.flags = 1;
+    o.z = 0;
+    o.color = params.color;
+    o.pixels_per_unit = 1.0;
     return o;
+}
+
+[shader("fragment")]
+Occluder fs_main(VsOut input) {
+    return write_occluder(input);
 }
 ```
 
@@ -150,9 +203,11 @@ It runs twice, on two different questions:
   distance is the SDF.
 
 ```slang
-// file: shaders/JfaSeed.comp.slang
+// file: shaders/JfaSeed.slang
 // Jump flood, first step. Solid texels (or, inverted, air texels) name
 // themselves; the rest name nothing.
+import engine;
+
 struct JfaSeedParams {
     int invert;
 };
@@ -171,8 +226,10 @@ void cs_main(uint3 id : SV_DispatchThreadID) {
 ```
 
 ```slang
-// file: shaders/JfaStep.comp.slang
+// file: shaders/JfaStep.slang
 // Jump flood, one pass at one step size.
+import engine;
+
 struct JfaParams {
     int2 size;
     int step;
@@ -205,8 +262,10 @@ void cs_main(uint3 id : SV_DispatchThreadID) {
 ```
 
 ```slang
-// file: shaders/JfaResolve.comp.slang
+// file: shaders/JfaResolve.slang
 // Jump flood, last step: nearest seed to distance, in pixels.
+import engine;
+
 Sampler2D<float2> seeds;
 [format("r32f")] RWTexture2D<float> output;
 
@@ -230,9 +289,12 @@ The texel's own position is inside a solid, where the field is dark, so it reads
 from its nearest air, which is what the first flood was for.
 
 ```slang
-// file: shaders/SceneLight.comp.slang
+// file: shaders/SceneLight.slang
 // What rays see when they hit something: its emission, plus last frame's
 // light bounced off it (read at the nearest air, since inside is dark).
+import engine;
+import rc;
+
 struct SceneLightParams {
     float2 probes;
     float spacing;
@@ -243,10 +305,7 @@ ConstantBuffer<SceneLightParams> params;
 Sampler2D<float4> emission;
 Sampler2D<float4> albedo;
 Sampler2D<float2> air;
-Sampler2D<float4> cascade0;
 [format("rgba16f")] RWTexture2D<float4> output;
-
-#include "rc_common.slang"
 
 [shader("compute")]
 [numthreads(8, 8, 1)]
@@ -266,9 +325,12 @@ void cs_main(uint3 id : SV_DispatchThreadID) {
 The shared functions for reading cascade 0 are used in several places.
 
 ```slang
-// file: shaders/rc_common.slang
+// file: shaders/rc.slang
 // Reading cascade 0, whose atlas holds four tiles of probes, one per direction.
-// Declare `Sampler2D<float4> cascade0` (with a linear sampler) before this.
+import engine;
+
+[Linear] Sampler2D<float4> cascade0;
+
 static const float TAU = 6.283185307;
 
 // One direction's radiance at `position` (domain pixels): hardware bilinear,
@@ -316,10 +378,12 @@ left-hand light. The test scene uses an elevation of 0.6 radians.
 ## The cascade shader
 
 ```slang
-// file: shaders/Cascade.comp.slang
+// file: shaders/Cascade.slang
 // One radiance cascade: trace this level's intervals, merge the level above.
 // Direction-first atlas: tiles_per_axis^2 tiles, one per direction, each
 // holding one texel per probe.
+import engine;
+
 struct CascadeParams {
     int2 domain;            // the scene's size in pixels
     int2 probes;            // probes per axis in this cascade
@@ -349,7 +413,7 @@ as it goes below the surface. That could be a ray march, but the water is a
 rectangle, so the length of a segment inside it has a closed form:
 
 ```slang
-// file: shaders/Cascade.comp.slang
+// file: shaders/Cascade.slang
 // The length of the segment a..b inside the water.
 float submerged(float2 a, float2 b) {
     float2 d = b - a;
@@ -378,7 +442,7 @@ two results: the radiance they hit, and how much of anything beyond them survive
 the water they crossed.
 
 ```slang
-// file: shaders/Cascade.comp.slang
+// file: shaders/Cascade.slang
 struct Traced {
     float3 radiance;    // what it hit, attenuated by the water it crossed
     float3 transmit;    // what is left of light coming from beyond
@@ -425,7 +489,7 @@ Traced trace(float2 from, float2 to) {
 ```
 
 ```slang
-// file: shaders/Cascade.comp.slang
+// file: shaders/Cascade.slang
 // The upper level's radiance at probe q for one lower direction: the mean
 // of its four children.
 float3 upper_radiance(int2 q, int direction) {
@@ -447,7 +511,7 @@ sees the sky. `sky * max(0, -dir.y * 0.8 + 0.2)` makes light come mostly from
 above (y points down), with a little from everywhere.
 
 ```slang
-// file: shaders/Cascade.comp.slang
+// file: shaders/Cascade.slang
 [shader("compute")]
 [numthreads(8, 8, 1)]
 void cs_main(uint3 id : SV_DispatchThreadID) {
@@ -522,9 +586,11 @@ Quilez's soft-shadow estimate: passing close to something (small `d`) far from t
 shaded point (large `t`) gives a penumbra.
 
 ```slang
-// file: shaders/Sun.comp.slang
+// file: shaders/Sun.slang
 // Sun visibility for every air texel of the domain, with a soft penumbra:
 // marching the distance field, the closest pass decides how much is blocked.
+import engine;
+
 struct SunParams {
     int2 domain;
     float2 direction;       // towards the sun, in the plane, unit length
@@ -566,13 +632,12 @@ void cs_main(uint3 id : SV_DispatchThreadID) {
 ## The pass
 
 ```lilac
-// file: src/Render/light_field.lilac
+// file: src/Waffle/Render/light_field.lilac
+using Waffle.Math
 using Standard
 using Standard.Collections
-using SDL.C
-using Gpu
-using Shaders
-using Curves
+using Waffle.Shaders
+using Waffle.Curves
 
 LightSettings: structure {
     /// How much of last frame's light a surface sends on.
@@ -589,14 +654,14 @@ LightFieldPass: structure {
     settings: LightSettings
 
     private {
-        occluders: ref Program
-        skinned: ref Program
-        seed: ref Program
-        flood: ref Program
-        distance: ref Program
-        scene_light: ref Program
-        cascade: ref Program
-        sun: ref Program
+        occluders: ShaderParameters
+        skinned: ShaderParameters
+        seed: ShaderParameters
+        flood: ShaderParameters
+        distance: ShaderParameters
+        scene_light: ShaderParameters
+        cascade: ShaderParameters
+        sun: ShaderParameters
 
         emission: Texture
         albedo: Texture
@@ -616,55 +681,43 @@ cascade 0 can be cleared in a render pass at startup. It's read one frame before
 it's first written, and SDL's textures don't start zeroed.
 
 ```lilac
-// file: src/Render/light_field.lilac
+// file: src/Waffle/Render/light_field.lilac
     new: function (tools: Tools, settings: LightSettings) pass: LightFieldPass {
-        hdr: SDL_GPUTextureFormat = SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT
-        seeds: SDL_GPUTextureFormat = SDL_GPU_TEXTUREFORMAT_R32G32_FLOAT
-        colors: List[SDL_GPUTextureFormat] = List[SDL_GPUTextureFormat].new()
-        colors.add(hdr)
-        colors.add(SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM)
-        desc: GraphicsDesc {
-            colors = colors
-            blend = .Opaque
-            depth = SDL_GPU_TEXTUREFORMAT_INVALID
-            depth_test = false
-            depth_write = false
-        }
+        hdr: TextureFormat = .Rgba16Float
+        seeds: TextureFormat = .Rg32Float
         pass = LightFieldPass {
             settings = settings
-            occluders = ref tools.library.graphics("Occluder.vert", "Occluder.frag", desc)
-            skinned = ref tools.library.graphics("SkinnedOccluder.vert", "Occluder.frag", desc)
-            seed = ref tools.library.compute("JfaSeed.comp")
-            flood = ref tools.library.compute("JfaStep.comp")
-            distance = ref tools.library.compute("JfaResolve.comp")
-            scene_light = ref tools.library.compute("SceneLight.comp")
-            cascade = ref tools.library.compute("Cascade.comp")
-            sun = ref tools.library.compute("Sun.comp")
+            occluders = tools.shader("Occluder")
+            skinned = tools.shader("SkinnedOccluder")
+            seed = tools.shader("JfaSeed")
+            flood = tools.shader("JfaStep")
+            distance = tools.shader("JfaResolve")
+            scene_light = tools.shader("SceneLight")
+            cascade = tools.shader("Cascade")
+            sun = tools.shader("Sun")
             emission = tools.drawn(hdr, DOMAIN_W, DOMAIN_H)
-            albedo = tools.drawn(SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, DOMAIN_W, DOMAIN_H)
+            albedo = tools.drawn(.Rgba8Unorm, DOMAIN_W, DOMAIN_H)
             air_a = tools.target(seeds, DOMAIN_W, DOMAIN_H)
             air_b = tools.target(seeds, DOMAIN_W, DOMAIN_H)
             solid_a = tools.target(seeds, DOMAIN_W, DOMAIN_H)
             solid_b = tools.target(seeds, DOMAIN_W, DOMAIN_H)
             scene = tools.target(hdr, DOMAIN_W, DOMAIN_H)
-            sdf = tools.target(SDL_GPU_TEXTUREFORMAT_R32_FLOAT, DOMAIN_W, DOMAIN_H)
-            sun_visibility = tools.target(SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, DOMAIN_W, DOMAIN_H)
+            sdf = tools.target(.R32Float, DOMAIN_W, DOMAIN_H)
+            sun_visibility = tools.target(.Rgba8Unorm, DOMAIN_W, DOMAIN_H)
             cascades = List[Texture].new()
         }
         // Cascade 0 is read one frame before it is first written.
-        setup: ref SDL_GPUCommandBuffer = ref SDL_AcquireGPUCommandBuffer(ref tools.device)
-        atlas_w: Uint32 = to_u32(2 * DOMAIN_W / SPACING0)
-        atlas_h: Uint32 = to_u32(2 * DOMAIN_H / SPACING0)
-        usage: SDL_GPUTextureUsageFlags = SDL_GPU_TEXTUREUSAGE_SAMPLER.union(SDL_GPU_TEXTUREUSAGE_COMPUTE_STORAGE_WRITE).union(SDL_GPU_TEXTUREUSAGE_COLOR_TARGET)
+        setup: Recorder = tools.record()
+        atlas_w: Int = 2 * DOMAIN_W / SPACING0
+        atlas_h: Int = 2 * DOMAIN_H / SPACING0
+        usage: SDL.GPU.TextureUsage = SDL.GPU.TextureUsage.SAMPLER.compute_write().color_target()
         i: Int = 0
         loop if i < CASCADES {
-            pass.cascades.add(tools.keep(Texture.create(ref tools.device, hdr, usage, atlas_w, atlas_h)))
+            pass.cascades.add(tools.texture(.Flat, hdr, usage, atlas_w, atlas_h, 1))
             i += 1
         }
-        target: SDL_GPUColorTargetInfo = clearing(pass.cascades.read(0))
-        clear: ref SDL_GPURenderPass = ref SDL_BeginGPURenderPass(ref setup, ref target, 1, ref null[SDL_GPUDepthStencilTargetInfo]())
-        SDL_EndGPURenderPass(ref clear)
-        tools.finish(ref setup)
+        setup.render_pass(DrawTargets.new().color(pass.cascades.read(0)))
+        @move(setup).finish()
     }
 ```
 
@@ -672,42 +725,42 @@ The order in `run` carries meaning: the occluders first, then the nearest-air fl
 then what surfaces look like to rays, then the SDF, then the cascades, then the sun.
 
 ```lilac
-// file: src/Render/light_field.lilac
+// file: src/Waffle/Render/light_field.lilac
     run: function (self, frame: ref Frame) nothing {
         tools: Tools = frame.tools
-        origin: Vec2 = frame.view.domain_origin()
+        origin: Vector2 = frame.view.domain_origin()
         self.draw_occluders(ref frame, origin)
 
         // Where each solid texel's nearest air is. The light it shows comes from there.
-        air: Texture = self.jump_flood(ref frame.cmd, tools, true, self.air_a, self.air_b)
+        air: Texture = self.jump_flood(ref frame, true, self.air_a, self.air_b)
 
         // What rays see when they hit something: its own light, plus
         // last frame's light bounced off it.
-        self.scene_light.set[Vec2]("probes", probes0())
+        self.scene_light.set[Vector2]("probes", probes0())
         self.scene_light.set[Float32]("spacing", to_f32(SPACING0))
         self.scene_light.set[Float32]("bounce", self.settings.bounce)
-        self.scene_light.texture("emission", self.emission, ref tools.nearest)
-        self.scene_light.texture("albedo", self.albedo, ref tools.nearest)
-        self.scene_light.texture("air", air, ref tools.nearest)
-        self.scene_light.texture("cascade0", self.cascades.read(0), ref tools.linear)
+        self.scene_light.texture("emission", self.emission)
+        self.scene_light.texture("albedo", self.albedo)
+        self.scene_light.texture("air", air)
+        self.scene_light.texture("cascade0", self.cascades.read(0))
         self.scene_light.image("output", self.scene)
-        self.scene_light.dispatch(ref frame.cmd, self.scene.width, self.scene.height)
+        frame.dispatch(ref self.scene_light, self.scene.get_width(), self.scene.get_height(), 1)
 
         // How far each air texel is from anything solid.
-        nearest_solid: Texture = self.jump_flood(ref frame.cmd, tools, false, self.solid_a, self.solid_b)
-        self.distance.texture("seeds", nearest_solid, ref tools.nearest)
+        nearest_solid: Texture = self.jump_flood(ref frame, false, self.solid_a, self.solid_b)
+        self.distance.texture("seeds", nearest_solid)
         self.distance.image("output", self.sdf)
-        self.distance.dispatch(ref frame.cmd, self.sdf.width, self.sdf.height)
+        frame.dispatch(ref self.distance, self.sdf.get_width(), self.sdf.get_height(), 1)
 
         self.update_cascades(ref frame, origin)
 
-        flat: Vec2 = Vec2.of(frame.lighting.sun_direction.x, frame.lighting.sun_direction.y)
-        self.sun.set[Int2]("domain", Int2.of(DOMAIN_W, DOMAIN_H))
-        self.sun.set[Vec2]("direction", flat * (1.0 / flat.length()))
+        flat: Vector2 = Vector2.new(frame.lighting.sun_direction.x, frame.lighting.sun_direction.y)
+        self.sun.set[Vector2Int]("domain", Vector2Int.new(to_i32(DOMAIN_W), to_i32(DOMAIN_H)))
+        self.sun.set[Vector2]("direction", flat * (1.0 / flat.length()))
         self.sun.set[Float32]("softness", self.settings.sun_softness)
-        self.sun.texture("sdf", self.sdf, ref tools.nearest)
+        self.sun.texture("sdf", self.sdf)
         self.sun.image("output", self.sun_visibility)
-        self.sun.dispatch(ref frame.cmd, self.sun_visibility.width, self.sun_visibility.height)
+        frame.dispatch(ref self.sun, self.sun_visibility.get_width(), self.sun_visibility.get_height(), 1)
 
         frame.board.publish("air", air)
         frame.board.publish("sdf", self.sdf)
@@ -719,23 +772,19 @@ then what surfaces look like to rays, then the SDF, then the cascades, then the 
 ```
 
 ```lilac
-// file: src/Render/light_field.lilac
-        draw_occluders: function (self, frame: ref Frame, origin: Vec2) nothing {
-            self.occluders.set[Vec2]("domain_origin", origin)
-            self.occluders.set[Vec2]("domain_size", domain_size())
-            self.occluders.storage[InstanceData]("instances", frame.scene.instances)
+// file: src/Waffle/Render/light_field.lilac
+        draw_occluders: function (self, frame: ref Frame, origin: Vector2) nothing {
+            self.occluders.set[Vector2]("domain_origin", origin)
+            self.occluders.set[Vector2]("domain_size", domain_size())
+            self.occluders.buffer[InstanceData]("instances", frame.scene.instances)
             frame.scene.bind_shapes(ref self.occluders)
-            targets: @array(SDL_GPUColorTargetInfo, 2) = @array(SDL_GPUColorTargetInfo, 2) {}
-            @array_at(ref targets, 0x0) = clearing(self.emission)
-            @array_at(ref targets, 0x1) = clearing(self.albedo)
-            pass: ref SDL_GPURenderPass = ref SDL_BeginGPURenderPass(ref frame.cmd, ref @array_at(ref targets, 0x0), 2, ref null[SDL_GPUDepthStencilTargetInfo]())
-            self.occluders.bind(ref frame.cmd, ref pass)
-            SDL_DrawGPUPrimitives(ref pass, 6, frame.scene.occluder_count, 0, 0)
+            targets: DrawTargets = DrawTargets.new().color(self.emission).color(self.albedo)
+            frame.draw(ref self.occluders, targets, 6, frame.scene.occluder_count.to_int_wrapping())
 
-            self.skinned.set[Vec2]("domain_origin", origin)
-            self.skinned.set[Vec2]("domain_size", domain_size())
-            self.skinned.storage[SkinVertex]("skin", frame.scene.skin)
-            self.skinned.storage[BonePose]("bones", frame.scene.bones)
+            self.skinned.set[Vector2]("domain_origin", origin)
+            self.skinned.set[Vector2]("domain_size", domain_size())
+            self.skinned.buffer[SkinVertex]("skin", frame.scene.skin)
+            self.skinned.buffer[BonePose]("bones", frame.scene.bones)
             frame.scene.bind_shapes(ref self.skinned)
             i: Int = 0
             loop if i < frame.scene.characters.get_count() {
@@ -745,34 +794,32 @@ then what surfaces look like to rays, then the SDF, then the cascades, then the 
                     self.skinned.set[Uint32]("first_bone", one.first_bone)
                     self.skinned.set[Uint32]("shape", one.shape)
                     self.skinned.set[Uint32]("material", one.material)
-                    self.skinned.set[Vec4]("color", one.color)
-                    self.skinned.bind(ref frame.cmd, ref pass)
-                    SDL_DrawGPUPrimitives(ref pass, one.vertex_count, 1, 0, 0)
+                    self.skinned.set[Vector4]("color", one.color)
+                    frame.draw(ref self.skinned, targets, one.vertex_count.to_int_wrapping(), 1)
                 }
                 i += 1
             }
-            SDL_EndGPURenderPass(ref pass)
         }
 ```
 
 ```lilac
-// file: src/Render/light_field.lilac
+// file: src/Waffle/Render/light_field.lilac
         /// A jump flood over the occluders, from air texels if `invert`, else
         /// from solid ones. Says which of `a` and `b` holds the answer.
-        jump_flood: function (self, cmd: ref SDL_GPUCommandBuffer, tools: Tools, invert: Bool, a: Texture, b: Texture) result: Texture {
+        jump_flood: function (self, frame: ref Frame, invert: Bool, a: Texture, b: Texture) result: Texture {
             self.seed.set[Int32]("invert", to_i32(if invert then 1 else 0))
-            self.seed.texture("mask", self.emission, ref tools.nearest)
+            self.seed.texture("mask", self.emission)
             self.seed.image("output", a)
-            self.seed.dispatch(ref cmd, a.width, a.height)
+            frame.dispatch(ref self.seed, a.get_width(), a.get_height(), 1)
             from_a: Bool = true
             step: Int = 256
             extra: Bool = true
             loop if step >= 1 {
-                self.flood.set[Int2]("size", Int2.of(DOMAIN_W, DOMAIN_H))
+                self.flood.set[Vector2Int]("size", Vector2Int.new(to_i32(DOMAIN_W), to_i32(DOMAIN_H)))
                 self.flood.set[Int32]("step", to_i32(step))
-                self.flood.texture("seeds", if from_a then a else b, ref tools.nearest)
+                self.flood.texture("seeds", if from_a then a else b)
                 self.flood.image("output", if from_a then b else a)
-                self.flood.dispatch(ref cmd, a.width, a.height)
+                frame.dispatch(ref self.flood, a.get_width(), a.get_height(), 1)
                 from_a = not from_a
                 if step == 1 as Int and extra {
                     extra = false
@@ -789,34 +836,34 @@ The interval numbers from the table above come straight out of this loop. Since
 of the chapter.
 
 ```lilac
-// file: src/Render/light_field.lilac
-        update_cascades: function (self, frame: ref Frame, origin: Vec2) nothing {
+// file: src/Waffle/Render/light_field.lilac
+        update_cascades: function (self, frame: ref Frame, origin: Vector2) nothing {
             tools: Tools = frame.tools
             water: WaterBody = frame.water
-            atlas_w: Uint32 = to_u32(2 * DOMAIN_W / SPACING0)
-            atlas_h: Uint32 = to_u32(2 * DOMAIN_H / SPACING0)
-            self.cascade.set[Int2]("domain", Int2.of(DOMAIN_W, DOMAIN_H))
-            self.cascade.set[Vec4]("sky", frame.lighting.sky)
+            atlas_w: Int = 2 * DOMAIN_W / SPACING0
+            atlas_h: Int = 2 * DOMAIN_H / SPACING0
+            self.cascade.set[Vector2Int]("domain", Vector2Int.new(to_i32(DOMAIN_W), to_i32(DOMAIN_H)))
+            self.cascade.set[Vector4]("sky", frame.lighting.sky)
             self.cascade.set[Float32]("water_left", water.left - origin.x)
             self.cascade.set[Float32]("water_right", water.right - origin.x)
             self.cascade.set[Float32]("water_level", water.level - origin.y)
-            self.cascade.set[Vec4]("water_extinction", water.extinction)
-            self.cascade.texture("scene", self.scene, ref tools.nearest)
-            self.cascade.texture("sdf", self.sdf, ref tools.nearest)
+            self.cascade.set[Vector4]("water_extinction", water.extinction)
+            self.cascade.texture("scene", self.scene)
+            self.cascade.texture("sdf", self.sdf)
             level: Int = CASCADES - 1
             loop if level >= 0 {
                 spacing: Int = SPACING0 * pow2(level)
                 is_top: Bool = level == CASCADES - 1
-                self.cascade.set[Int2]("probes", Int2.of(DOMAIN_W / spacing, DOMAIN_H / spacing))
+                self.cascade.set[Vector2Int]("probes", Vector2Int.new(to_i32(DOMAIN_W / spacing), to_i32(DOMAIN_H / spacing)))
                 self.cascade.set[Int32]("tiles_per_axis", to_i32(2 * pow2(level)))
                 self.cascade.set[Int32]("is_top", to_i32(if is_top then 1 else 0))
                 self.cascade.set[Float32]("spacing", to_f32(spacing))
                 self.cascade.set[Float32]("interval_start", (to_f32(pow2(2 * level) - 1) / 3.0) * 2.0)
                 self.cascade.set[Float32]("interval_end", (to_f32(pow2(2 * (level + 1)) - 1) / 3.0) * 2.0)
                 // The top level binds its own output's sibling; nothing reads it.
-                self.cascade.texture("upper", if is_top then self.scene else self.cascades.read(level + 1), ref tools.nearest)
+                self.cascade.texture("upper", if is_top then self.scene else self.cascades.read(level + 1))
                 self.cascade.image("output", self.cascades.read(level))
-                self.cascade.dispatch(ref frame.cmd, atlas_w, atlas_h)
+                frame.dispatch(ref self.cascade, atlas_w, atlas_h, 1)
                 level -= 1
             }
         }

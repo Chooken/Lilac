@@ -1,0 +1,13 @@
+using Standard.C
+
+/// What a sampler reads past a texture's edge (`SDL_GPUSamplerAddressMode`).
+///
+/// `@tag` gives the C value; `@from_tag(AddressMode, value)` reads one back.
+AddressMode: either(CInt) {
+    /// The texture again.
+    Repeat = 0
+    /// The texture again, mirrored each time.
+    MirrorRepeat = 1
+    /// The edge texel.
+    ClampToEdge = 2
+}

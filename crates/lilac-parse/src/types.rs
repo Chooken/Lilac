@@ -51,8 +51,8 @@ impl Parser {
         first: Token,
     ) -> Result<Type, ErrorGuaranteed> {
         let start = first.span;
-        if is_readonly_word(&first, self.peek()) {
-            return self.parse_readonly_type(diags, start);
+        if let Some(word) = reference_word(&first, self.peek()) {
+            return self.parse_reference_type(diags, start, word);
         }
         if first.kind == TokenKind::KwFunction {
             return self.parse_func_type(diags, start, start, false);
@@ -116,6 +116,7 @@ impl Parser {
                 name_span: name_token.span,
                 is_ref,
                 is_readonly: false,
+                is_lent: false,
                 span: join_spans(start, close.span),
             });
         }
@@ -145,34 +146,47 @@ impl Parser {
             name_span: name_token.span,
             is_ref,
             is_readonly: false,
+            is_lent: false,
             span: join_spans(start, end),
         })
     }
 
-    /// `readonly T` after the contextual word `readonly` (at `start`): a
-    /// reference the function only reads. Its type is a value type: not a
-    /// `ref`, another `readonly` or a function type.
-    fn parse_readonly_type(
+    /// `readonly T` or `lent T` after the contextual word `word` (at
+    /// `start`): a reference the function only reads, or one it may
+    /// change through but never keeps. Its type is a value type: not a
+    /// `ref`, another `readonly` or `lent`, or a function type.
+    fn parse_reference_type(
         &mut self,
         diags: &mut lilac_error::Diags,
         start: Span,
+        word: &str,
     ) -> Result<Type, ErrorGuaranteed> {
         let next = self.bump();
         let mut ty = self.parse_type_starting(diags, next)?;
-        let problem = if ty.is_readonly {
-            Some("`readonly` is written once")
+        let problem = if ty.is_readonly || ty.is_lent {
+            Some(format!(
+                "a reference is written once: `{word}` takes a value type"
+            ))
         } else if ty.is_ref {
-            Some("a `readonly` is already a reference: write `readonly T`, not `readonly ref T`")
+            Some(format!(
+                "a `{word}` is already a reference: write `{word} T`, not `{word} ref T`"
+            ))
         } else if matches!(ty.shape, TypeShape::Function(_)) {
-            Some("a function value is `ref function (…)`; `readonly` takes a value type")
+            Some(format!(
+                "a function value is `ref function (…)`; `{word}` takes a value type"
+            ))
         } else {
             None
         };
         if let Some(problem) = problem {
-            return Err(Self::err(diags, join_spans(start, ty.span), problem));
+            return Err(Self::err(diags, join_spans(start, ty.span), &problem));
         }
         ty.is_ref = true;
-        ty.is_readonly = true;
+        if word == "lent" {
+            ty.is_lent = true;
+        } else {
+            ty.is_readonly = true;
+        }
         ty.span = join_spans(start, ty.span);
         Ok(ty)
     }
@@ -226,6 +240,7 @@ impl Parser {
             name_span: name.span,
             is_ref: false,
             is_readonly: false,
+            is_lent: false,
             span: join_spans(name.span, close.span),
         })
     }
@@ -361,6 +376,7 @@ impl Parser {
             name_span,
             is_ref,
             is_readonly: false,
+            is_lent: false,
             span: join_spans(start, end),
         })
     }
@@ -423,6 +439,7 @@ pub(crate) fn error_type(span: Span) -> Type {
         name_span: span,
         is_ref: false,
         is_readonly: false,
+        is_lent: false,
         span,
     }
 }
@@ -434,16 +451,21 @@ pub(crate) fn named_type(name: String, name_span: Span, args: Vec<Type>) -> Type
         name_span,
         is_ref: false,
         is_readonly: false,
+        is_lent: false,
         span: name_span,
     }
 }
 
-/// Whether `first` is the contextual word `readonly` starting a type: a
-/// type follows it on the same line (a type named `readonly` is still a
-/// name).
-fn is_readonly_word(first: &Token, next: &Token) -> bool {
-    first.kind == TokenKind::Ident
-        && first.text == "readonly"
+/// The contextual word `readonly` or `lent` that `first` is, when it
+/// starts a type: a type follows it on the same line (a type named
+/// `readonly` or `lent` is still a name).
+fn reference_word(first: &Token, next: &Token) -> Option<&'static str> {
+    let word = match first.text.as_str() {
+        "readonly" => "readonly",
+        "lent" => "lent",
+        _ => return None,
+    };
+    (first.kind == TokenKind::Ident
         && !next.newline_before
         && matches!(
             next.kind,
@@ -454,7 +476,8 @@ fn is_readonly_word(first: &Token, next: &Token) -> bool {
                 | TokenKind::KwRef
                 | TokenKind::KwFunction
                 | TokenKind::KwExport
-        )
+        ))
+    .then_some(word)
 }
 
 /// Whether a token can start a type (mirrors [`Parser::parse_type_starting`]'s

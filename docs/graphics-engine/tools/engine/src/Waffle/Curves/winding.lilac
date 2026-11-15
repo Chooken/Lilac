@@ -1,0 +1,64 @@
+//# uses
+using Waffle.Math
+using Standard
+using Standard.Collections
+
+//# winding
+/// `curves_common.slang`'s `winding_number`, for the cooking and the tests:
+/// the ray runs from `p` towards +x.
+winding_at: function (curves: readonly List[CurveData], first: Int, count: Int, p: Vector2) winding: Int {
+    winding = 0
+    i: Int = 0
+    loop if i < count {
+        c: readonly CurveData = ref curves.read(first + i)
+        p1: Vector2 = c.p0 - p
+        p2: Vector2 = c.p1 - p
+        p3: Vector2 = c.p2 - p
+        // The table is Slug's: which of a quadratic's two roots cross.
+        shift: Int = 0
+        if p1.y < 0.0 {
+            shift += 1
+        }
+        if p2.y < 0.0 {
+            shift += 2
+        }
+        if p3.y < 0.0 {
+            shift += 4
+        }
+        code: Int = 11892 / pow2_of(shift)
+        first_root: Bool = code % 2 == 1 as Int
+        second_root: Bool = (code / 256) % 2 == 1 as Int
+        if first_root or second_root {
+            a: Vector2 = p1 - p2 * (2.0 as Float32) + p3
+            b: Vector2 = p1 - p2
+            t1: Float32 = 0.0
+            t2: Float32 = 0.0
+            if a.y.abs() < 0.0000153 {
+                t1 = p1.y * 0.5 / b.y
+                t2 = t1
+            } else {
+                d: Float32 = (b.y * b.y - a.y * p1.y).max(0.0).sqrt()
+                t1 = (b.y - d) / a.y
+                t2 = (b.y + d) / a.y
+            }
+            x1: Float32 = (a.x * t1 - b.x * 2.0) * t1 + p1.x
+            x2: Float32 = (a.x * t2 - b.x * 2.0) * t2 + p1.x
+            if first_root and x1 > 0.0 {
+                winding += 1
+            }
+            if second_root and x2 > 0.0 {
+                winding -= 1
+            }
+        }
+        i += 1
+    }
+}
+
+pow2_of: function (n: Int) value: Int {
+    value = 1
+    i: Int = 0
+    loop if i < n {
+        value *= 2
+        i += 1
+    }
+}

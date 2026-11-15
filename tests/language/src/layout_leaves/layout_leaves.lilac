@@ -1,0 +1,77 @@
+// The layout intrinsics flatten a type to its leaves: the walk goes into
+// structures (private fields too) and arrays, and stops at builtin
+// scalars, `ref`s and `either`s. Offsets follow the C rules, so padding
+// shows as gaps. A generic body asks of its instance's type. Pinned for
+// the 64-bit hosts the tests build on.
+
+using Standard
+using Transcript
+
+Vector3: structure {
+    x: Float32
+    y: Float32
+    z: Float32
+}
+
+Instance: structure {
+    flag: @bit8
+    axis: Vector3
+    private {
+        secret: @bit64
+    }
+    colors: @array(@bit16, 0x2)
+}
+
+Shape: either {
+    Circle: Float32
+    Square
+}
+
+Bits: tagless either {
+    whole: @bit32
+    half: @bit16
+}
+
+Mixed: structure {
+    shape: Shape
+    bits: Bits
+    next: ref Instance
+}
+
+Pair[T]: structure {
+    first: T
+    second: T
+}
+
+describe[T]: function () nothing {
+    count: Uint = @layout_count(T)
+    print_line($"{count} leaves")
+    i: Uint = 0
+    loop if i < count {
+        at: @bit_native = i
+        offset: Uint = @layout_offset(T, at)
+        size: Uint = @layout_size(T, at)
+        print_line($"  `{@layout_path(T, at)}` at {offset}, {size} bytes, {@layout_scalar(T, at)}")
+        i += 1
+    }
+}
+
+// With a constant index each folds to a constant: a global's initializer
+// and a `=>`.
+SECRET_OFFSET: @bit_native = @layout_offset(Instance, 0x4)
+SECRET_PATH: @byte_buffer => @layout_path(Instance, 0x4)
+
+program: function () nothing {
+    describe[Instance]()
+    describe[Mixed]()
+    describe[Pair[@bit8]]()
+    describe[@fbit32]()
+    describe[@array(Vector3, 0x2)]()
+    offset: Uint = SECRET_OFFSET
+    print_line($"{SECRET_PATH} at {offset}")
+}
+
+test "layout_leaves" {
+    program()
+    Transcript.expect_printed("7 leaves\n  `flag` at 0, 1 bytes, @bit8\n  `axis.x.data` at 4, 4 bytes, @fbit32\n  `axis.y.data` at 8, 4 bytes, @fbit32\n  `axis.z.data` at 12, 4 bytes, @fbit32\n  `secret` at 16, 8 bytes, @bit64\n  `colors[0]` at 24, 2 bytes, @bit16\n  `colors[1]` at 26, 2 bytes, @bit16\n3 leaves\n  `shape` at 0, 8 bytes, layout_leaves.Shape\n  `bits` at 8, 4 bytes, layout_leaves.Bits\n  `next` at 16, 8 bytes, ref layout_leaves.Instance\n2 leaves\n  `first` at 0, 1 bytes, @bit8\n  `second` at 1, 1 bytes, @bit8\n1 leaves\n  `` at 0, 4 bytes, @fbit32\n6 leaves\n  `[0].x.data` at 0, 4 bytes, @fbit32\n  `[0].y.data` at 4, 4 bytes, @fbit32\n  `[0].z.data` at 8, 4 bytes, @fbit32\n  `[1].x.data` at 12, 4 bytes, @fbit32\n  `[1].y.data` at 16, 4 bytes, @fbit32\n  `[1].z.data` at 20, 4 bytes, @fbit32\nsecret at 16\n")
+}

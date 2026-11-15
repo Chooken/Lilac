@@ -1,0 +1,131 @@
+//# uses
+using Waffle.Math
+using Standard
+
+//# view
+/// The camera, set per frame.
+View: structure {
+    camera: Vector2
+    /// D: how far the camera is in front of z = 0.
+    distance: Float32
+    z_near: Float32
+    z_far: Float32
+    time: Float32
+
+    /// The usual lens, looking at `camera`.
+    at: function (camera: Vector2, time: Float32) View => View {
+        camera = camera
+        distance = 600.0
+        z_near = -200.0
+        z_far = 3000.0
+        time = time
+    }
+
+    /// The world position of the light domain's corner: snapped, so the
+    /// probes stay put in the world while the camera moves.
+    domain_origin: function (self: View) Vector2 => Vector2.new(
+        ((self.camera.x - to_f32(DOMAIN_W) * 0.5) / DOMAIN_SNAP).floor() * DOMAIN_SNAP,
+        ((self.camera.y - to_f32(DOMAIN_H) * 0.5) / DOMAIN_SNAP).floor() * DOMAIN_SNAP
+    )
+}
+
+//# style
+/// How far the picture leans from a photograph towards a painting. One
+/// object, read by every pass that has an opinion.
+Style: structure {
+    /// Light on surfaces comes in steps, this many per doubling; 0 is smooth.
+    bands_per_stop: Float32
+    saturation: Float32
+    exposure: Float32
+    bloom: Float32
+    /// The same steps of light, for clouds. 0 is smooth.
+    cloud_bands: Float32
+    /// How many steps a cloud's opacity comes in. 0 is smooth.
+    cloud_layers: Float32
+    /// What a cloud's colour is multiplied by where it is dark...
+    cloud_shadow: Vector4
+    /// ...and where it is bright.
+    cloud_light: Vector4
+
+    /// As close to a photograph as the engine goes.
+    REALISTIC: Style => Style {
+        bands_per_stop = 0.0
+        saturation = 1.0
+        exposure = 0.9
+        bloom = 0.05
+        cloud_bands = 0.0
+        cloud_layers = 0.0
+        cloud_shadow = Vector4.new(1.0, 1.0, 1.0, 1.0)
+        cloud_light = Vector4.new(1.0, 1.0, 1.0, 1.0)
+    }
+
+    /// Hand-painted: stepped light, hue-shifted shadows, punchy colour.
+    PAINTED: Style => Style {
+        bands_per_stop = 1.6
+        saturation = 1.35
+        exposure = 1.0
+        bloom = 0.02
+        cloud_bands = 2.5
+        cloud_layers = 3.0
+        cloud_shadow = Vector4.new(0.62, 0.68, 1.0, 1.0)
+        cloud_light = Vector4.new(1.08, 1.02, 0.92, 1.0)
+    }
+}
+
+//# lighting
+/// The light outdoors, set per frame.
+Lighting: structure {
+    style: Style
+    /// Towards the sun, unit length; z points at the camera.
+    sun_direction: Vector4
+    sun_color: Vector4
+    /// What cascade rays that reach the top see.
+    sky: Vector4
+    /// What is left where the cascades know nothing.
+    ambient: Vector4
+    zenith: Vector4
+    horizon: Vector4
+    /// How far light gets into solid things before it falls to 1/e, per channel.
+    edge_depth: Vector4
+
+    /// A clear afternoon.
+    daytime: function (style: Style) Lighting => Lighting {
+        style = style
+        sun_direction = Vector4.new(0.42, -0.72, 0.55, 0.0)
+        sun_color = Vector4.new(2.2, 1.95, 1.5, 0.0)
+        sky = Vector4.new(0.55, 0.72, 1.0, 1.0)
+        ambient = Vector4.new(0.05, 0.06, 0.08, 0.0)
+        zenith = Vector4.new(0.20, 0.38, 0.70, 1.0)
+        horizon = Vector4.new(0.75, 0.80, 0.85, 1.0)
+        edge_depth = Vector4.new(6.0, 4.0, 3.0, 0.0)
+    }
+}
+
+//# water
+/// One body of water: a slab parallel to the screen.
+WaterBody: structure {
+    left: Float32
+    right: Float32
+    level: Float32
+    z_near: Float32
+    z_far: Float32
+    /// Per world pixel, per channel.
+    extinction: Vector4
+    scatter: Vector4
+    /// The thin line where the top of the water meets its cut-away front:
+    /// rgb multiplies the light there, a is its thickness in final pixels.
+    /// 0 thickness draws none.
+    line: Vector4
+
+    /// No water: an empty slab, far below everything.
+    NONE: WaterBody => WaterBody {
+        left = 0.0
+        right = 0.0
+        level = 1000000.0
+        z_near = 0.0
+        z_far = 0.0
+        extinction = Vector4.new(0.0, 0.0, 0.0, 0.0)
+        scatter = Vector4.new(0.0, 0.0, 0.0, 0.0)
+        line = Vector4.new(0.0, 0.0, 0.0, 0.0)
+    }
+}
