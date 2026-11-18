@@ -576,7 +576,7 @@ impl Style {
             Self::Level(Level::Warning) => "\x1b[1;33m",
             Self::Note => "\x1b[1;32m",
             Self::Help => "\x1b[1;36m",
-            Self::Gutter => "\x1b[1;34m",
+            Self::Gutter => "\x1b[1;30m",
         }
     }
 }
